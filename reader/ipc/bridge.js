@@ -1,25 +1,158 @@
 /**
- * ipc/bridge.js —— 唯一 Tauri invoke/listen 出口 (3.7 安全边界)
- * 视图禁止直接调用 window.__TAURI__; 所有跨边界调用走这里。
+ * ipc/bridge.js —— 唯一 IPC 出口 (3.7 安全边界)
+ * - 桌面模式 (Tauri): 走 window.__TAURI__.core.invoke / event.listen
+ * - 服务端模式 (13 Docker Web): 自动切换 HTTP /api/invoke/* + SSE /api/events + 网页上传/登录
  */
 (function (global) {
   'use strict';
 
   function getCore() {
-    return window.__TAURI__?.core || null;
+    return (typeof window !== 'undefined' && window.__TAURI__ && window.__TAURI__.core) || null;
   }
 
-  function requireTauri() {
-    const core = getCore();
-    if (!core) throw new Error('Tauri 环境不可用 (请从 aidulc.exe 启动)');
-    return core;
+  function isDesktop() {
+    return !!getCore();
   }
 
-  /** 统一 invoke 封装: 错误归一化为 { ok:false, error }
-   *  2026-08-10 加前后日志: 卡死时 aidulc.log 的最后一条 invoke:<cmd> 就是阻塞点。
-   *  返回后记耗时 (ms) —— 慢命令 (>500ms) 一眼可见。 */
+  // ---- Web 模式: SSE 事件订阅总线 ----
+  let _sse = null;
+  const _sseListeners = new Map();
+
+  function ensureEventSource() {
+    if (_sse || typeof EventSource === 'undefined') return;
+    _sse = new EventSource('/api/events');
+    _sse.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        const list = _sseListeners.get(msg.event);
+        if (list) list.forEach((fn) => fn({ payload: msg.payload }));
+      } catch (_) { /* 忽略非 JSON 心跳 */ }
+    };
+  }
+
+  function webListen(event, handler) {
+    ensureEventSource();
+    if (!_sseListeners.has(event)) _sseListeners.set(event, new Set());
+    _sseListeners.get(event).add(handler);
+    return function unlisten() {
+      const set = _sseListeners.get(event);
+      if (set) set.delete(handler);
+    };
+  }
+
+  // ---- Web 模式: 口令登录模态 (401 时自动弹出) ----
+  let _loginPromise = null;
+  function promptWebLogin() {
+    if (_loginPromise) return _loginPromise;
+    _loginPromise = new Promise((resolve) => {
+      const overlay = document.createElement('div');
+      overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.45);';
+      const box = document.createElement('div');
+      box.style.cssText = 'background:var(--md-sys-color-surface);color:var(--md-sys-color-on-surface);padding:24px;border-radius:16px;min-width:300px;box-shadow:0 8px 32px rgba(0,0,0,0.25);display:flex;flex-direction:column;gap:12px;';
+      box.innerHTML = '<h3 style="margin:0;font-size:18px;">aidulc 访问验证</h3><p style="margin:0;font-size:13px;opacity:0.8;">请输入服务端访问口令 (AIDULC_AUTH_TOKEN)</p>';
+      const input = document.createElement('input');
+      input.type = 'password';
+      input.placeholder = '输入口令…';
+      input.style.cssText = 'padding:10px 12px;border-radius:8px;border:1px solid var(--md-sys-color-outline);background:transparent;color:inherit;font-size:14px;';
+      const err = document.createElement('div');
+      err.style.cssText = 'color:var(--md-sys-color-error);font-size:12px;min-height:16px;';
+      const btn = document.createElement('button');
+      btn.textContent = '登录';
+      btn.style.cssText = 'padding:10px;border:none;border-radius:8px;background:var(--md-sys-color-primary);color:var(--md-sys-color-on-primary);font-size:14px;cursor:pointer;';
+      const submit = async () => {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: input.value }),
+        });
+        if (res.ok) {
+          overlay.remove();
+          _loginPromise = null;
+          resolve(true);
+        } else {
+          err.textContent = '口令不正确，请重试';
+        }
+      };
+      btn.onclick = submit;
+      input.onkeydown = (e) => { if (e.key === 'Enter') submit(); };
+      box.append(input, err, btn);
+      overlay.appendChild(box);
+      document.body.appendChild(overlay);
+      input.focus();
+    });
+    return _loginPromise;
+  }
+
+  // ---- Web 模式: 浏览器选择 .zip 上传导入书包 ----
+  function pickZipAndUpload() {
+    return new Promise((resolve) => {
+      const inp = document.createElement('input');
+      inp.type = 'file';
+      inp.accept = '.zip';
+      let handled = false;
+      inp.onchange = async () => {
+        handled = true;
+        const file = inp.files && inp.files[0];
+        if (!file) return resolve({ ok: true, data: { cancelled: true } });
+        try {
+          const fd = new FormData();
+          fd.append('file', file);
+          const resp = await fetch('/api/books/import-zip', { method: 'POST', body: fd });
+          const body = await resp.json();
+          if (!resp.ok || !body.ok) resolve({ ok: false, error: body.error || '上传失败' });
+          else resolve({ ok: true, data: body.data });
+        } catch (e) {
+          resolve({ ok: false, error: String(e) });
+        }
+      };
+      window.addEventListener('focus', () => {
+        setTimeout(() => { if (!handled && (!inp.files || !inp.files.length)) resolve({ ok: true, data: { cancelled: true } }); }, 400);
+      }, { once: true });
+      inp.click();
+    });
+  }
+
+  // ---- Web 模式: 生词本发音降级为浏览器 Web Speech API ----
+  function speakFallback(word) {
+    try {
+      if (typeof window !== 'undefined' && window.speechSynthesis && word) {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(word);
+        u.lang = 'en-US';
+        window.speechSynthesis.speak(u);
+      }
+    } catch (_) { /* 忽略不支持的环境 */ }
+    return { ok: true, data: null };
+  }
+
+  async function webInvoke(cmd, args) {
+    if (cmd === 'book_import') return pickZipAndUpload();
+    if (cmd === 'tts_synth_word') return speakFallback(args && args.word);
+    if (cmd === 'tts_prewarm' || cmd === 'tts_cache_word') return { ok: true, data: null };
+
+    const doFetch = () => fetch('/api/invoke/' + encodeURIComponent(cmd), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(args || {}),
+    });
+
+    try {
+      let resp = await doFetch();
+      if (resp.status === 401) {
+        await promptWebLogin();
+        resp = await doFetch();
+      }
+      const body = await resp.json();
+      if (body && typeof body.ok === 'boolean') return body;
+      return { ok: resp.ok, data: body };
+    } catch (e) {
+      return { ok: false, error: String(e) };
+    }
+  }
+
   async function invoke(cmd, args) {
-    const core = requireTauri();
+    const core = getCore();
+    if (!core) return webInvoke(cmd, args);
     const start = Date.now();
     logBridge('invoke:' + cmd);
     try {
@@ -32,37 +165,31 @@
     }
   }
 
-  /** 写应用日志 (log_from_frontend → aidulc.log) */
   function logBridge(msg) {
     try {
-      if (typeof window !== 'undefined' && window.__TAURI__?.core) {
-        window.__TAURI__.core.invoke('log_from_frontend', { level: 'info', module: 'bridge', message: msg })
-          .catch(() => {});
+      const core = getCore();
+      if (core) {
+        core.invoke('log_from_frontend', { level: 'info', module: 'bridge', message: msg }).catch(() => {});
       }
-    } catch (e) { /* 无 Tauri 环境 (测试) 时跳过 */ }
+    } catch (_) {}
   }
 
-  /** 订阅 Tauri event */
   function listen(event, handler) {
-    requireTauri();
+    if (!isDesktop()) return webListen(event, handler);
     const p = window.__TAURI__.event.listen(event, handler);
-    // 返回同步可调用的 unlisten (event.listen 返回 Promise<unlisten>)
     return function unlisten() {
-      p.then(fn => { if (typeof fn === 'function') fn(); }).catch(() => {});
+      p.then((fn) => { if (typeof fn === 'function') fn(); }).catch(() => {});
     };
   }
 
-  /** 文件选择对话框 (M 系列: 视图禁止直连 __TAURI__) */
   function pickFiles(extensions) {
     return invoke('pick_files', { extensions: extensions || ['epub', 'pdf', 'txt'] });
   }
 
-  /** 打开外部文件 (M 系列: 视图禁止直连 __TAURI__) */
   function openPath(path) {
     return invoke('plugin:opener|open_path', { path });
   }
 
-  // ---- 书库 ----
   const library = {
     list: (kind, userId) => invoke('library_list', { kind: kind || null, userId: userId || null }),
     register: (b) => invoke('library_register', {
@@ -75,25 +202,19 @@
     editionLookup: (editionId) => invoke('edition_lookup', { editionId }),
   };
 
-  // ---- 书包 ----
   const bookpack = {
     load: (bookId) => invoke('load_bookpack', { bookId }),
-    // 修复(2026-08-07): 大书(90MB+)不能整本传, 按需只要当前章
     loadChapter: (bookId, chapterIndex) => invoke('load_bookpack_chapter', { bookId, chapterIndex }),
     readAudio: (basePath, file) => invoke('read_audio', { basePath, file }),
-    // R4 (2026-08-08): 读原书插图 (base64)
     readImage: (basePath, file) => invoke('read_image', { basePath, file }),
-    // 2026-08-18: 封面缩略图回写 (前端 canvas 缩好, 免每次搬原图过 IPC)
     writeCoverThumb: (packDir, dataB64) => invoke('write_cover_thumb', { packDir, dataB64 }),
   };
 
-  // ---- profile / 设置 ----
   const profiles = {
     list: () => invoke('profile_list'),
     upsert: (profile) => invoke('profile_upsert', { profile }),
     remove: (id) => invoke('profile_delete', { id }),
   };
-  // ---- 用户 (V1 身份模型: 顶栏切人; S4: +新建成员) ----
   const users = {
     list: () => invoke('users_list'),
     create: (name) => invoke('users_create', { name }),
@@ -104,35 +225,28 @@
     upsert: (settings) => invoke('settings_upsert', { settings }),
   };
 
-  // ---- 阅读状态 ----
   const reading = {
     save: (s) => invoke('reading_save', { state: {
       user_id: s.userId || 'me',
       book_key: s.bookKey, chapter: s.chapter,
       position_ms: s.position_ms, bookmarks: s.bookmarks,
-      // S5: 每章"已核对"句下标 {章: [句,...]}
       verified: s.verified || {},
-      // M7 R18: 累计阅读时长 (ms)
       time_spent_ms: s.time_spent_ms || 0,
     } }),
     get: (bookKey, userId) => invoke('reading_get', { bookKey, userId }),
   };
 
-  // ---- .aidu-data 备份/恢复 (F27, 2026-08-08 接 UI) ----
   const transfer = {
-    // K27 (2026-08-14): scope 可选(类别名数组), 缺省/空 = 全选
     exportData: (scope) => invoke('transfer_export', { scope: scope && scope.length ? scope : null }),
     importData: (backup) => invoke('transfer_import', { backup }),
   };
 
-  // ---- 摘录标注 (M7 R16, 2026-08-08) ----
   const highlights = {
     list: (bookKey, userId) => invoke('highlights_list', { bookKey, userId }),
     save: (h) => invoke('highlights_save', { highlight: h }),
     remove: (id, userId) => invoke('highlights_remove', { id, userId }),
   };
 
-  // ---- 摘录自定义标签 (2026-09-05, 取代固定三分类) ----
   const highlightTags = {
     list: (userId) => invoke('highlight_tag_list', { userId }),
     create: (tag) => invoke('highlight_tag_create', { tag }),
@@ -140,7 +254,6 @@
     remove: (userId, id) => invoke('highlight_tag_delete', { userId, id }),
   };
 
-  // ---- 背单词调度器 (V2) ----
   const srs = {
     preview: (userId, profileId, lemma) => invoke('srs_preview', { userId, profileId, lemma }),
     grade: (userId, profileId, lemma, grade) => invoke('srs_grade', { userId, profileId, lemma, grade }),

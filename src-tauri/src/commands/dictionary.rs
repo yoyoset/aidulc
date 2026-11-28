@@ -7,17 +7,7 @@ use crate::store;
 use tauri::State;
 
 /// 查词元组 (pos, phonetic, meanings, examples, example_zh, usage, phrases)。
-/// 抽取为类型别名: 三处返回它的函数共用, 避免 clippy 的 very-complex-type 警告
-/// (clippy 基线 8 只降不升, 2026-08-11 K2 新增 daemon_outcome/fallback/persist 共用)。
-pub type LookupTuple = (
-    String,
-    String,
-    Vec<String>,
-    Vec<String>,
-    Vec<String>,
-    String,
-    Vec<String>,
-);
+pub use crate::application::dictionary_service::LookupTuple;
 
 /// 查词 (本地优先 → LLM 补全)
 /// 未命中本地词典时 spawn 侧车 dict-lookup (复用 PrepConfig.llm_model);

@@ -51,7 +51,6 @@ pub fn stop() {
 }
 
 fn spawn(prep_path: &std::path::Path, model: &str, language: &str) -> Result<TtsDaemon, String> {
-    use std::os::windows::process::CommandExt;
     let mut cmd = Command::new(prep_path);
     cmd.args([
         "--tts-server",
@@ -62,8 +61,8 @@ fn spawn(prep_path: &std::path::Path, model: &str, language: &str) -> Result<Tts
     ])
     .stdin(Stdio::piped())
     .stdout(Stdio::piped())
-    .stderr(Stdio::piped())
-    .creation_flags(0x08000000); // CREATE_NO_WINDOW
+    .stderr(Stdio::piped());
+    crate::services::process::apply_no_window(&mut cmd);
     let mut child = cmd.spawn().map_err(|e| format!("启动语音守护失败: {e}"))?;
     let stdin = child.stdin.take().ok_or("无法取得语音守护 stdin")?;
     let stdout = child.stdout.take().ok_or("无法取得语音守护 stdout")?;

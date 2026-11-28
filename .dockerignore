@@ -1,0 +1,16 @@
+.git
+.claude
+.spikes
+.wrangler
+dist
+docs
+memory
+prep
+scripts
+node_modules
+reader/node_modules
+reader/tests
+src-tauri/target
+src-tauri/gen
+src-tauri/icons
+*.zip

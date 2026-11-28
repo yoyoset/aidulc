@@ -34,6 +34,12 @@ pub struct BookpackCache {
     cap: usize,
 }
 
+impl Default for BookpackCache {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl BookpackCache {
     pub fn new() -> Self {
         Self {

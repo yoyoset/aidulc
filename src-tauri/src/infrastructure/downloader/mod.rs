@@ -181,6 +181,7 @@ pub fn hf_url_parts(resolve_url: &str) -> Result<(String, String, String), Strin
 }
 
 /// 估算磁盘可用空间 (G2)
+#[cfg(windows)]
 pub fn disk_free_bytes(path: &str) -> u64 {
     // Windows: GetDiskFreeSpaceExW
     use std::os::windows::ffi::OsStrExt;
@@ -204,6 +205,11 @@ pub fn disk_free_bytes(path: &str) -> u64 {
         GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, &mut total, &mut free_total);
     }
     free
+}
+
+#[cfg(not(windows))]
+pub fn disk_free_bytes(_path: &str) -> u64 {
+    0
 }
 
 /// 简单 GPU 检测 (是否存在 NVIDIA 驱动)

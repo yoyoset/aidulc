@@ -15,10 +15,8 @@
 //! `N/A`), 只有顶部总览行的 `已用/总量` 是准的——所以判定"是否需要提醒"看总览的
 //! 剩余显存, 具体是谁占用看 Processes 表的 Type 列, 两条信息来源不同, 分开解析。
 
-use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 
-const CREATE_NO_WINDOW: u32 = 0x08000000;
 /// 我们自己的进程 —— 不管这些占了多少显存, 都不算"外部占用"。
 const OWN_PROCESS_NAMES: &[&str] = &["aidulc.exe", "aidulc-prep.exe"];
 /// 剩余显存低于这个值才提醒 (Qwen3-4B Q4_K_M 权重 2.4GB, 留出 KV cache/运行时余量)。
@@ -62,11 +60,10 @@ fn unavailable() -> GpuStatus {
 /// 不用分别发 --query-gpu 和 --query-compute-apps 两次)。找不到 nvidia-smi 或非 0
 /// 退出码 → 判"不可用", 静默跳过 (没有 N 卡是正常情况, 不是错误)。
 pub fn check_gpu() -> GpuStatus {
-    let output = Command::new("nvidia-smi")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW)
-        .output();
+    let mut cmd = Command::new("nvidia-smi");
+    cmd.stdout(Stdio::piped()).stderr(Stdio::null());
+    crate::services::process::apply_no_window(&mut cmd);
+    let output = cmd.output();
     match output {
         Ok(o) if o.status.success() => parse_nvidia_smi(&String::from_utf8_lossy(&o.stdout)),
         _ => unavailable(),
@@ -75,11 +72,12 @@ pub fn check_gpu() -> GpuStatus {
 
 /// 杀掉一个显卡占用进程 (用户在提示里点了"关闭"才会调, 不在检测阶段自动执行)。
 pub fn kill_process(pid: u32) -> Result<(), String> {
-    let out = Command::new("taskkill")
-        .args(["/F", "/PID", &pid.to_string()])
+    let mut cmd = Command::new("taskkill");
+    cmd.args(["/F", "/PID", &pid.to_string()])
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .creation_flags(CREATE_NO_WINDOW)
+        .stderr(Stdio::piped());
+    crate::services::process::apply_no_window(&mut cmd);
+    let out = cmd
         .output()
         .map_err(|e| format!("调用 taskkill 失败: {e}"))?;
     if out.status.success() {

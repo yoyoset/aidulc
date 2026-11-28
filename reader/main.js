@@ -28,6 +28,17 @@
   const shell = new ShellView(app);
   shell.render();
   shell.setStore(store); // P0-B: 顶栏同步 chip 点击直达设置同步区
+
+  // 能力探测: 服务端模式 (13 Docker) 无本地 GPU 备料时隐藏备料台入口
+  if (!window.__TAURI__) {
+    fetch('/api/capabilities').then((r) => r.json()).then((res) => {
+      if (res && res.ok && res.data && res.data.local_gpu_prep === false) {
+        document.body.classList.add('aidulc-server-mode');
+        const prepBtn = document.querySelector('[data-route="prep"]');
+        if (prepBtn) prepBtn.style.display = 'none';
+      }
+    }).catch(() => {});
+  }
   const startupLoading = document.createElement('div');
   startupLoading.className = 'app-loading';
   startupLoading.textContent = '正在启动 aidulc…';

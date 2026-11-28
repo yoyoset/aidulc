@@ -5,6 +5,17 @@
 
 use crate::store::{dict_base_repo::DictBaseRepo, dict_repo::DictRepo, vocab_repo::VocabRepo, Db};
 
+/// 查词元组 (pos, phonetic, meanings, examples, example_zh, usage, phrases)。
+pub type LookupTuple = (
+    String,
+    String,
+    Vec<String>,
+    Vec<String>,
+    Vec<String>,
+    String,
+    Vec<String>,
+);
+
 /// 查词响应 DTO (契约: 前端面板渲染依据)
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct WordLookup {
@@ -192,7 +203,7 @@ pub fn persist_llm(
     user_id: &str,
     profile_id: &str,
     key: &str,
-    tuple: crate::commands::dictionary::LookupTuple,
+    tuple: LookupTuple,
 ) -> Result<WordLookup, String> {
     let (pos, phonetic, meanings, examples, example_zh, usage, phrases) = tuple.clone();
     let payload = serde_json::json!({
@@ -223,16 +234,13 @@ pub fn persist_llm(
 /// `lookup_local` 直接命中这条缓存瞬间返回, 从来没有真正再碰一次本地 LLM ——
 /// 这才是"点重置也秒失败"的真正原因(重置杀的是守护进程, 但请求根本没走到
 /// 守护进程那一步)。这个函数只组装 WordLookup 给前端识别渲染, 不写任何库。
-pub fn unsaved_llm_lookup(
-    key: &str,
-    tuple: crate::commands::dictionary::LookupTuple,
-) -> WordLookup {
+pub fn unsaved_llm_lookup(key: &str, tuple: LookupTuple) -> WordLookup {
     tuple_to_word_lookup(key, tuple)
 }
 
 fn tuple_to_word_lookup(
     key: &str,
-    (pos, phonetic, meanings, examples, example_zh, usage, phrases): crate::commands::dictionary::LookupTuple,
+    (pos, phonetic, meanings, examples, example_zh, usage, phrases): LookupTuple,
 ) -> WordLookup {
     WordLookup {
         word: key.to_string(),
@@ -258,7 +266,7 @@ pub fn persist_online(
     user_id: &str,
     profile_id: &str,
     key: &str,
-    (pos, phonetic, meanings, examples, example_zh, usage, phrases): crate::commands::dictionary::LookupTuple,
+    (pos, phonetic, meanings, examples, example_zh, usage, phrases): LookupTuple,
 ) -> Result<(), String> {
     let payload = serde_json::json!({
         "word": key, "lemma": key, "pos": pos, "phonetic": phonetic,

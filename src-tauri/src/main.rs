@@ -1,144 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod application {
-    pub mod book_retry;
-    pub mod book_transfer_service;
-    pub mod dictionary_service;
-    pub mod job_orchestrator;
-    pub mod library_asset_service;
-    pub mod library_service;
-    pub mod model_service;
-    pub mod quality_notice;
-    pub mod sample_book;
-    pub mod standardize_task;
-    pub mod sync_service;
-    pub mod transfer_service;
-    pub mod users_service;
-    pub mod vocab_audio_task;
-    pub mod wizard_service;
-}
-mod commands {
-    pub mod book_assets;
-    pub mod book_audit;
-    pub mod data_root;
-    pub mod dictionary;
-    pub mod jobs;
-    pub mod library;
-    pub mod log;
-    pub mod misc;
-    pub mod models;
-    pub mod online_config;
-    pub mod reader;
-    pub mod snapshot;
-    pub mod srs;
-    pub mod sync_backend;
-    pub mod timing;
-    pub mod update;
-    pub mod vocab;
-    pub mod vocab_audio;
-}
-mod domain {
-    pub mod bookpack;
-    pub mod srs;
-    pub mod sync;
-    pub mod vocab;
-}
-mod services {
-    pub mod components;
-    pub mod config;
-    pub mod credentials;
-}
-mod store {
-    pub mod batches_repo;
-    pub mod books_repo;
-    pub mod dict_base_repo;
-    pub mod dict_base_sources_repo;
-    pub mod dict_repo;
-    pub mod editions_repo;
-    pub mod highlight_tags_repo;
-    pub mod highlights_repo;
-    pub mod jobs_repo;
-    pub mod model_repo;
-    pub mod profile_repo;
-    pub mod reading_repo;
-    pub mod settings_repo;
-    pub mod store_mod;
-    pub mod sync_state_repo;
-    pub mod timing_repo;
-    pub mod users_repo;
-    pub mod vocab_repo;
-    pub use store_mod::{now_ms_for_store, Db};
-}
-mod jobs {
-    pub mod job_guard;
-    pub mod progress;
-    pub mod spawn;
-}
-mod infrastructure {
-    pub mod bookpack_cache;
-    pub mod data_migration;
-    pub mod dict_daemon;
-    pub mod downloader;
-    pub mod frequency;
-    pub mod gpu_check;
-    pub mod lock;
-    pub mod log;
-    pub mod online_client;
-    pub mod snapshot;
-    pub mod startup_log;
-    pub mod model_store {
-        pub mod scan;
-    }
-    pub mod sync_v1_client;
-    pub mod tts_daemon;
-    pub mod update_check;
-}
-mod ipc {
-    pub mod commands;
-    pub mod registry;
-}
-
+use aidulc::{
+    application, commands, infrastructure, ipc, jobs, services, store, AppServices, DataPaths,
+    PrepConfig, PrepState,
+};
 use std::sync::Mutex;
 use tauri::Manager;
-
-/// 应用级服务 (跨命令共享; I-C: 配置可运行时更新)
-pub struct AppServices {
-    pub cf_worker_url: Mutex<String>,
-}
-
-/// 备料台任务状态: 串行队列
-pub struct PrepState {
-    pub child: Mutex<Option<std::process::Child>>,
-    pub running_job: Mutex<Option<String>>,
-    pub queue: Mutex<Vec<String>>,
-}
-
-/// J0 (2026-08-11): 数据目录方案 —— 默认落用户数据目录, exe_dir 只在便携模式下用。
-/// 迁移 pending 时本会话沿用旧路径 (exe_dir 锚定), 由前端提示迁移。
-#[derive(Clone)]
-pub struct DataPaths {
-    /// 本次会话生效的数据根 (便携=exe_dir, 否则用户数据目录)
-    pub data_dir: std::path::PathBuf,
-    /// 本次会话生效的数据库路径
-    pub db_path: std::path::PathBuf,
-    /// 便携模式?
-    pub portable: bool,
-    /// 迁移计划 (pending 时 Some, 前端据此弹提示)
-    pub migration: Option<crate::infrastructure::data_migration::MigrationPlan>,
-    /// P0-1 (2026-11-09): 指针存在但目标目录已不存在时, 这里是失效的目标路径。
-    /// 本次会话已用默认目录启动, 前端据此弹「找不到书库」提示 (不再静默回退)。
-    pub data_root_missing: Option<std::path::PathBuf>,
-}
-
-/// prep 侧车路径 + 任务输出目录 + 工具路径
-/// M 系列: 模型路径不再存这里 (单一真相源 = model_registry, 运行时 resolve_paths)
-/// Clone: 供 async 命令把配置拷进 spawn_blocking (S0: 组件健康检查离开主线程)
-#[derive(Clone)]
-pub struct PrepConfig {
-    pub prep_path: std::path::PathBuf,
-    pub out_dir: std::path::PathBuf,
-    pub ffmpeg: std::path::PathBuf,
-}
 
 /// 解析 prep 侧车路径 (多级探测, 修复 os error 3: 开发/发布环境路径不健壮):
 /// 1. 环境变量 AIDULC_PREP (显式)
@@ -554,16 +421,16 @@ fn app_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         commands::library::library_list, commands::library::library_register,
         commands::library::library_remove, commands::library::library_open,
         commands::library::library_book_set_profile, commands::library::sample_book_import,
-        commands::library::edition_lookup, commands::library::load_bookpack,
-        commands::library::load_bookpack_chapter, commands::library::read_audio,
-        commands::library::read_audio_range,
+        commands::library::edition_lookup, commands::bookpack::load_bookpack,
+        commands::bookpack::load_bookpack_chapter, commands::bookpack::read_audio,
+        commands::bookpack::read_audio_range,
         commands::timing::timing_offsets_list, commands::timing::timing_offset_set,
         commands::timing::timing_offset_reset,
-        commands::library::read_image, commands::library::pick_files,
+        commands::bookpack::read_image, commands::book_transfer::pick_files,
         commands::book_audit::book_audit_sources,
         commands::book_assets::library_preview, commands::book_assets::backfill_cover,
         commands::book_assets::write_cover_thumb,
-        commands::library::book_export, commands::library::book_import,
+        commands::book_transfer::book_export, commands::book_transfer::book_import,
         commands::dictionary::word_lookup, commands::dictionary::word_lookup_online,
         commands::dictionary::dict_daemon_reset, commands::dictionary::word_lookup_online_confirm,
         commands::reader::book_online_translate,

@@ -6,6 +6,15 @@
 
 ## [Unreleased]
 
+### 新增: 13 Docker 服务端 (`aidulc-server`) 与阅读器 Web 化 (2026-11-28)
+
+解耦本机重资源依赖: 备料继续由本机 GPU/Colab 产出瘦身书包 `.zip`, 13 作为常开主库承载 Web 阅读、在线 API 查词、生词本 SRS 与 CF 同步。
+- **跨平台与依赖隔离**: `Cargo.toml` 拆分 `desktop` (Tauri) 与 `server` (Axum) 双 feature; `win32job` 与 `keyring` 归入 `[target.'cfg(windows)'.dependencies]`; `services/credentials.rs` 在 Linux 下走 `0600` 权限文件存储与环境变量兜底; `services/process.rs` 统一隔离 `CREATE_NO_WINDOW`。
+- **Web 服务端 (`src-tauri/src/server/`)**: 按单一职责拆分为 `mod.rs`、`auth.rs`（`AIDULC_AUTH_TOKEN` 口令鉴权）、`media.rs`（Range 流式媒体直出 + `.zip` 书包上传 + `.aidu-data` 备份）、`dispatch_read.rs`、`dispatch_dict.rs`、`dispatch_vocab.rs`、`dispatch_system.rs`、`dispatch_sync.rs`，全部文件控制在 118–327 行。
+- **前端最小适配 (`reader/ipc/bridge.js`, `reader/main.js`)**: 浏览器环境自动走 `/api/invoke/*` + SSE `/api/events`, 书包导入走网页上传, 生词本发音降级 Web Speech API, `/api/capabilities` 探测无本地 GPU 备料时隐藏备料台入口。
+- **桌面端单一职责拆分**: 原 `commands/library.rs`（985 行）拆分为 `commands/library.rs`（511 行，移出豁免清单）、`commands/bookpack.rs`（379 行）和 `commands/book_transfer.rs`（108 行），同步更新 `ipc/registry.rs` 与 `main.rs`。
+- **Docker 部署与验证**: 多阶段 `Dockerfile`（`rust:bookworm` → `debian:bookworm-slim`，镜像 103 MB，不含 Python/CUDA）+ `docker-compose.yml`，部署至 `10.1.1.13:8115` 实测 `healthy`；本机 `scripts/check.ps1` 26 项全绿（clippy 持平基线 7）。
+
 ### 修复: 立即同步拉不回云端已有生词(2026-11-21)
 
 用户现场: 云端 1000+ 词, 本地只有 6 个, 点「立即同步」后本地还是 6 个, 界面却显示已同步。

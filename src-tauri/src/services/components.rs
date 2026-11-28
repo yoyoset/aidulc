@@ -165,13 +165,12 @@ pub fn check_pymupdf(prep_path: &std::path::Path) -> ComponentStatus {
             update_channel: no_channel_for("pymupdf"),
         };
     }
-    use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
     let mut cmd = Command::new(prep_path);
     cmd.arg("--pymupdf-version")
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .creation_flags(0x08000000);
+        .stderr(Stdio::null());
+    crate::services::process::apply_no_window(&mut cmd);
     let Ok(child) = cmd.spawn() else {
         return ComponentStatus {
             id: "pymupdf".into(),

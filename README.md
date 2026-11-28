@@ -152,3 +152,14 @@ cd src-tauri; cargo run
 ```
 
 单独跑某一层见 [CLAUDE.md](CLAUDE.md)(Rust 必须 `--test-threads=1`)。
+
+## Docker Web 版 (`aidulc-server`)
+
+无 GPU 服务器可用纯 Web + Docker 模式运行阅读器、书库、在线 API 查词、生词本 SRS 与 CF 同步（备料由本机 GPU 或 Colab 完成后导出 `.zip` 书包在网页上传导入）：
+
+```bash
+docker compose up -d --build
+# 默认监听 http://0.0.0.0:8115 (数据卷挂载 /opt/aidulc/data:/data)
+```
+
+架构评估与分阶段规划见 [docs/EVALUATION_2026-11-28_DECOUPLE.md](docs/EVALUATION_2026-11-28_DECOUPLE.md)。

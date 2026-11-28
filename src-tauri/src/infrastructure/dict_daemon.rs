@@ -66,7 +66,6 @@ pub fn stop() {
 }
 
 fn spawn(prep_path: &std::path::Path, model: &str) -> Result<DictDaemon, String> {
-    use std::os::windows::process::CommandExt;
     let mut cmd = Command::new(prep_path);
     // 参数名契约 (2026-08-13 实测修正): 打包入口是 cli.py, 它只认 --lookup-model,
     // 不是 --model。旧代码传 --model → 侧车 argparse 秒退 (exit 2), ready 行永远等不到,
@@ -78,8 +77,8 @@ fn spawn(prep_path: &std::path::Path, model: &str) -> Result<DictDaemon, String>
         // 2026-08-13 实测修正: 原来 Stdio::null() 把侧车启动失败的原因整个吞掉 (秒退时
         // 用户只看到"启动超时", 不知道 argparse 报了什么)。改 piped + 专用线程读尾部,
         // 进程秒退时把最后几行 stderr 一起上屏, 失败原因人话可见。
-        .stderr(Stdio::piped())
-        .creation_flags(0x08000000); // CREATE_NO_WINDOW
+        .stderr(Stdio::piped());
+    crate::services::process::apply_no_window(&mut cmd);
     let mut child = cmd.spawn().map_err(|e| format!("启动词典守护失败: {e}"))?;
     let stdin = child.stdin.take().ok_or("无法取得词典守护 stdin")?;
     let stdout = child.stdout.take().ok_or("无法取得词典守护 stdout")?;

@@ -33,5 +33,6 @@ fn main() {
     if reader.is_dir() {
         track_tree(&reader);
     }
-    tauri_build::build()
+    #[cfg(feature = "desktop")]
+    tauri_build::build();
 }

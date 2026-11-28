@@ -5,33 +5,43 @@
 //! 但 Python 自己 spawn 的进程**不会**自动进 Rust 建的 Job —— 除非 Job 是 kill-on-close
 //! 且 Python 进程也被绑定 (Windows Job Object 默认子进程继承, Python 的孙进程会进同一个 Job)。
 
+#[cfg(windows)]
 use std::os::windows::io::AsRawHandle;
 use std::process::Child;
+#[cfg(windows)]
 use std::sync::OnceLock;
+#[cfg(windows)]
 use win32job::Job;
 
+#[cfg(windows)]
 static CHILD_JOB: OnceLock<Job> = OnceLock::new();
 
 /// 程序启动时调用一次。失败不阻断 (退化无防护, 比起不来好)。
 pub fn init_child_job_object() {
-    let Ok(job) = Job::create() else { return };
-    let mut info = job.query_extended_limit_info().unwrap_or_default();
-    info.limit_kill_on_job_close();
-    if job.set_extended_limit_info(&info).is_err() {
-        return;
+    #[cfg(windows)]
+    {
+        let Ok(job) = Job::create() else { return };
+        let mut info = job.query_extended_limit_info().unwrap_or_default();
+        info.limit_kill_on_job_close();
+        if job.set_extended_limit_info(&info).is_err() {
+            return;
+        }
+        let _ = CHILD_JOB.set(job);
     }
-    let _ = CHILD_JOB.set(job);
 }
 
 /// spawn 后调用, 把子进程绑入 Job。失败静默忽略。
 pub fn bind_child_to_job(child: &Child) {
+    #[cfg(windows)]
     if let Some(job) = CHILD_JOB.get() {
         let handle = child.as_raw_handle() as isize;
         let _ = job.assign_process(handle);
     }
+    #[cfg(not(windows))]
+    let _ = child;
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
     use std::os::windows::process::CommandExt;

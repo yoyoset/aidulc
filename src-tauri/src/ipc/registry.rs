@@ -59,22 +59,22 @@ pub const COMMANDS: &[CommandInfo] = &[
         desc: "按 edition_id 查译本元信息 (背单词右栏书名/章节 + 跳转, V4)",
     },
     CommandInfo {
-        path: "commands::library::load_bookpack",
+        path: "commands::bookpack::load_bookpack",
         domain: "书库",
         desc: "加载书包元信息(每章只带 original_text, 不含译文/讲解/时间轴; 修复大书 IPC 卡死)",
     },
     CommandInfo {
-        path: "commands::library::load_bookpack_chapter",
+        path: "commands::bookpack::load_bookpack_chapter",
         domain: "书库",
         desc: "按需加载单章完整内容(译文/讲解/segments/时间轴)",
     },
     CommandInfo {
-        path: "commands::library::read_audio",
+        path: "commands::bookpack::read_audio",
         domain: "书库",
         desc: "读音频文件(兼容单次整读)",
     },
     CommandInfo {
-        path: "commands::library::read_audio_range",
+        path: "commands::bookpack::read_audio_range",
         domain: "书库",
         desc: "分块读音频(长章避免整文件跨 IPC)",
     },
@@ -95,12 +95,12 @@ pub const COMMANDS: &[CommandInfo] = &[
         desc: "复位一章的时间轴校准",
     },
     CommandInfo {
-        path: "commands::library::read_image",
+        path: "commands::bookpack::read_image",
         domain: "书库",
         desc: "读原书插图(R4, 复用 read_audio 的路径校验)",
     },
     CommandInfo {
-        path: "commands::library::pick_files",
+        path: "commands::book_transfer::pick_files",
         domain: "书库",
         desc: "原生文件选择对话框",
     },
@@ -120,12 +120,12 @@ pub const COMMANDS: &[CommandInfo] = &[
         desc: "写书包内封面缩略图(前端 canvas 缩好回传, 免每次搬原图过 IPC)",
     },
     CommandInfo {
-        path: "commands::library::book_export",
+        path: "commands::book_transfer::book_export",
         domain: "书库",
         desc: "书包导出为 zip(成品资产, 跨设备迁移)",
     },
     CommandInfo {
-        path: "commands::library::book_import",
+        path: "commands::book_transfer::book_import",
         domain: "书库",
         desc: "导入 zip 书包(解到 out_dir 下新 id, 登记进 books 表)",
     },

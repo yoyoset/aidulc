@@ -3,23 +3,40 @@ name = "aidulc"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+default = ["desktop"]
+desktop = ["dep:tauri", "dep:tauri-plugin-opener", "dep:tauri-build", "dep:rfd"]
+server = ["dep:axum", "dep:tokio", "dep:tower-http", "dep:tokio-stream"]
+
+[[bin]]
+name = "aidulc"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[[bin]]
+name = "aidulc-server"
+path = "src/bin/aidulc_server.rs"
+required-features = ["server"]
+
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2", features = [], optional = true }
 
 [dependencies]
-tauri = { version = "2", features = [] }
-tauri-plugin-opener = "2"
+tauri = { version = "2", features = [], optional = true }
+tauri-plugin-opener = { version = "2", optional = true }
+rfd = { version = "0.15", optional = true }
+axum = { version = "0.7", features = ["multipart"], optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "fs", "io-util", "signal"], optional = true }
+tokio-stream = { version = "0.1", features = ["sync"], optional = true }
+tower-http = { version = "0.5", features = ["fs", "cors"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
 toml = "0.8"
 # F19 (2026-08-08): reqwest 此前 default-features=false + 无 TLS feature → https 下载在
-# TLS 层必断 (实测)。补 native-tls (Windows 走 schannel) 修复下载链路。
+# TLS 层必断 (实测)。补 native-tls (Windows 走 schannel, Linux 走 OpenSSL) 修复下载链路。
 reqwest = { version = "0.12", features = ["json", "blocking", "native-tls"], default-features = false }
-win32job = "2.0"
-keyring = { version = "3", features = ["windows-native"] }
 sha2 = "0.10"
-rfd = "0.15"
 base64 = "0.22"
 zip = "2"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
@@ -27,6 +44,10 @@ qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 # 逗号/换行, 见 ECDICT translation 列), 不用手写 split(',') 这种会在真实数据上
 # 静默错位的土办法。
 csv = "1.3"
+
+[target.'cfg(windows)'.dependencies]
+win32job = "2.0"
+keyring = { version = "3", features = ["windows-native"] }
 
 [profile.release]
 opt-level = 2

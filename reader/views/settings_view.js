@@ -72,6 +72,7 @@
       // reader/views/settings/*.js (system_tab.js/models_tab.js/sync_tab.js/
       // profiles_tab.js/reading_tab.js), 原来 889 行的巨型 render() 现在只做 tab 骨架 + 分发。
       new global.SettingsSystemTab().render(systemPane, this.store);
+      if (global.SettingsAppModeSection) new global.SettingsAppModeSection().render(systemPane);
       new global.SettingsModelsCompSec().render(modelsPane);
       new global.SettingsProfilesTab().render(learningPane);
       new global.SettingsSyncTab().render(syncPane);

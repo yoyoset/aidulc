@@ -88,6 +88,7 @@ async fn main() {
         trust_proxy,
         login_limiter: std::sync::Mutex::new(server::auth::RateLimiter::default()),
         pairings: std::sync::Mutex::new(server::auth::PairingStore::default()),
+        ai_limiter: std::sync::Mutex::new(server::auth::RateLimiter::default()),
         audio_aac,
         transcode_sem: Arc::new(tokio::sync::Semaphore::new(1)),
         transcode_inflight: std::sync::Mutex::new(std::collections::HashSet::new()),

@@ -236,6 +236,8 @@ globalThis.AiduMiscService = {
   remotePushGet: async () => ({ ok: true, data: { server_url: 'http://10.1.1.13:8115', token_configured: true, token_hint: '••••abcd' } }),
   remotePushSet: async () => ({ ok: true, data: { saved: true, token_configured: true, token_hint: '••••abcd' } }),
   remotePushTest: async () => ({ ok: true, data: { reachable: true, server_version: '0.1.0', scope: 'push', bookpack_schema: { min: 1, max: 1 } } }),
+  appModeGet: async () => ({ ok: true, data: { mode: 'desktop-full', restart_required: false } }),
+  appModeSet: async (mode) => ({ ok: true, data: { mode, restart_required: true } }),
   // 2026-08-21: 词典基底统计/导入 (查词三层重构, 设置里"选择词典文件")
   gpuStatus: async () => ({ ok: true, data: { available: false, shouldWarn: false, foreignProcesses: [] } }),
   dictBaseStats: async () => ({ ok: true, data: [{ source: 'seed', count: 19139 }] }),

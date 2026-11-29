@@ -28,6 +28,7 @@ pub mod application {
 
 #[cfg(feature = "desktop")]
 pub mod commands {
+    pub mod app_mode;
     pub mod book_assets;
     pub mod book_audit;
     pub mod book_transfer;

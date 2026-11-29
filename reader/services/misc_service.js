@@ -58,6 +58,9 @@
     remotePushGet() { return AiduBridge.invoke('remote_push_config_get'); },
     remotePushSet(serverUrl, token) { return AiduBridge.invoke('remote_push_config_set', { serverUrl: serverUrl || '', token: token == null ? null : token }); },
     remotePushTest(serverUrl, token) { return AiduBridge.invoke('remote_push_test', { serverUrl: serverUrl || null, token: token == null ? null : token }); },
+    // 2026-11-29 (Rev.2 §3.6): 桌面运行形态 (重启生效)
+    appModeGet() { return AiduBridge.invoke('app_mode_get'); },
+    appModeSet(mode) { return AiduBridge.invoke('app_mode_set', { mode }); },
     // R3.4: 一键安装文档解析器 PyMuPDF
     docParserInstall() { return AiduBridge.invoke('doc_parser_install'); },
     // 2026-08-20: 打开书时探测显卡占用 (用户本地查词被外部 llama-server 挤占显存排查出的功能)

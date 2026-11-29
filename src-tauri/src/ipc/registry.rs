@@ -598,6 +598,17 @@ pub const COMMANDS: &[CommandInfo] = &[
         domain: "推送到服务器",
         desc: "卡片状态: never / pushed / stale (本地有更新)",
     },
+    // ---- 桌面运行形态 (commands/app_mode.rs, Rev.2 §3.6 / Phase 4) ----
+    CommandInfo {
+        path: "commands::app_mode::app_mode_get",
+        domain: "运行时",
+        desc: "读桌面运行形态 (desktop-full / prep-workbench), 只影响模块装配",
+    },
+    CommandInfo {
+        path: "commands::app_mode::app_mode_set",
+        domain: "运行时",
+        desc: "切换运行形态 (重启生效), 不迁移/不删数据",
+    },
     CommandInfo {
         path: "commands::misc::app_version",
         domain: "运行时",

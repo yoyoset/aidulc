@@ -6,6 +6,20 @@
 
 ## [Unreleased]
 
+### 新增: 模块化架构 Phase 4 —— v1 数据面 / AI 代调 / 纯备料台 / Colab (2026-11-29)
+
+P2「按需触发」里不依赖额外硬件决策的部分落地; 分片续传与备料端直出 AAC 按触发条件暂不做。
+- **v1 数据面** (`server/v1_data.rs`): `GET/PUT /api/v1/reading/{id}`、`GET/POST /api/v1/vocab`、
+  `POST /api/v1/dict/lookup` (未配置 AI → 503 `AI_NOT_CONFIGURED`), 全部复用现有 repo/application。
+- **AI 代调** (`POST /api/v1/ai/chat`, push/admin): 服务端注入 Key, 客户端永不接触明文;
+  受「整本在线外发」授权开关约束 (关闭时 403, 不偷偷花钱), 每令牌 60 次/分钟限流, 记日志不含 Key。
+- **纯备料台模式**: 设置新增「运行形态」(`desktop-full` / `prep-workbench`), 重启生效;
+  只改模块装配 (备料台不挂生词本), 不迁移/不删数据。后端 `app_mode_get/set` + registry 同步。
+- **Colab Notebook** (`colab/aidulc_prep_colab.ipynb`): 挂 Drive → 装依赖 → 组 job_request →
+  跑 `aidulc_prep.cli` → 瘦身 zip → 按 push 令牌 PUT 同一 v1 契约 (幂等)。
+- 明确本期不做: 分片续传 (实测 VPS 线路推送 45 MB 未出现高失败率, 触发条件未满足)、
+  备料端直出 `audio_aac/` (服务端转码已兜底, 书包体积翻倍收益不足)。
+
 ### 新增: 模块化架构 Phase 3 —— 一键幂等推书 (2026-11-29)
 
 备料电脑把瘦身书包直接推到 13: 手机书架自动出现, 同一本重推不产生副本、进度不丢。

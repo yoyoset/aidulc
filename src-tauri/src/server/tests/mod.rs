@@ -46,6 +46,7 @@ fn temp_state_with(name: &str, auth: Option<&str>, audio_aac: bool) -> Arc<Serve
         trust_proxy: false,
         login_limiter: std::sync::Mutex::new(auth::RateLimiter::default()),
         pairings: std::sync::Mutex::new(auth::PairingStore::default()),
+        ai_limiter: std::sync::Mutex::new(auth::RateLimiter::default()),
         audio_aac,
         transcode_sem: Arc::new(tokio::sync::Semaphore::new(1)),
         transcode_inflight: std::sync::Mutex::new(std::collections::HashSet::new()),
@@ -510,6 +511,22 @@ async fn word_lookup_without_ai_is_explicit_error() {
     );
 }
 
+/// 管理员发一个 push 令牌 (推书 / AI 代调测试共用)
+pub(super) async fn push_token(app: Router) -> String {
+    let (admin_cookie, _) = admin_login(app.clone()).await;
+    let (st, body, _) = call(
+        app,
+        Method::POST,
+        "/api/invoke/api_pairing_create",
+        json!({ "name": "备料台", "scope": "push" }),
+        None,
+        Some(&admin_cookie),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    body["data"]["token"].as_str().unwrap().to_string()
+}
+
 fn insert_edition(state: &Arc<ServerState>, id: &str, pack: &std::path::Path) {
     let now = crate::store::now_ms_for_store();
     crate::store::editions_repo::EditionsRepo::new(&state.db)
@@ -602,3 +619,4 @@ async fn aac_cache_is_served_with_range() {
 }
 
 mod push;
+mod v1_data;

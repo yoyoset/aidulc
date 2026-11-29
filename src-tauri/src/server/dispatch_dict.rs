@@ -29,7 +29,7 @@ pub fn try_dispatch(state: &ServerState, cmd: &str, args: &Value) -> Option<CmdR
     }
 }
 
-fn handle_word_lookup(state: &ServerState, args: &Value) -> CmdResult {
+pub(crate) fn handle_word_lookup(state: &ServerState, args: &Value) -> CmdResult {
     let key = arg_str(args, "word", "").trim().to_lowercase();
     if key.is_empty() {
         return Err(CmdError::from("空词"));

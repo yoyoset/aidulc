@@ -79,6 +79,19 @@ impl RateLimiter {
     pub fn succeed(&mut self, key: &str) {
         self.attempts.remove(key);
     }
+
+    /// 通用计数限流 (AI 代调等): 每次请求都计数, 不区分成功失败。
+    pub fn allow(&mut self, key: &str, now: i64, max: i64, window_ms: i64) -> bool {
+        let entry = self.attempts.entry(key.to_string()).or_insert((now, 0));
+        if now - entry.0 > window_ms {
+            *entry = (now, 0);
+        }
+        if entry.1 >= max {
+            return false;
+        }
+        entry.1 += 1;
+        true
+    }
 }
 
 #[derive(Debug, Clone)]

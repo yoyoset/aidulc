@@ -15,7 +15,7 @@
 | Phase 1b 安全与稳健基线 | ✅ 已完成 (2026-11-29) | `api_tokens` v39 + `server/acl.rs` + 配对/限流/Cookie、`ServeFile` 流式媒体、流式上传 + staging；server 集成测试 17 条 |
 | Phase 2 移动端与 PWA | 🟡 代码已落地 (2026-11-29)，实机验收待做 | `audio_format.js`/AAC 转码/`mobile.css`/底部 Tab/Media Session/manifest 已提交; **§八第 0 步 (iPhone iOS 版本/Opus 可播性/AAC 句首偏差) 还没做**, DoD 暂不勾 |
 | Phase 3 一键幂等推书 | 🟡 代码已落地 (2026-11-29)，手机端待走查 | `PUT/GET/DELETE /api/v1/books` + v40 迁移 + 桌面推送面板/菜单; 本机实测 45.6 MB 首推 5.5 s、重推 unchanged; \"手机书架自动出现并播放\" 未在真机验证 |
-| Phase 4 v1 收敛 / 纯备料台 / Colab | ⏳ 未开始 | |
+| Phase 4 v1 收敛 / 纯备料台 / Colab | 🟡 大部分已落地 (2026-11-29) | v1 reading/vocab/dict/ai.chat、纯备料台切换、Colab Notebook 已完成; **分片续传、备料端直出 AAC 按触发条件不做** |
 
 > 1b 备注: 「媒体播放内存不随文件增长」由 `ServeFile` + 206 集成测试保证; 100 MB 实机监控数据仍待上线前按 DoD 记录一次。
 

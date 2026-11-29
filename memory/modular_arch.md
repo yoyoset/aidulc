@@ -63,6 +63,16 @@
 - 推送状态 (never/pushed/stale) 存 `data/remote_push_state.json`, stale 判断用书包目录最新
   mtime 比上次推送时间, 避免每次渲染重算 45 MB sha。
 
+## Phase 4 (2026-11-29)
+
+- v1 数据面 (`server/v1_data.rs`) 与推书共用 `Principal`/ACL; push 令牌不能读阅读数据。
+- `POST /api/v1/ai/chat` 需要 push/admin + 管理页开启「整本在线外发」; 关闭时 403 而不是
+  偷偷用 Key 花钱。每令牌 60 次/分钟 (`ai_limiter`), 日志不含 Key。
+- 纯备料台 `prep-workbench`: config.toml `app_mode`, 设置「运行形态」切换, 重启生效;
+  只影响 `runtime_profile::derive` 的 modules (不挂 vocab), 不迁移/不删数据。
+- Colab notebook 在 `colab/`, 推送与桌面走同一个 `PUT /api/v1/books/{origin_id}`。
+- 明确不做: 分片续传 (当前 45 MB 推送没有失败率证据)、备料端直出 audio_aac (服务端转码兜底)。
+
 ## 验证入口
 
 - 桌面全量: `cargo test --release -p aidulc -- --test-threads=1` (405+ 条)

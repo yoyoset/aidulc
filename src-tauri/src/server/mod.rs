@@ -10,6 +10,7 @@ pub mod dispatch_system;
 pub mod dispatch_vocab;
 pub mod media;
 pub mod v1_books;
+pub mod v1_data;
 
 use axum::{
     extract::{DefaultBodyLimit, Extension, Path as AxumPath, State},
@@ -51,6 +52,8 @@ pub struct ServerState {
     pub trust_proxy: bool,
     pub login_limiter: std::sync::Mutex<auth::RateLimiter>,
     pub pairings: std::sync::Mutex<auth::PairingStore>,
+    /// AI 代调限流 (push 令牌可能被脚本高频调用; 60 次/分钟)
+    pub ai_limiter: std::sync::Mutex<auth::RateLimiter>,
     /// ffmpeg 可用时才有 AAC 转码能力 (启动时探测一次)
     pub audio_aac: bool,
     /// 单并发转码 (Rev.2 §3.4-6: 低优先级, 不跟阅读抢资源)
@@ -175,6 +178,20 @@ pub fn build_router(state: Arc<ServerState>, reader_dir: PathBuf) -> Router {
             put(v1_books::put_book)
                 .delete(v1_books::delete_book)
                 .layer(DefaultBodyLimit::max(1024 * 1024 * 1024)),
+        )
+        // Phase 4: 外部客户端阅读数据 / 查词 / AI 代调
+        .route(
+            "/api/v1/reading/:id",
+            get(v1_data::get_reading).put(v1_data::put_reading),
+        )
+        .route(
+            "/api/v1/vocab",
+            get(v1_data::get_vocab).post(v1_data::post_vocab),
+        )
+        .route("/api/v1/dict/lookup", post(v1_data::lookup_dict))
+        .route(
+            "/api/v1/ai/chat",
+            post(v1_data::ai_chat).layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
         )
         .layer(middleware::from_fn_with_state(
             state.clone(),

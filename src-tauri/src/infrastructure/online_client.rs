@@ -232,6 +232,36 @@ fn chat_completion(
         .ok_or_else(|| "在线引擎响应缺 content".to_string())
 }
 
+/// Rev.2 §3.5-4 (Phase 4): 服务端代调 —— 备料台不再需要本机 Key。
+/// `messages` 直接透传 OpenAI 兼容消息数组; 仅由 push/admin 令牌调用 (v1 层校验)。
+pub fn chat(
+    endpoint: &str,
+    api_key: &str,
+    model: &str,
+    messages: &serde_json::Value,
+    max_tokens: u32,
+) -> Result<String, String> {
+    if endpoint.trim().is_empty() || api_key.trim().is_empty() || model.trim().is_empty() {
+        return Err("在线引擎未配置".into());
+    }
+    let url = format!("{}/chat/completions", endpoint.trim_end_matches('/'));
+    let body = json!({
+        "model": model,
+        "messages": messages,
+        "temperature": 0.3,
+        "max_tokens": max_tokens,
+    });
+    let resp = post_json(&url, api_key, &body)?;
+    resp.get("choices")
+        .and_then(|c| c.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|c| c.get("message"))
+        .and_then(|m| m.get("content"))
+        .and_then(|c| c.as_str())
+        .map(String::from)
+        .ok_or_else(|| "在线引擎响应缺少 content".to_string())
+}
+
 fn strip_json_fence(s: &str) -> String {
     let t = s.trim();
     let t = t

@@ -30,21 +30,6 @@ fn sha_hex(bytes: &[u8]) -> String {
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-async fn push_token(app: Router) -> String {
-    let (admin_cookie, _) = admin_login(app.clone()).await;
-    let (st, body, _) = call(
-        app,
-        Method::POST,
-        "/api/invoke/api_pairing_create",
-        json!({ "name": "备料台", "scope": "push" }),
-        None,
-        Some(&admin_cookie),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK, "{body}");
-    body["data"]["token"].as_str().unwrap().to_string()
-}
-
 async fn put_book_raw(app: Router, token: &str, origin: &str, bytes: &[u8]) -> (StatusCode, Value) {
     let req = Request::builder()
         .method(Method::PUT)

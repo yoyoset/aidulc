@@ -86,9 +86,19 @@ pub async fn remote_push_book(
     let data_dir = paths.inner().data_dir.clone();
     let base = cfg.remote_server_url.clone();
     let pack = std::path::PathBuf::from(ed.pack_dir);
+    let src_lang = ed.source_language.clone();
+    let tgt_lang = ed.target_language.clone();
+    let tags = ed.tags.clone();
     let origin = ed.id.clone();
     let outcome = tauri::async_runtime::spawn_blocking(move || {
-        remote_push::push_book(&data_dir, &base, &token, &origin, &pack)
+        let meta = remote_push::PushMeta {
+            edition_id: &origin,
+            pack_dir: &pack,
+            source_language: &src_lang,
+            target_language: &tgt_lang,
+            tags: &tags,
+        };
+        remote_push::push_book(&data_dir, &base, &token, &meta)
     })
     .await
     .map_err(|e| format!("推送任务异常: {e}"))??;

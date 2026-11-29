@@ -293,95 +293,119 @@ fn apply_push(
     meta: &PushMeta,
 ) -> Result<(StatusCode, Value, Option<(String, PathBuf)>), PushError> {
     let repo = crate::store::editions_repo::EditionsRepo::new(&state.db);
-    let now = crate::store::now_ms_for_store();
     let existing = repo.find_by_origin(origin_id);
 
     if let Some(ed) = existing {
-        // 内容没变 → 零写入 (重推同一本不该产生任何 IO)
-        if ed.content_sha256.as_deref() == Some(sha) {
-            return Ok((
-                StatusCode::OK,
-                json!({
-                    "id": ed.id, "origin_id": origin_id, "unchanged": true,
-                    "replaced": false, "layout_changed": false,
-                }),
-                None,
-            ));
-        }
-        let pack = PathBuf::from(&ed.pack_dir);
-        let old_layout = crate::application::book_transfer_service::bookpack_layout(&pack);
-        let new_pack = match crate::application::book_transfer_service::replace_book_zip(zip, &pack)
-        {
-            Ok(p) => p,
-            Err(e) => {
-                let code = if e.contains("高于") {
-                    "UNSUPPORTED_BOOKPACK_VERSION"
-                } else {
-                    "BAD_BOOKPACK"
-                };
-                return Err((StatusCode::UNPROCESSABLE_ENTITY, code.into(), e));
-            }
-        };
-        // 旧目录延迟清理: 转码/播放可能还开着文件, Windows 上直接删会失败
-        let old_pack = pack.clone();
-        std::thread::spawn(move || {
-            crate::application::book_transfer_service::cleanup_old_pack(&old_pack);
-        });
-        let new_layout = crate::application::book_transfer_service::bookpack_layout(&new_pack);
-        let text = std::fs::read_to_string(new_pack.join("bookpack.json")).map_err(|e| {
-            (
-                StatusCode::BAD_REQUEST,
-                "BAD_BOOKPACK".into(),
-                e.to_string(),
-            )
-        })?;
-        let (title, chapters, failed) =
-            crate::application::library_service::parse_bookpack_meta(&text).ok_or((
-                StatusCode::BAD_REQUEST,
-                "BAD_BOOKPACK".into(),
-                "bookpack.json 缺少必要字段".into(),
-            ))?;
-        let profile_id = bookpack_profile(&text);
-        let mut meta = meta.clone();
-        meta.merge_pack(&text);
-        let pack_size = dir_size(&new_pack);
-        let mut updated = ed;
-        updated.title = title;
-        updated.profile_id = profile_id;
-        updated.pack_dir = new_pack.to_string_lossy().to_string();
-        updated.chapter_count = chapters;
-        updated.failed_count = failed;
-        updated.status = if failed > 0 { "partial" } else { "ready" }.into();
-        updated.origin_id = Some(origin_id.to_string());
-        updated.content_sha256 = Some(sha.to_string());
-        updated.source_language = meta.source();
-        updated.target_language = meta.target();
-        if !meta.author.clone().unwrap_or_default().is_empty() {
-            updated.author = meta.author.clone().unwrap_or_default();
-        }
-        // 管理台手工打的标签在同书重推时自动保留并合并。
-        for tag in &meta.tags {
-            if !updated.tags.iter().any(|t| t == tag) {
-                updated.tags.push(tag.clone());
-            }
-        }
-        updated.pack_size_bytes = pack_size;
-        updated.updated_at = now;
-        repo.upsert(&updated)
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL".into(), e))?;
-        // 书包内容变了, 旧 AAC 缓存作废; 由异步侧重新排预转
-        crate::application::audio_transcode_service::remove_edition_cache(
-            &state.paths.data_dir,
-            &updated.id,
-        );
-        let layout_changed = old_layout.0 != new_layout.0 || old_layout.1 != new_layout.1;
-        let data = json!({
-            "id": updated.id, "origin_id": origin_id, "unchanged": false,
-            "replaced": true, "layout_changed": layout_changed,
-        });
-        return Ok((StatusCode::OK, data, Some((updated.id.clone(), new_pack))));
+        return replace_existing_push(state, ed, origin_id, sha, zip, meta);
     }
+    apply_new_push(state, origin_id, sha, zip, meta)
+}
 
+/// 已有书包的原地替换 (保留服务端 edition_id, 进度/笔记出处不丢)。
+fn replace_existing_push(
+    state: &ServerState,
+    ed: crate::store::editions_repo::Edition,
+    origin_id: &str,
+    sha: &str,
+    zip: &Path,
+    meta: &PushMeta,
+) -> Result<(StatusCode, Value, Option<(String, PathBuf)>), PushError> {
+    let repo = crate::store::editions_repo::EditionsRepo::new(&state.db);
+    let now = crate::store::now_ms_for_store();
+    // 内容没变 → 零写入 (重推同一本不该产生任何 IO)
+    if ed.content_sha256.as_deref() == Some(sha) {
+        return Ok((
+            StatusCode::OK,
+            json!({
+                "id": ed.id, "origin_id": origin_id, "unchanged": true,
+                "replaced": false, "layout_changed": false,
+            }),
+            None,
+        ));
+    }
+    let pack = PathBuf::from(&ed.pack_dir);
+    let old_layout = crate::application::book_transfer_service::bookpack_layout(&pack);
+    let new_pack = match crate::application::book_transfer_service::replace_book_zip(zip, &pack) {
+        Ok(p) => p,
+        Err(e) => {
+            let code = if e.contains("高于") {
+                "UNSUPPORTED_BOOKPACK_VERSION"
+            } else {
+                "BAD_BOOKPACK"
+            };
+            return Err((StatusCode::UNPROCESSABLE_ENTITY, code.into(), e));
+        }
+    };
+    // 旧目录延迟清理: 转码/播放可能还开着文件, Windows 上直接删会失败
+    let old_pack = pack.clone();
+    std::thread::spawn(move || {
+        crate::application::book_transfer_service::cleanup_old_pack(&old_pack);
+    });
+    let new_layout = crate::application::book_transfer_service::bookpack_layout(&new_pack);
+    let text = std::fs::read_to_string(new_pack.join("bookpack.json")).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            "BAD_BOOKPACK".into(),
+            e.to_string(),
+        )
+    })?;
+    let (title, chapters, failed) = crate::application::library_service::parse_bookpack_meta(&text)
+        .ok_or((
+            StatusCode::BAD_REQUEST,
+            "BAD_BOOKPACK".into(),
+            "bookpack.json 缺少必要字段".into(),
+        ))?;
+    let profile_id = bookpack_profile(&text);
+    let mut meta = meta.clone();
+    meta.merge_pack(&text);
+    let pack_size = dir_size(&new_pack);
+    let mut updated = ed;
+    updated.title = title;
+    updated.profile_id = profile_id;
+    updated.pack_dir = new_pack.to_string_lossy().to_string();
+    updated.chapter_count = chapters;
+    updated.failed_count = failed;
+    updated.status = if failed > 0 { "partial" } else { "ready" }.into();
+    updated.origin_id = Some(origin_id.to_string());
+    updated.content_sha256 = Some(sha.to_string());
+    updated.source_language = meta.source();
+    updated.target_language = meta.target();
+    if !meta.author.clone().unwrap_or_default().is_empty() {
+        updated.author = meta.author.clone().unwrap_or_default();
+    }
+    // 管理台手工打的标签在同书重推时自动保留并合并。
+    for tag in &meta.tags {
+        if !updated.tags.iter().any(|t| t == tag) {
+            updated.tags.push(tag.clone());
+        }
+    }
+    updated.pack_size_bytes = pack_size;
+    updated.updated_at = now;
+    repo.upsert(&updated)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL".into(), e))?;
+    // 书包内容变了, 旧 AAC 缓存作废; 由异步侧重新排预转
+    crate::application::audio_transcode_service::remove_edition_cache(
+        &state.paths.data_dir,
+        &updated.id,
+    );
+    let layout_changed = old_layout.0 != new_layout.0 || old_layout.1 != new_layout.1;
+    let data = json!({
+        "id": updated.id, "origin_id": origin_id, "unchanged": false,
+        "replaced": true, "layout_changed": layout_changed,
+    });
+    return Ok((StatusCode::OK, data, Some((updated.id.clone(), new_pack))));
+}
+
+/// 新书包入库 (无 origin 冲突时的首次推送)。
+fn apply_new_push(
+    state: &ServerState,
+    origin_id: &str,
+    sha: &str,
+    zip: &Path,
+    meta: &PushMeta,
+) -> Result<(StatusCode, Value, Option<(String, PathBuf)>), PushError> {
+    let repo = crate::store::editions_repo::EditionsRepo::new(&state.db);
+    let now = crate::store::now_ms_for_store();
     let new_id = format!(
         "push-{}",
         safe_origin(origin_id).unwrap_or_else(|| "book".into())

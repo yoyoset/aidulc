@@ -1069,3 +1069,20 @@ body.reader-active ::selection {
   cursor: pointer;
 }
 .rd-calibrator-reset:hover { color: var(--md-sys-color-primary); }
+
+/* Aidulc 2.0: 划句一键分类 (短语/金句/语法/批注/AI 精析) */
+.hl-tool.hl-capture-bar {
+  display: inline-flex; gap: 2px; padding: 4px;
+  background: var(--md-sys-color-surface-container-high);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-radius-md, 10px);
+  box-shadow: var(--md-sys-elevation-2, 0 8px 24px rgba(0,0,0,.12));
+  z-index: 60;
+}
+.hl-capture-btn {
+  border: 0; background: none; color: var(--md-sys-color-on-surface);
+  padding: 4px 10px; border-radius: var(--md-sys-radius-sm, 6px);
+  cursor: pointer; font: inherit; white-space: nowrap;
+}
+.hl-capture-btn:hover { background: var(--md-sys-color-surface-container-highest); }
+.hl-capture-btn.hl-capture-ai { color: var(--md-sys-color-primary); }

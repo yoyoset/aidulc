@@ -76,6 +76,12 @@ fn dir_size_bytes(path: &std::path::Path) -> u64 {
 /// 为什么单独拆一个函数: migrate() 是"顺序即文档"的单一函数, v41 这一步本身有
 /// 20+ 条 DDL/DML, 直接内联会让那段更难读。拆出来不改变顺序 (只在末尾调用一次)。
 fn migrate_v41(conn: &Connection) -> Result<(), String> {
+    migrate_v41_accounts(conn)?;
+    migrate_v41_sync(conn)
+}
+
+/// v41 第一部分: 账户 / 书包元数据 / 语料笔记字段。
+fn migrate_v41_accounts(conn: &Connection) -> Result<(), String> {
     // ---- 1. users: 真实账户 (身份 "谁" 不变, id 保持稳定, 历史数据零搬移) ----
     for (name, decl) in [
         ("username", "TEXT NOT NULL DEFAULT ''"),
@@ -183,7 +189,11 @@ fn migrate_v41(conn: &Connection) -> Result<(), String> {
         [],
     )
     .map_err(|e| format!("迁移 v41 回填 position_updated_at 失败: {e}"))?;
+    Ok(())
+}
 
+/// v41 第二部分: 同步支撑表 / 旧令牌并入会话。
+fn migrate_v41_sync(conn: &Connection) -> Result<(), String> {
     // ---- 6. 新增同步支撑表 ----
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS reading_sessions (
@@ -2319,14 +2329,11 @@ mod tests {
 
     #[test]
     fn v20_migrates_legacy_to_users_without_loss() {
-        // V1 身份模型 (2026-08-09): 从 v19 库迁移到 v20, 断言词条/进度/摘录零丢失,
-        // 且全部归到默认 user 'me' (迁移不拆人)。
         let path = temp_path("v20_migrate");
         let _ = std::fs::remove_file(&path);
         {
             let db = Db::open(&path).unwrap();
             let conn = db.conn.lock().unwrap();
-            // 先制造 v19 状态: 删掉 v20 的痕迹
             conn.execute_batch(
                 "DROP TABLE users;
                  ALTER TABLE vocab DROP COLUMN user_id;

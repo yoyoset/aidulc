@@ -15,13 +15,20 @@
     // 删除当前用户 (2026-08-14): 后端只允许删"空用户", 非空会返回中文错误
     delete(id) { return AiduBridge.users.delete(id); },
     currentId() {
+      // 2.0 (Web): 身份由登录会话决定, 不允许前端自己切人 (G2 的前端侧)。
+      if (global.AiduAuth && AiduAuth.isWeb && AiduAuth.isWeb() && AiduAuth.isLoggedIn && AiduAuth.isLoggedIn()) {
+        const u = AiduAuth.user();
+        if (u && u.id) return u.id;
+      }
       try {
         return localStorage.getItem(KEY) || 'me';
       } catch (e) {
         return 'me';
       }
     },
+    /** Web 模式下自己在界面里"切换成员"是无效动作 —— 换人只能重新登录。 */
     setCurrent(id) {
+      if (global.AiduAuth && AiduAuth.isWeb && AiduAuth.isWeb()) return;
       try {
         localStorage.setItem(KEY, id);
       } catch (e) { /* 存储不可用时降级为会话内 */ }

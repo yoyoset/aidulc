@@ -3266,7 +3266,7 @@ console.log('== 22. Rev.2 (2026-11-29): 纯净书架 / 「我的」管理中心 
   admin.render(adminEl);
   await new Promise((r) => setTimeout(r, 30));
   const tabLabels = queryAll(adminEl, '.settings-tab').map((t) => t.textContent);
-  check('我的(admin): 六个分区', tabLabels.join(',') === '阅读偏好,AI 查词服务,书包管理,设备与令牌,同步与备份,账户', tabLabels.join(','));
+  check('管理面板: 八个分区', tabLabels.join(',') === '阅读偏好,AI 与词典,书库与标签,用户与权限,制片密钥,设备与令牌,热备与迁移,账户', tabLabels.join(','));
   check('我的(admin): 书包清单两行', queryAll(adminEl, '.admin-book-row').length === 2, 'rows=' + queryAll(adminEl, '.admin-book-row').length);
   const delBtn = queryAll(adminEl, 'button').find((b) => b.textContent === '删除');
   confirmCaptured = null;

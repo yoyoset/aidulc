@@ -123,9 +123,11 @@ impl Features {
 /// 推导; 当前实现**刻意不用它**, 见文件头注释。
 pub fn derive(mode: Mode, _f: &Features) -> Vec<&'static str> {
     match mode {
-        Mode::DesktopFull => vec!["library", "reader", "vocab", "prep", "settings", "wizard"],
+        // 2.0 (阶段3): Windows 桌面端收敛为 Prep Studio —— 只保留"做书 / 预览 / 设置"。
+        // 个人生词本与阅读进度不再在桌面上维护 (那是 Client 的事)。
+        Mode::DesktopFull => vec!["library", "reader", "prep", "settings", "wizard"],
         Mode::PrepWorkbench => vec!["library", "reader", "prep", "settings", "wizard"],
-        Mode::ReaderServer => vec!["bookshelf", "reader", "vocab", "admin"],
+        Mode::ReaderServer => vec!["bookshelf", "study", "reader", "vocab", "admin"],
     }
 }
 
@@ -162,11 +164,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn desktop_full_keeps_all_production_modules() {
+    fn desktop_is_prep_studio_only() {
+        // 2.0 阶段3: 桌面端收敛为 Prep Studio —— 做书/预览/设置, 不再带个人生词本。
         let m = derive(Mode::DesktopFull, &Features::desktop());
-        for id in ["library", "reader", "vocab", "prep", "settings", "wizard"] {
+        for id in ["library", "reader", "prep", "settings", "wizard"] {
             assert!(m.contains(&id), "desktop-full 缺 {id}: {m:?}");
         }
+        assert!(!m.contains(&"vocab"), "个人生词本属于 Client, 桌面不再挂载");
         assert!(!m.contains(&"bookshelf"), "桌面端不应有纯净书架");
         assert!(!m.contains(&"admin"), "桌面端用设置页, 不挂管理中心");
     }
@@ -183,7 +187,7 @@ mod tests {
     #[test]
     fn reader_server_has_no_production_entries() {
         let m = derive(Mode::ReaderServer, &Features::server(true, false));
-        assert_eq!(m, vec!["bookshelf", "reader", "vocab", "admin"]);
+        assert_eq!(m, vec!["bookshelf", "study", "reader", "vocab", "admin"]);
         for forbidden in ["library", "prep", "settings", "wizard"] {
             assert!(!m.contains(&forbidden), "服务端不应挂载 {forbidden}");
         }

@@ -43,6 +43,8 @@
     confirmBtn.textContent = opts.confirmText || '确定';
 
     box.append(title, msg);
+    // 2.0: 允许 dialog 里放一个普通 DOM 表单 (账户编辑/密钥展示用), 不新造第二套弹窗。
+    if (opts.body && opts.body.nodeType === 1) box.appendChild(opts.body);
     // K15 (2026-08-14): 可选附加勾选项 (如"同时删除磁盘文件"), onConfirm 通过闭包读取勾选状态
     if (opts.checkboxLabel) {
       const row = document.createElement('label');

@@ -12,7 +12,7 @@
   'use strict';
 
   /** 后端可能声明的全部模块 (顺序 = 导航顺序)。 */
-  const MODULES = ['library', 'bookshelf', 'reader', 'vocab', 'prep', 'settings', 'admin', 'wizard'];
+  const MODULES = ['library', 'bookshelf', 'study', 'reader', 'vocab', 'prep', 'settings', 'admin', 'wizard'];
 
   /** 后端不可达时的兜底 (仅桌面端用; Web 端必须显示错误, 绝不能回退成桌面界面)。 */
   const DESKTOP_FALLBACK = {
@@ -20,7 +20,7 @@
     mode: 'desktop-full',
     api_version: '1',
     scope: 'admin',
-    modules: ['library', 'reader', 'vocab', 'prep', 'settings', 'wizard'],
+    modules: ['library', 'reader', 'prep', 'settings', 'wizard'],
     features: {
       local_gpu_prep: true,
       local_llm_dict: true,
@@ -35,8 +35,8 @@
     },
   };
 
-  /** 路由别名: 旧入口/旧书签不断链 (products→library, models→settings, review→vocab)。 */
-  const ALIASES = { products: 'library', models: 'settings', review: 'vocab' };
+  /** 路由别名: 旧入口/旧书签不断链 (products→library, models→settings, review→vocab, dashboard→admin)。 */
+  const ALIASES = { products: 'library', models: 'settings', review: 'vocab', dashboard: 'admin' };
 
   let _caps = null;
 
@@ -85,7 +85,11 @@
     const items = [];
     if (hasModule(caps, 'library')) items.push({ route: 'library', label: '我的书' });
     if (hasModule(caps, 'bookshelf')) items.push({ route: 'bookshelf', label: '书架' });
-    if (hasModule(caps, 'vocab')) items.push({ route: 'vocab', label: '生词本' });
+    if (hasModule(caps, 'study')) items.push({ route: 'study', label: '学习' });
+    // 没有独立学习域时才把生词本作为一级入口 (桌面形态)
+    if (hasModule(caps, 'vocab') && !hasModule(caps, 'study')) {
+      items.push({ route: 'vocab', label: '生词本' });
+    }
     return items;
   }
 

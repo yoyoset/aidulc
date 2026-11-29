@@ -28,9 +28,11 @@
 | `jobs` | `jobs_repo.rs` | 备料任务 |
 | `batches` | `batches_repo.rs` | 批量任务 |
 | `model_registry` | `model_repo.rs` | 模型绑定 |
-| `sync_state` | `sync_state_repo.rs` | **V6 新增**: 每 user 的同步状态 (last_push_at 算待推数, last_pull_rev 增量拉取) |
+| `sync_state` | `sync_state_repo.rs` | **V6 新增**: 每 user 的同步状态 (last_push_at 算待推数, last_pull_rev 增量拉取)。**2.0 起只服务桌面端与旧 CF 后端, 新 Client 走 `/api/v1/sync`** |
+| `sessions` | `sessions_repo.rs` | **v41 新增 (2026-11-29)**: 账户登录会话 + 制片 Ingest Key。只存 SHA-256 摘要; `kind=device` 绑定 user_id 与角色, `kind=ingest` 不代表任何人。取代旧 `api_tokens` (迁移时哈希原样搬入, 已登录设备不掉线) |
+| `sync_tombstones` | `sync_tombstones_repo.rs` | **v41 新增**: 生词/笔记删除墓碑 (user_id, entity_type, entity_key, deleted_at)。多端同步据此删本地缓存并拒绝早于删除时间的旧写入; 保留 90 天 |
+| `reading_sessions` | `reading_sessions_repo.rs` | **v41 新增**: 离线阅读时长幂等账本 (session_id PK)。服务端只做 `INSERT OR IGNORE`, 真正的日累计仍由 `reading_repo::add_daily_time` 写 `reading_daily` |
 | `wizard_state` | `application/wizard_service.rs` | **例外**:唯一不走 `store/*_repo.rs` 模式、直接发 SQL 的表。新代码沿用现状(改这里前先问是否该补一个 `wizard_repo.rs` 而不是继续叠加直连 SQL) |
-| `api_tokens` | `store/api_tokens_repo.rs` | **v39 新增 (2026-11-29)**: 服务端设备令牌 (只存 SHA-256 摘要; 作用域 admin/reader/push, 可逐设备吊销)。引导口令 `AIDULC_AUTH_TOKEN` 不落库 |
 
 跨表只读查询允许(如 `transfer_service.rs` 为导出功能 `SELECT DISTINCT profile_id FROM vocab UNION ...`),
 禁止的是跨 repo **写**同一张表。

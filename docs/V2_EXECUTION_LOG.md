@@ -1,0 +1,85 @@
+# Aidulc 2.0 执行记录（2026-11-29）
+
+> 目标架构唯一权威：[ARCH_V2_JELLYFIN.md](ARCH_V2_JELLYFIN.md)。本文记录"按计划执行到哪、
+> 与计划有哪些偏离、还剩什么"，不是设计文档。凡与计划不一致处都以这里写明的理由为准。
+
+## 已落地（按阶段）
+
+### 阶段 1：数据库 v41 + 主控服务端
+
+- **v41 迁移**（`store/store_mod.rs::migrate_v41`，幂等，有回放测试）：
+  - `users` 账户化：`username`（唯一，NOCASE）/ `password_hash` / `role` / `languages` /
+    `target_lang` / `allowed_tags` / `pin_less`。存量 `'me'` 原地升级为首个管理员
+    （登录名 `admin`），历史数据零搬移。
+  - `vocab` / `dictionary` 增加 `lang`，主键升为 `{user}:{profile}:{lang}:{lemma}`。
+    **偏离**：计划写 `{user}:{lang}:{lemma}`，实际保留 `profile` 段——存量数据里有
+    `me:kid:*` 分区，直接丢弃会撞主键；应用层本就固定用 `VOCAB_PROFILE_ID=default`，
+    实际形态即 `me:default:en:word`。
+  - `highlights` 升为跨书笔记库：`lang/category/context_sentence/translation/explanation/`
+    `book_title/srs_stage/next_review`。
+  - `reading_state` 增加 `position_updated_at` / `last_opened_at`（G1）。
+  - `editions` 增加 `tags/author/pack_size_bytes`（存量书包自动补体积）。
+  - 新表 `reading_sessions` / `sync_tombstones`；`api_tokens` 并入 `sessions`（哈希原样迁移）。
+- **鉴权**：`server/auth.rs` 重写为账户会话；口令/PIN 用自实现 PBKDF2-HMAC-SHA256
+  （`domain/auth_hash.rs`，零新依赖，RFC 4231/自算向量测试）。
+  - 端点：`/api/v1/bootstrap`、`/auth/setup`、`/auth/login`、`/auth/logout`、`/me`。
+  - `AIDULC_AUTH_TOKEN` 降级为引导口令（映射到首个管理员）。
+  - 未建管理员时除公开路径外一律 403 `SETUP_REQUIRED`。
+- **身份铁律（G2）**：所有个人命令的 user_id 只来自会话；`dispatch_*` 改为接收
+  `auth::Ctx`，`/api/v1/*` 只认 `Principal.user_id`；请求体里的 `userId` 被忽略。
+- **新网关**：
+  - `v1_catalog`：按账户 `languages + allowed_tags` 过滤书单；`/books/:id/bundle`
+    返回 bookpack + 文件清单（`?audio=aac` 适配 iOS）。
+  - `v1_sync` + `application/sync_v2_service`：字段级合并（位置按时间戳、书签并集、
+    时长幂等账单、生词/笔记 LWW、墓碑拒复活）。
+  - `v1_study`：多语种查词（非英语跳过英语 ECDICT 基底）+ `✨ AI 精析`。
+  - `v1_admin`：账户 CRUD/重置口令、制片密钥、书包标签、SQLite `VACUUM INTO` 热备。
+  - `v1_books`：`manifest` 查重（G4）、推书带 `sourceLanguage/targetLanguage/tags`。
+- **安全收紧**：media 的导入/导出改为管理员且只导当前账户；删书不再级联删 highlights
+  （G12，单测锁定）；`timing_offset_set/reset` 归管理员（G3）。
+- **运维**：`aidulc-server reset-admin <新口令>`；docker-compose 双卷（`/data` + `/books`）。
+
+### 阶段 2：Client
+
+- `services/auth_client.js`：会话持久化、Bearer/Cookie 双通道、401 自动清会话。
+- `views/auth/login_view.js`：Jellyfin 式选人 + PIN；首启变"创建管理员"表单。
+- 顶栏去掉成员下拉（Web 端），改为账户菜单（管理面板/偏好/退出）。
+- 导航：`书架 · 学习 · 个人菜单`；新增 `#/study`（`views/study/*`：词汇复习概览 +
+  Anki 导出 + 跨书语料笔记 + 卡片遮盖自测 + 一键回跳原书）。
+- 阅读器：划句后直接四分类（短语俚语/金句/语法/批注）+ `✨ AI 精析`，卡片带原句/
+  书名/译文快照；不依赖原书存活。
+- `services/offline_store.js`：IndexedDB 存学习数据镜像、Outbox、离线书包与音频
+  （不用 SW/Cache，因为 Tailscale http:// 内网不是安全上下文）。
+- `services/sync_engine.js` + `core/sync_outbox_core.js`（纯逻辑，vitest 覆盖）。
+- 书架：语种筛选、离线下载/更新提示/释放缓存；离线时桥接层回落到本机镜像与
+  已下载章节/音频。
+
+### 阶段 3（部分）
+
+- `#/dashboard`（=旧 `#/admin`）：管理面板重命名，新增「用户与权限」「制片密钥」两页；
+  非管理员的服务端 `runtime_capabilities` 不再声明 `admin` 模块。
+- 桌面端模块收敛为 Prep Studio：`library · reader · prep · settings · wizard`（去掉
+  个人生词本）；远程推送带上语种/标签请求头。
+
+## 明确未完成 / 已知缺口
+
+1. **Colab notebook 未同步**：`colab/aidulc_prep_colab.ipynb` 仍是旧推书流程，
+   没有带 `sourceLanguage/targetLanguage/tags` 与 `manifest` 查重。
+2. **旧 CF 同步未退役**：`cloud/worker`、桌面「同步」页与 `dispatch_sync` 仍在，
+   阶段 4 的删除尚未执行（先保留回滚路径）。
+3. **桌面个人生词本只是不挂载**：`#/vocab` 在桌面模块清单里被移除，但视图文件仍在
+   （直接改 hash 仍能进），阶段 4 一并清理。
+4. **设备音频延迟**：`timing_offset_set/reset` 已收归管理员，但校准器尚未把"本机
+   蓝牙延迟"写进 localStorage（目前不持久化设备延迟）。
+5. **离线音频只在断网时启用**：在线时仍走流式；已下载包不会自动优先本地（行为正确，
+   但没有"省流量"模式）。
+6. **管理面板视觉未做窄屏回归**：390×844 的完整走查（计划阶段 4 DoD）未做。
+
+## 验证方式（本轮实际跑过）
+
+```powershell
+cargo test --release -p aidulc -- --test-threads=1
+cargo test --no-default-features --features server --lib -- --test-threads=1 server::
+cd reader; npx vitest run; node tests\_smoke_views.mjs; node tests\_smoke_no_silent.mjs
+scripts\sync_schema.ps1 -Verify
+```

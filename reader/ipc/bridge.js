@@ -132,24 +132,75 @@
     if (cmd === 'tts_synth_word') return speakFallback(args && args.word);
     if (cmd === 'tts_prewarm' || cmd === 'tts_cache_word') return { ok: true, data: null };
 
+    const headers = () => {
+      const h = { 'Content-Type': 'application/json' };
+      const t = window.AiduAuth && AiduAuth.token && AiduAuth.token();
+      if (t) h.Authorization = 'Bearer ' + t;
+      return h;
+    };
     const doFetch = () => fetch('/api/invoke/' + encodeURIComponent(cmd), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: headers(),
       body: JSON.stringify(args || {}),
     });
 
     try {
       let resp = await doFetch();
       if (resp.status === 401) {
-        await promptWebLogin();
-        resp = await doFetch();
+        // 2.0: 登录页由 main.js 统一接管 —— 清会话即可, 不再用旧的 promptWebLogin 弹框
+        if (window.AiduAuth) AiduAuth.clear();
+        return { ok: false, error: '需要重新登录', error_code: 'AUTH_REQUIRED' };
       }
       const body = await resp.json();
       if (body && typeof body.ok === 'boolean') return body;
       return { ok: resp.ok, data: body };
     } catch (e) {
+      // 2.0: 断网时读书包里已有的离线内容 (G11) —— 只有在本地确实下过这本书才兜底
+      const offline = await offlineFallback(cmd, args);
+      if (offline) return offline;
       return { ok: false, error: String(e) };
     }
+  }
+
+  /** 离线兜底: 只覆盖"打开已下载的书"这条路径, 不假装其它命令也成功。 */
+  async function offlineFallback(cmd, args) {
+    const off = window.AiduOffline;
+    if (!off) return null;
+    try {
+      if (cmd === 'load_bookpack') {
+        const bp = await off.bookpack(args && args.bookId);
+        if (!bp) return null;
+        return { ok: true, data: Object.assign({}, bp.head, { pack_dir: '', offline: true }) };
+      }
+      if (cmd === 'load_bookpack_chapter') {
+        const id = args && args.bookId;
+        const idx = Number(args && args.chapterIndex) || 0;
+        const ch = await off.chapterJson(id, idx);
+        return ch ? { ok: true, data: ch } : null;
+      }
+      if (cmd === 'reading_get') {
+        const uid = window.AiduAuth && AiduAuth.user() ? AiduAuth.user().id : 'me';
+        const rows = await off.loadMirror(uid, 'reading');
+        const hit = (rows || []).find((r) => r.book_key === (args && args.bookKey));
+        return { ok: true, data: hit || null };
+      }
+      if (cmd === 'vocab_all') {
+        const uid = window.AiduAuth && AiduAuth.user() ? AiduAuth.user().id : 'me';
+        return { ok: true, data: await off.loadMirror(uid, 'vocab') };
+      }
+      if (cmd === 'highlights_list') {
+        const uid = window.AiduAuth && AiduAuth.user() ? AiduAuth.user().id : 'me';
+        const rows = await off.loadMirror(uid, 'highlights');
+        return { ok: true, data: (rows || []).filter((h) => h.book_key === (args && args.bookKey)) };
+      }
+      if (cmd === 'highlights_all') {
+        const uid = window.AiduAuth && AiduAuth.user() ? AiduAuth.user().id : 'me';
+        return { ok: true, data: await off.loadMirror(uid, 'highlights') };
+      }
+    } catch (_) {
+      return null;
+    }
+    return null;
   }
 
   // ---- 公开能力探测 (Rev.2 §3.1-3): 启动时唯一免登录接口 ----
@@ -264,8 +315,9 @@
 
   const highlights = {
     list: (bookKey, userId) => invoke('highlights_list', { bookKey, userId }),
+    all: (lang) => invoke('highlights_all', { lang: lang || null, userId: currentUser() }),
     save: (h) => invoke('highlights_save', { highlight: h }),
-    remove: (id, userId) => invoke('highlights_remove', { id, userId }),
+    remove: (id, userId) => invoke('highlights_remove', { id, userId: userId || currentUser() }),
   };
 
   const highlightTags = {

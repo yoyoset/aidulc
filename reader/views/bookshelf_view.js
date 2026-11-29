@@ -41,6 +41,8 @@
       this._offLibChanged = null;
       this._search = '';
       this._wrap = null;
+      this._lang = 'all';
+      this._offline = new Map();
     }
 
     render(container) {
@@ -72,6 +74,19 @@
         tools.appendChild(upBtn);
       }
       head.appendChild(tools);
+
+      // 2.0: 多语种账户显示语种筛选胶囊 (单语种隐藏, 保持清爽)
+      const langs = (global.AiduAuth && AiduAuth.isWeb && AiduAuth.isWeb()) ? AiduAuth.languages() : [];
+      if (langs.length > 1) {
+        const bar = el('div', 'bookshelf-langs');
+        [['all', '全部']].concat(langs.map((l) => [l, l.toUpperCase()])).forEach(([code, label]) => {
+          const b = el('button', 'shelf-lang' + (this._lang === code ? ' active' : ''), label);
+          b.onclick = () => { this._lang = code; this.render(this._container); };
+          bar.appendChild(b);
+        });
+        head.appendChild(bar);
+      }
+      this._container = container;
       wrap.appendChild(head);
 
       const recent = el('div', 'bookshelf-recent hidden');
@@ -98,7 +113,12 @@
     }
 
     _load() {
-      return AiduLibraryService.list('product').then((res) => {
+      const offlineP = (global.AiduOffline && AiduOffline.available && AiduOffline.available())
+        ? AiduOffline.stats().then((rows) => {
+          this._offline = new Map((rows || []).map((r) => [r.id, r]));
+        }).catch(() => {})
+        : Promise.resolve();
+      return offlineP.then(() => AiduLibraryService.list('product')).then((res) => {
         if (!res.ok) {
           this._renderError(res.error || '读取书架失败');
           return;
@@ -110,7 +130,10 @@
 
     _filtered() {
       const q = String(this._search || '').trim().toLowerCase();
-      const list = this._books.slice();
+      let list = this._books.slice();
+      if (this._lang && this._lang !== 'all') {
+        list = list.filter((b) => String(b.source_language || 'en').toLowerCase() === this._lang);
+      }
       list.sort((a, b) => (b.last_opened_at || 0) - (a.last_opened_at || 0) || String(a.title).localeCompare(String(b.title)));
       if (!q) return list;
       return list.filter((b) => String(b.title || b.id).toLowerCase().includes(q));
@@ -146,6 +169,7 @@
         if (p) stats.appendChild(el('span', 'book-stat', p));
         if (m) stats.appendChild(el('span', 'book-stat', m));
         if (stats.childElementCount) card.appendChild(stats);
+        card.appendChild(this._offlineRow(book));
       }
       card.onclick = () => this._open(book);
       card.setAttribute('role', 'button');
@@ -227,6 +251,58 @@
       const retry = el('button', 'btn-small', '重试');
       retry.onclick = () => this._load();
       this._listEl.appendChild(retry);
+    }
+
+    /** 离线下载 / 更新提示 / 释放本机缓存 (G10/G11) */
+    _offlineRow(book) {
+      const row = el('div', 'book-offline');
+      const cached = this._offline.get(book.id);
+      const stale = cached && book.content_sha256 && cached.content_sha256
+        && cached.content_sha256 !== book.content_sha256;
+      const eb = (global.AiduAudioFormat && AiduAudioFormat.canPlayOggOpus && !AiduAudioFormat.canPlayOggOpus()) ? 'aac' : 'opus';
+      if (cached) {
+        row.appendChild(el('span', 'book-offline-badge', '已离线 · ' + this._mb(cached.bytes)));
+        if (stale) {
+          const upd = el('button', 'btn-small', '译本已更新 · 点此刷新');
+          upd.onclick = (e) => { e.stopPropagation(); this._download(book, eb); };
+          row.appendChild(upd);
+        }
+        const free = el('button', 'btn-small', '释放本机缓存');
+        free.onclick = async (e) => {
+          e.stopPropagation();
+          await AiduOffline.bookRemove(book.id);
+          this._offline.delete(book.id);
+          AiduToast.show('已释放本机缓存', 'info');
+          this._renderList();
+        };
+        row.appendChild(free);
+      } else {
+        const dl = el('button', 'btn-small', '离线下载');
+        dl.title = '整本缓存到本机, 断网也能读';
+        dl.onclick = (e) => { e.stopPropagation(); this._download(book, eb); };
+        row.appendChild(dl);
+        if (book.pack_size_bytes) row.appendChild(el('span', 'book-offline-size', this._mb(book.pack_size_bytes)));
+      }
+      return row;
+    }
+
+    _mb(bytes) {
+      const n = Number(bytes || 0);
+      if (n <= 0) return '—';
+      return n > 1024 * 1024 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB';
+    }
+
+    async _download(book, audio) {
+      if (!global.AiduOffline) return;
+      AiduToast.show('开始下载《' + (book.title || book.id) + '》…', 'info');
+      try {
+        const r = await AiduOffline.downloadBook(book.id, { audio: audio });
+        this._offline.set(book.id, { id: book.id, bytes: r.bytes, content_sha256: book.content_sha256 });
+        AiduToast.show('已离线: ' + this._mb(r.bytes), 'success');
+        this._renderList();
+      } catch (e) {
+        AiduToast.show('离线下载失败: ' + (e && e.message ? e.message : e), 'error');
+      }
     }
 
     _open(book) {

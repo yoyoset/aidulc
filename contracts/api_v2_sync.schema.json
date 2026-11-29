@@ -1,0 +1,254 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aidulc.local/schemas/api_v2_sync.schema.json",
+  "title": "Aidulc 2.0 Client 契约: 书单 / 离线包 / 增量同步",
+  "description": "GET /api/v1/catalog、GET /api/v1/books/:id/bundle、GET+POST /api/v1/sync 的请求与响应形状。身份一律来自会话 (Cookie 或 Bearer), 本契约里不出现任何可信的 user_id。",
+  "oneOf": [
+    { "$ref": "#/$defs/catalogResponse" },
+    { "$ref": "#/$defs/bundleResponse" },
+    { "$ref": "#/$defs/syncPullResponse" },
+    { "$ref": "#/$defs/syncPushRequest" },
+    { "$ref": "#/$defs/syncPushResponse" }
+  ],
+  "$defs": {
+    "catalogResponse": {
+      "type": "object",
+      "required": ["ok", "data"],
+      "properties": {
+        "ok": { "type": "boolean", "const": true },
+        "data": {
+          "type": "object",
+          "required": ["languages", "target_lang", "books"],
+          "properties": {
+            "languages": { "type": "array", "items": { "type": "string" } },
+            "target_lang": { "type": "string" },
+            "allowed_tags": { "type": "array", "items": { "type": "string" } },
+            "books": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["id", "title", "source_language", "target_language"],
+                "properties": {
+                  "id": { "type": "string" },
+                  "title": { "type": "string" },
+                  "author": { "type": "string" },
+                  "source_language": { "type": "string" },
+                  "target_language": { "type": "string" },
+                  "tags": { "type": "array", "items": { "type": "string" } },
+                  "pack_size_bytes": { "type": "integer" },
+                  "content_sha256": { "type": ["string", "null"] },
+                  "chapter_count": { "type": "integer" },
+                  "cover_file": { "type": "string" },
+                  "aac_status": { "enum": ["bundled", "ready", "pending"] },
+                  "reading_chapter": { "type": "integer" },
+                  "reading_position_ms": { "type": "integer" },
+                  "reading_time_ms": { "type": "integer" },
+                  "last_opened_at": {
+                    "type": "integer",
+                    "description": "该账户最后一次打开这本书的时间; 0 = 没打开过。严禁用 editions.last_opened_at 代替 (G1)。"
+                  },
+                  "position_updated_at": { "type": "integer" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "bundleResponse": {
+      "type": "object",
+      "required": ["ok", "data"],
+      "properties": {
+        "ok": { "type": "boolean", "const": true },
+        "data": {
+          "type": "object",
+          "required": ["id", "bookpack", "files", "audio_variant"],
+          "properties": {
+            "id": { "type": "string" },
+            "content_sha256": { "type": ["string", "null"] },
+            "source_language": { "type": "string" },
+            "target_language": { "type": "string" },
+            "tags": { "type": "array", "items": { "type": "string" } },
+            "aac_status": { "enum": ["bundled", "ready", "pending"] },
+            "audio_variant": {
+              "enum": ["opus", "aac"],
+              "description": "请求 ?audio=aac 且服务端已转码时为 aac; 否则 opus (iOS Safari < 18.4 不解 opus, 必须走 aac)。"
+            },
+            "bookpack": { "type": "object" },
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["path", "url", "bytes"],
+                "properties": {
+                  "path": { "type": "string" },
+                  "url": { "type": "string" },
+                  "bytes": { "type": "integer" },
+                  "audio": { "type": "boolean" }
+                }
+              }
+            },
+            "total_bytes": { "type": "integer" }
+          }
+        }
+      }
+    },
+    "syncPullResponse": {
+      "type": "object",
+      "required": ["ok", "data"],
+      "properties": {
+        "ok": { "type": "boolean", "const": true },
+        "data": {
+          "type": "object",
+          "required": ["server_time", "since", "reading", "vocab", "highlights", "tombstones"],
+          "properties": {
+            "server_time": { "type": "integer", "description": "客户端下次作为 ?since= 传回" },
+            "since": { "type": "integer" },
+            "reading": { "type": "array", "items": { "type": "object" } },
+            "vocab": { "type": "array", "items": { "type": "object" } },
+            "highlights": { "type": "array", "items": { "type": "object" } },
+            "tombstones": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["user_id", "entity_type", "entity_key", "deleted_at"],
+                "properties": {
+                  "user_id": { "type": "string" },
+                  "entity_type": { "enum": ["vocab", "highlight"] },
+                  "entity_key": {
+                    "type": "string",
+                    "description": "vocab = {lang}:{lemma}; highlight = 笔记 id"
+                  },
+                  "deleted_at": { "type": "integer" }
+                }
+              }
+            },
+            "counts": { "type": "object" }
+          }
+        }
+      }
+    },
+    "syncPushRequest": {
+      "type": "object",
+      "description": "POST /api/v1/sync 的请求体。所有字段可省略。任何 user_id 字段都会被服务端忽略。",
+      "properties": {
+        "reading": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["book_key", "chapter", "position_ms"],
+            "properties": {
+              "book_key": { "type": "string" },
+              "chapter": { "type": "integer" },
+              "position_ms": { "type": "integer" },
+              "bookmarks": { "type": "object" },
+              "verified": { "type": "object" },
+              "time_spent_ms": { "type": "integer" },
+              "position_updated_at": { "type": "integer" },
+              "last_opened_at": { "type": "integer" }
+            }
+          }
+        },
+        "reading_sessions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["session_id", "book_key", "delta_ms"],
+            "properties": {
+              "session_id": {
+                "type": "string",
+                "description": "客户端每段连续阅读生成的唯一 id; 服务端 INSERT OR IGNORE 幂等入账"
+              },
+              "book_key": { "type": "string" },
+              "day": { "type": "integer", "description": "客户端本地日序号 (epoch day); 缺省用服务端当天" },
+              "delta_ms": { "type": "integer", "description": "本段阅读毫秒数, 上限 12 小时" }
+            }
+          }
+        },
+        "vocab": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["lemma", "updatedAt"],
+            "properties": {
+              "lemma": { "type": "string" },
+              "word": { "type": "string" },
+              "lang": { "type": "string", "default": "en" },
+              "meaning": { "type": "string" },
+              "updatedAt": { "type": "integer" },
+              "reviews": { "type": "integer" }
+            }
+          }
+        },
+        "vocab_deletes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["lang", "lemma", "deleted_at"],
+            "properties": {
+              "lang": { "type": "string" },
+              "lemma": { "type": "string" },
+              "deleted_at": { "type": "integer" }
+            }
+          }
+        },
+        "highlights": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "updated_at"],
+            "properties": {
+              "id": { "type": "string" },
+              "book_key": { "type": "string" },
+              "chapter": { "type": "integer" },
+              "sentence_index": { "type": "integer" },
+              "selected_text": { "type": "string" },
+              "category": { "enum": ["idiom", "quote", "grammar", "note"] },
+              "context_sentence": { "type": "string" },
+              "translation": { "type": "string" },
+              "explanation": { "type": "string" },
+              "book_title": { "type": "string" },
+              "srs_stage": { "type": "string" },
+              "updated_at": { "type": "integer" }
+            }
+          }
+        },
+        "highlight_deletes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "deleted_at"],
+            "properties": {
+              "id": { "type": "string" },
+              "deleted_at": { "type": "integer" }
+            }
+          }
+        }
+      }
+    },
+    "syncPushResponse": {
+      "type": "object",
+      "required": ["ok", "data"],
+      "properties": {
+        "ok": { "type": "boolean", "const": true },
+        "data": {
+          "type": "object",
+          "required": ["applied", "rejected", "server_time"],
+          "properties": {
+            "applied": { "type": "object" },
+            "rejected": {
+              "type": "object",
+              "description": "被墓碑或更新时间更旧的规则拒绝的条数; 客户端应清 Outbox 而不是无限重试",
+              "properties": {
+                "vocab": { "type": "integer" },
+                "highlights": { "type": "integer" },
+                "errors": { "type": "array", "items": { "type": "string" } }
+              }
+            },
+            "server_time": { "type": "integer" }
+          }
+        }
+      }
+    }
+  }
+}

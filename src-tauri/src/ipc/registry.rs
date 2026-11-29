@@ -791,6 +791,11 @@ pub const COMMANDS: &[CommandInfo] = &[
         desc: "删除当前用户 (仅空用户可删: 名下 7 张数据表无行, 且至少保留一个)",
     },
     CommandInfo {
+        path: "ipc::commands::highlights_all",
+        domain: "摘录",
+        desc: "某用户全部语料笔记 (跨书学习库)",
+    },
+    CommandInfo {
         path: "ipc::commands::highlights_list",
         domain: "摘录",
         desc: "某本书的全部摘录 (按 章/句序 排)",

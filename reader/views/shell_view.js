@@ -66,6 +66,48 @@
       this.store = store;
     }
 
+    _buildAccountChip() {
+      const u = (global.AiduAuth && AiduAuth.user()) || { name: '我', role: 'user' };
+      const btn = el('button', 'app-nav-link nav-account');
+      btn.title = '个人菜单';
+      const initial = (function (name) {
+        const s = String(name || '?').trim();
+        if (!s) return '?';
+        if (/[\u4e00-\u9fff]/.test(s)) return s.slice(-1);
+        return s.slice(0, 1).toUpperCase();
+      })(u.name);
+      btn.appendChild(el('span', 'nav-account-avatar', initial));
+      btn.appendChild(el('span', 'nav-account-name', u.name || u.username || '我'));
+      const menu = el('div', 'nav-account-menu');
+      menu.hidden = true;
+      const addItem = (label, fn, cls) => {
+        const item = el('button', 'nav-account-item' + (cls ? ' ' + cls : ''), label);
+        item.onclick = () => { menu.hidden = true; fn(); };
+        menu.appendChild(item);
+      };
+      if (u.role === 'admin' && this._hasModule('admin')) {
+        addItem('管理面板', () => this.router && this.router.navigate('admin'));
+      }
+      addItem('阅读与语言偏好', () => {
+        if (this.router) this.router.navigate(this._hasModule('study') ? 'study' : 'settings');
+      });
+      addItem('退出登录', async () => {
+        await AiduAuth.logout();
+        window.location.hash = '#/login';
+        window.location.reload();
+      }, 'danger');
+      btn.onclick = (ev) => {
+        ev.stopPropagation();
+        menu.hidden = !menu.hidden;
+      };
+      if (typeof document !== 'undefined') {
+        document.addEventListener('click', () => { menu.hidden = true; });
+      }
+      const wrap = el('span', 'nav-account-wrap');
+      wrap.append(btn, menu);
+      return wrap;
+    }
+
     render() {
       this.app.innerHTML = '';
 
@@ -79,8 +121,11 @@
       const brand = el('span', 'app-brand', 'aidulc 精读工作站');
       this.navEl.appendChild(brand);
 
-      // 用户选择器「我」: 紧邻品牌区 (L6 —— 不定长文字不放右侧图标区)
-      if (global.AiduUserService) {
+      // 2.0 (Jellyfin 模式): Web 端身份由登录会话决定, 顶栏不再提供"切换成员"下拉
+      // (那等于让任何拿到浏览器的人改别人数据)。桌面端仍是本机单人多档案, 保留旧行为。
+      if (global.AiduAuth && AiduAuth.isWeb && AiduAuth.isWeb()) {
+        this.navEl.appendChild(this._buildAccountChip());
+      } else if (global.AiduUserService) {
         const userSel = el('select', 'app-nav-link nav-user-select');
         userSel.title = '切换用户';
         const NEW_USER_VALUE = '__new__';
@@ -155,7 +200,6 @@
                 return;
               }
               if (typeof AiduToast !== 'undefined') AiduToast.show('已删除用户', 'info');
-              // 切到删除后剩下的第一个用户, 再刷新下拉 + 刷新页面 (同新建成员成功的写法)
               AiduUserService.list().then((lr) => {
                 const remaining = lr.data || [];
                 if (remaining.length) AiduUserService.setCurrent(remaining[0].id);
@@ -308,7 +352,8 @@
       const tabs = [];
       if (this._hasModule('bookshelf')) tabs.push(['bookshelf', '书架', 'menu_book']);
       else if (this._hasModule('library')) tabs.push(['library', '我的书', 'menu_book']);
-      if (this._hasModule('vocab')) tabs.push(['vocab', '生词本', 'style']);
+      if (this._hasModule('study')) tabs.push(['study', '学习', 'school']);
+      else if (this._hasModule('vocab')) tabs.push(['vocab', '生词本', 'style']);
       if (this._hasModule('admin')) tabs.push(['admin', '我的', 'person']);
       else if (this._hasModule('settings')) tabs.push(['settings', '设置', 'settings']);
       tabs.forEach(([route, label, iconName]) => {

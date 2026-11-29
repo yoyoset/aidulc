@@ -100,6 +100,13 @@ pub fn profile_delete(db: State<Db>, id: String) -> Result<(), String> {
 
 // ---- 摘录标注 (M7 R16) ----
 
+/// 某用户全部语料笔记 (跨书学习库; 2.0 起桌面端只用于导出/兼容, 学习中心在 Client)
+#[tauri::command]
+pub fn highlights_all(db: State<Db>, user_id: String) -> Result<serde_json::Value, String> {
+    let repo = crate::store::highlights_repo::HighlightsRepo::new(db.inner());
+    serde_json::to_value(repo.list_by_user(&user_id)).map_err(|e| e.to_string())
+}
+
 /// 某本书的全部摘录 (按 章/句序 排)
 #[tauri::command]
 pub fn highlights_list(

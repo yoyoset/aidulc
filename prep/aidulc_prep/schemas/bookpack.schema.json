@@ -22,6 +22,23 @@
       "type": "string",
       "description": "书名 (来自 manifest, 与 aidu draft.title 同语义)"
     },
+    "author": {
+      "type": "string",
+      "description": "可选: 作者。2.0 起服务端书库可用于展示与检索。"
+    },
+    "sourceLanguage": {
+      "type": "string",
+      "description": "可选: 原书语种 (BCD 47 短码, 如 en/ja/fr)。缺省 en —— 兼容 v1 书包。"
+    },
+    "targetLanguage": {
+      "type": "string",
+      "description": "可选: 译文/讲解语种 (如 zh-CN)。缺省 zh-CN。"
+    },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "可选: 分类/分级标签 (如 [\"儿童\",\"分级A1\"])。服务端管理台可再编辑并合并保留。"
+    },
     "profile": {
       "type": "object",
       "required": [

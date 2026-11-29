@@ -70,13 +70,10 @@
   async function probe() {
     let publicCaps = null;
     if (!isDesktop()) {
+      if (!AiduAuth.isLoggedIn()) throw new Error('需要登录后才能继续');
       const pub = await AiduMiscService.publicCapabilities();
       if (!pub || !pub.ok) throw new Error((pub && pub.error) || '无法连接服务端');
       publicCaps = pub.data || {};
-      if (publicCaps.auth_required) {
-        const ok = await AiduMiscService.ensureWebLogin();
-        if (!ok) throw new Error('需要登录后才能继续');
-      }
     }
     const res = await AiduMiscService.runtimeCapabilities();
     if (!res || !res.ok || !res.data) {
@@ -89,10 +86,23 @@
     return { caps: res.data, publicCaps };
   }
 
+  /** 2.0: 没登录就整页显示登录/建管界面 (不套应用壳, 不泄露任何数据面)。 */
+  function showLogin() {
+    app.innerHTML = '';
+    document.body.classList.add('auth-mode');
+    const lv = new LoginView(app);
+    lv.onDone = () => {
+      document.body.classList.remove('auth-mode');
+      window.location.reload();
+    };
+    lv.render();
+  }
+
   // ---- 2. 视图注册表 (按需实例化) ----
   const VIEW_FACTORIES = {
     library: (s) => new LibraryView(s, 'original'),
     bookshelf: (s) => new BookshelfView(s),
+    study: (s) => new StudyView(s),
     prep: (s) => new PrepView(s),
     settings: (s) => new SettingsView(s),
     reader: (s) => new ReaderView(s),
@@ -142,6 +152,17 @@
         break;
       case 'bookshelf':
         v.onOpenBook = (book) => openBook(ctx, book, 'bookshelf');
+        break;
+      case 'study':
+        v.setRouter(ctx.router);
+        v.onOpenSource = (h) => {
+          const bookId = h.book_key;
+          if (!bookId) return;
+          ctx.store.set({ currentBook: { id: bookId, title: h.book_title || bookId } });
+          ctx.store.set({ readerBackRoute: 'study' });
+          ctx.store.set({ vocabJump: { chapter: h.chapter, sentence: h.sentence_index } });
+          ctx.router.navigate('reader');
+        };
         break;
       default:
         break;
@@ -214,6 +235,11 @@
 
   function installLearningRoutes(ctx) {
     const { shell } = ctx;
+    registerGuarded(ctx, 'study', (container) => {
+      shell.setActiveNav('study');
+      cleanupOthers(ctx, 'study');
+      viewOf(ctx, 'study').render(container);
+    });
     registerGuarded(ctx, 'vocab', (container) => {
       shell.setActiveNav('vocab');
       cleanupOthers(ctx, 'vocab');
@@ -262,6 +288,9 @@
       cleanupOthers(ctx, 'admin');
       viewOf(ctx, 'admin').render(container);
     });
+
+    // 2.0: 管理面板的正式地址 #/dashboard (旧 #/admin 保留为重定向前的同一页)
+    registerGuarded(ctx, 'dashboard', () => ctx.router.navigate('admin'));
 
     // N1 (2026-08-12): 向导可重入 —— 设置页「重新运行首次向导」跳到 #/wizard
     registerGuarded(ctx, 'wizard', (container) => {
@@ -441,11 +470,26 @@
     installReaderRoute(ctx);
     bindJobProgress(ctx);
     runDesktopChecks(ctx);
+    // 2.0: Web 端登录后启动离线同步引擎 (学习数据全量镜像 + Outbox 自动回传)
+    if (!isDesktop() && window.AiduSyncEngine) AiduSyncEngine.start();
   }
 
   async function boot() {
     showStartupLoading();
     try {
+      if (!isDesktop() && window.AiduAuth) {
+        AiduAuth.watchSession();
+        const bootRes = await AiduAuth.bootstrap();
+        if (!bootRes.ok || !bootRes.data) {
+          showFatal('连接服务器失败：' + (bootRes.error || '未知错误'));
+          return;
+        }
+        if (!bootRes.data.initialized || !AiduAuth.isLoggedIn()) {
+          document.body.classList.add('auth-mode');
+          showLogin();
+          return;
+        }
+      }
       const { caps, publicCaps } = await probe();
       if (started) {
         // 重试时已挂载过 (极少见): 重新走一遍装配会重复监听, 直接刷新页面更干净

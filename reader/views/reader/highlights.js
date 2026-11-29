@@ -169,17 +169,36 @@
 
     _showButton(rect, block, text, segRange) {
       this._hideButton();
-      const btn = document.createElement('button');
-      btn.className = 'hl-tool';
-      btn.textContent = '摘录';
-      btn.style.top = (rect.bottom + 6) + 'px';
-      btn.style.left = rect.left + 'px';
-      btn.onclick = (e) => {
-        e.stopPropagation();
-        this._save(block, text, segRange, rect);
+      // 2.0 (G13): 划句后直接给四分类 + AI 精析, 不再"先摘录再选标签"两步。
+      // 分类会带原句/书名快照进学习中心; 「批注」保存后照旧可以补文字。
+      const bar = document.createElement('div');
+      bar.className = 'hl-tool hl-capture-bar';
+      bar.style.top = (rect.bottom + 6) + 'px';
+      bar.style.left = rect.left + 'px';
+      const make = (label, category, cls) => {
+        const b = document.createElement('button');
+        b.className = 'hl-capture-btn' + (cls ? ' ' + cls : '');
+        b.textContent = label;
+        b.onclick = (e) => {
+          e.stopPropagation();
+          this._save(block, text, segRange, rect, category);
+        };
+        bar.appendChild(b);
+        return b;
       };
-      document.body.appendChild(btn);
-      this._btn = btn;
+      make('收短语/俚语', 'idiom');
+      make('收金句', 'quote');
+      make('记语法', 'grammar');
+      make('写批注', 'note');
+      if (global.AiduAuth && AiduAuth.isWeb && AiduAuth.isWeb()) {
+        const ai = make('✨ AI 精析', null, 'hl-capture-ai');
+        ai.onclick = (e) => {
+          e.stopPropagation();
+          this._aiAnalyze(ai, block, text, rect);
+        };
+      }
+      document.body.appendChild(bar);
+      this._btn = bar;
     }
 
     _hideButton() {
@@ -187,7 +206,7 @@
       this._btn = null;
     }
 
-    _save(block, text, segRange, rect) {
+    _save(block, text, segRange, rect, category) {
       const index = parseInt(block.dataset.index, 10);
       if (Number.isNaN(index)) return;
       const now = Date.now();
@@ -201,22 +220,96 @@
         note: '',
         start_seg: segRange ? segRange.start : null,
         end_seg: segRange ? segRange.end : null,
-        // 2026-09-05: 摘录这个动作本身仍然一键完成、不强制选标签(划句时停下来想
-        // "这条算哪一类"是额外摩擦)。空串 = 未分类。保存成功后紧接着在原地弹出
-        // 一个小标签选择器(_showCaptureTagPicker), 想马上分类的可以顺手选一下,
-        // 不想理就点别处它自己收起来, 两种诉求都不挡。
         kind: '',
+        // 2.0 (G13): 学习卡片自带语境快照 —— 原书以后被删掉, 卡片仍然完整。
+        lang: this._lang(),
+        category: category || 'note',
+        context_sentence: (block.textContent || '').trim().slice(0, 1000),
+        translation: '',
+        explanation: '',
+        book_title: this.deps.getBookTitle ? (this.deps.getBookTitle() || '') : '',
+        srs_stage: 'none',
+        next_review: null,
         created_at: now,
         updated_at: now,
       };
       AiduBridge.highlights.save(h).then((r) => {
-        if (!r.ok) { this._hideButton(); AiduToast.show('摘录失败: ' + r.error, 'error'); return; }
+        if (!r.ok) { this._hideButton(); AiduToast.show('保存失败: ' + r.error, 'error'); return; }
         this.items.push(h);
         this._markBlock(block, h);
         this.deps.onChanged && this.deps.onChanged();
-        AiduToast.show('已摘录', 'success');
-        this._showCaptureTagPicker(rect, h);
+        const label = category === 'idiom' ? '已收进短语/俚语' : category === 'quote' ? '已收进金句' : category === 'grammar' ? '已记进语法' : '已保存笔记';
+        AiduToast.show(label + '（学习中心可复习）', 'success');
+        this._hideButton();
+        if (window.AiduSyncEngine) AiduSyncEngine.enqueue({ kind: 'highlight', data: h });
       });
+    }
+
+    /** 当前书/账户语种 (用于 AI 精析提示词与卡片分组) */
+    _lang() {
+      if (this.deps.getLang) {
+        const l = this.deps.getLang();
+        if (l) return String(l).toLowerCase();
+      }
+      if (global.AiduAuth && AiduAuth.isWeb && AiduAuth.isWeb()) return AiduAuth.primaryLang();
+      return 'en';
+    }
+
+    /** ✨ AI 精析: 服务端代调在线模型, 返回结构化卡片并直接沉淀为学习笔记。 */
+    async _aiAnalyze(btn, block, text, rect) {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = '分析中…';
+      const key = this.deps.bookKey();
+      const res = await AiduAuth.request('/api/v1/study/analyze', {
+        method: 'POST',
+        body: {
+          text: text.slice(0, 500),
+          context: (block.textContent || '').slice(0, 1000),
+          edition_id: key,
+          lang: this._lang(),
+          save: false,
+        },
+      });
+      btn.disabled = false;
+      btn.textContent = '✨ AI 精析';
+      if (!res.ok) {
+        const msg = res.error || 'AI 精析失败';
+        AiduToast.show(msg, 'error');
+        return;
+      }
+      const card = (res.data && res.data.card) || {};
+      const now = Date.now();
+      const h = {
+        id: 'hl-' + now + '-' + Math.random().toString(36).slice(2, 6),
+        user_id: currentUser(),
+        book_key: key,
+        chapter: this.deps.getChapterIndex(),
+        sentence_index: parseInt(block.dataset.index, 10) || 0,
+        selected_text: text.slice(0, 500),
+        note: '',
+        start_seg: null,
+        end_seg: null,
+        kind: '',
+        lang: this._lang(),
+        category: card.category || 'idiom',
+        context_sentence: (block.textContent || '').trim().slice(0, 1000),
+        translation: card.translation || '',
+        explanation: card.explanation || '',
+        book_title: this.deps.getBookTitle ? (this.deps.getBookTitle() || '') : '',
+        srs_stage: 'none',
+        next_review: null,
+        created_at: now,
+        updated_at: now,
+      };
+      const save = await AiduBridge.highlights.save(h);
+      if (!save.ok) { AiduToast.show('保存失败: ' + save.error, 'error'); return; }
+      this.items.push(h);
+      this._markBlock(block, h);
+      this.deps.onChanged && this.deps.onChanged();
+      this._hideButton();
+      AiduToast.show('AI 已精析并存入学习中心', 'success');
+      if (window.AiduSyncEngine) AiduSyncEngine.enqueue({ kind: 'highlight', data: h });
     }
 
     /** 2026-09-05: 摘录成功后原地弹出的小标签选择器——沿用"摘录"按钮同一个位置和

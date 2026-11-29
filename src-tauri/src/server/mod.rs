@@ -118,14 +118,22 @@ pub fn runtime_capabilities(state: &ServerState, scope: Option<&str>) -> Value {
     let key_configured = crate::services::credentials::get_online_key()
         .map(|k| !k.is_empty())
         .unwrap_or(false);
-    crate::domain::runtime_profile::capabilities(
+    let mut caps = crate::domain::runtime_profile::capabilities(
         crate::domain::runtime_profile::Mode::ReaderServer,
         scope,
         &crate::domain::runtime_profile::Features::server(auth_required, state.audio_aac),
         key_configured,
         cfg.online_lookup_enabled && key_configured,
         &cfg.online_model,
-    )
+    );
+    // 2.0: 模块清单按角色收敛 —— 阅读者拿不到 `admin`(管理面板) 的声明, 前端因此
+    // 根本不会挂载它 (不是靠 CSS 藏按钮)。后端权限校验仍然是最后一道闸。
+    if !scope.is_some_and(|s| s == "admin") {
+        if let Some(arr) = caps.get_mut("modules").and_then(|m| m.as_array_mut()) {
+            arr.retain(|m| m.as_str() != Some("admin"));
+        }
+    }
+    caps
 }
 
 fn auth_required(state: &ServerState) -> bool {

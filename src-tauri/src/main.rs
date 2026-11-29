@@ -499,7 +499,7 @@ fn app_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         commands::remote_push::remote_push_status,
         commands::app_mode::app_mode_get, commands::app_mode::app_mode_set,
         ipc::commands::profile_upsert, ipc::commands::profile_list, ipc::commands::profile_delete,
-        ipc::commands::users_list, ipc::commands::users_create, ipc::commands::users_delete,        ipc::commands::highlights_list, ipc::commands::highlights_save,
+        ipc::commands::users_list, ipc::commands::users_create, ipc::commands::users_delete,        ipc::commands::highlights_list, ipc::commands::highlights_all, ipc::commands::highlights_save,
         ipc::commands::highlights_remove, ipc::commands::highlight_tag_list,
         ipc::commands::highlight_tag_create, ipc::commands::highlight_tag_rename,
         ipc::commands::highlight_tag_delete, ipc::commands::reading_save,

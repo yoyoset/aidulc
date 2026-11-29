@@ -80,6 +80,17 @@
       }
     }
 
+    /** 2.0 (G11): 断网时用本机离线包里的音频 (IndexedDB → blob URL); 没下过返回 null。 */
+    async _offlineAudioUrl(ch, opts) {
+      if (!(opts && opts.bookId && ch && ch.audioFile && global.AiduOffline)) return null;
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) return null;
+      try {
+        return await AiduOffline.audioUrl(opts.bookId, ch.audioFile);
+      } catch (_) {
+        return null;
+      }
+    }
+
     /**
      * 加载一章音频: 分块读 (2MB/块) → base64 → Blob → ObjectURL。
      * 竞态防护: 切章/离开时 _generation 变化, 旧读取循环立即中止。
@@ -110,8 +121,17 @@
       // 2026-11-29: 先按设备能力选格式 (三档), Web 模式拿媒体直出 URL
       const prep = this._prepareAudio(ch, opts);
       if (prep.error) { this._onStatus(prep.error); finishReady(); return; }
-      const mediaUrl = prep.mediaUrl;
-      if (prep.kind === 'server-aac') {
+      let mediaUrl = prep.mediaUrl;
+      let usedOffline = false;
+      const offlineUrl = await this._offlineAudioUrl(ch, opts);
+      if (gen !== this._generation) { finishReady(); return; }
+      if (offlineUrl) {
+        if (this._blobUrl) URL.revokeObjectURL(this._blobUrl);
+        this._blobUrl = offlineUrl;
+        mediaUrl = offlineUrl;
+        usedOffline = true;
+      }
+      if (prep.kind === 'server-aac' && !usedOffline) {
         const probe = await this._probeAac(mediaUrl);
         if (probe.retry) {
           this._onStatus(probe.message);

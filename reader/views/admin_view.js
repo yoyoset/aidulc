@@ -38,7 +38,7 @@
       const admin = scope !== 'reader';
 
       const wrap = el('div', 'settings-view');
-      wrap.appendChild(el('h1', null, '我的'));
+      wrap.appendChild(el('h1', null, admin ? '管理面板' : '我的'));
       wrap.appendChild(el('div', 'settings-hint',
         admin
           ? '这台服务器归你管: 阅读数据、书包和 AI 配置都在这里。'
@@ -66,10 +66,12 @@
       };
 
       const readingPane = addTab('reading', '阅读偏好');
-      const aiPane = addTab('ai', 'AI 查词服务');
-      const booksPane = admin ? addTab('books', '书包管理') : null;
+      const aiPane = addTab('ai', 'AI 与词典');
+      const booksPane = admin ? addTab('books', '书库与标签') : null;
+      const usersPane = admin ? addTab('users', '用户与权限') : null;
+      const keysPane = admin ? addTab('keys', '制片密钥') : null;
       const devicesPane = admin ? addTab('devices', '设备与令牌') : null;
-      const syncPane = addTab('sync', '同步与备份');
+      const syncPane = addTab('sync', '热备与迁移');
       const accountPane = addTab('account', '账户');
 
       const wanted = this.store && this.store.state && this.store.state.adminTab;
@@ -89,6 +91,8 @@
       if (global.SettingsReadingTab) new SettingsReadingTab().render(readingPane);
       if (global.AdminAiSection) new AdminAiSection().render(aiPane, { scope });
       if (booksPane && global.AdminBooksSection) new AdminBooksSection().render(booksPane);
+      if (usersPane && global.AdminUsersMgr) new AdminUsersMgr().render(usersPane);
+      if (keysPane && global.AdminIngestMgr) new AdminIngestMgr().render(keysPane);
       if (devicesPane && global.AdminDevicesSection) new AdminDevicesSection().render(devicesPane);
       if (admin && global.SettingsSyncTab) new SettingsSyncTab().render(syncPane);
       if (global.AdminDataSection) new AdminDataSection().render(syncPane, { scope });

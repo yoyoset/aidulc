@@ -46,9 +46,15 @@
     search(profileId, q) { return AiduBridge.invoke('dict_search', { userId: currentUser(), profileId, q }); },
     remove(key, profileId) { return AiduBridge.invoke('dict_remove', { key, userId: currentUser(), profileId }); },
     // 生词本 (I-B)
-    vocabAll(profileId) { return AiduBridge.invoke('vocab_all', { userId: currentUser(), profileId }); },
-    vocabSearch(profileId, q) { return AiduBridge.invoke('vocab_search', { userId: currentUser(), profileId, q }); },
-    vocabRemove(profileId, lemma) { return AiduBridge.invoke('vocab_remove', { userId: currentUser(), profileId, lemma }); },
+    vocabAll(profileId, lang) {
+      return AiduBridge.invoke('vocab_all', { userId: currentUser(), profileId, lang: lang || null });
+    },
+    vocabSearch(profileId, q, lang) {
+      return AiduBridge.invoke('vocab_search', { userId: currentUser(), profileId, q, lang: lang || null });
+    },
+    vocabRemove(profileId, lemma, lang) {
+      return AiduBridge.invoke('vocab_remove', { userId: currentUser(), profileId, lemma, lang: lang || null });
+    },
     // H5 (2026-08-11): 词频批量剔除 —— dry-run 预览 + 确认后执行 (备份+单事务)
     vocabCommonPreview(profileId, topN) { return AiduBridge.invoke('vocab_common_preview', { userId: currentUser(), profileId, top_n: topN }); },
     vocabRemoveCommon(profileId, topN) { return AiduBridge.invoke('vocab_remove_common', { userId: currentUser(), profileId, top_n: topN }); },

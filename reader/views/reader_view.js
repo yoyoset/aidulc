@@ -105,6 +105,13 @@
         // 那处已有的取值写法(见 _onWordClick), 生词本没有独立 profile 概念时退化为
         // 当前书挂的讲解档案。
         getProfileId: () => (this.bookpack && this.bookpack.profile && this.bookpack.profile.id) || 'default',
+        // 2.0: 学习卡片带语种与书名快照 (原书删了也能正常复习)
+        getLang: () => {
+          if (this.bookpack && this.bookpack.sourceLanguage) return this.bookpack.sourceLanguage;
+          if (this.bookpack && this.bookpack.source_language) return this.bookpack.source_language;
+          return (global.AiduAuth && AiduAuth.isWeb && AiduAuth.isWeb()) ? AiduAuth.primaryLang() : 'en';
+        },
+        getBookTitle: () => (this.bookpack && this.bookpack.title) || this.bookId || '',
         onJump: (chapter, index) => this._jumpToHighlight(chapter, index),
         onChanged: () => this._renderSentences(),
       });

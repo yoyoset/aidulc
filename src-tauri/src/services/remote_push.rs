@@ -155,14 +155,28 @@ pub struct PushOutcome {
     pub zip_bytes: u64,
 }
 
+/// 一次推送要带上的书目元数据 (参数打包成结构体: clippy 基线不允许再多参数函数)。
+#[derive(Debug, Clone)]
+pub struct PushMeta<'a> {
+    pub edition_id: &'a str,
+    pub pack_dir: &'a Path,
+    pub source_language: &'a str,
+    pub target_language: &'a str,
+    pub tags: &'a [String],
+}
+
 /// 瘦身打包 → 流式 PUT → 解析结果。`origin_id` 用本机 edition_id (稳定)。
+///
+/// 2.0 (G7): 推送时带上书包声明的语种/标签 —— 以往服务端硬编码 en/zh-CN,
+/// 非英语书推上去全变英语、分级标签每次重推就丢。
 pub fn push_book(
     data_dir: &Path,
     base: &str,
     token: &str,
-    edition_id: &str,
-    pack_dir: &Path,
+    meta: &PushMeta<'_>,
 ) -> Result<PushOutcome, String> {
+    let edition_id = meta.edition_id;
+    let pack_dir = meta.pack_dir;
     if token.trim().is_empty() {
         return Err("还没填推送令牌: 去服务端「我的 → 设备与令牌」生成一个 push 令牌".into());
     }
@@ -171,6 +185,23 @@ pub fn push_book(
     std::fs::create_dir_all(&tmp_dir).map_err(|e| format!("建临时目录失败: {e}"))?;
     let ts = crate::store::now_ms_for_store();
     let zip_path = tmp_dir.join(format!("push-{ts}-{}.zip", std::process::id()));
+    let src = if meta.source_language.trim().is_empty() {
+        "en"
+    } else {
+        meta.source_language.trim()
+    };
+    let tgt = if meta.target_language.trim().is_empty() {
+        "zh-CN"
+    } else {
+        meta.target_language.trim()
+    };
+    let tag_header = meta
+        .tags
+        .iter()
+        .map(|t| t.trim())
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join(",");
     let result = (|| -> Result<PushOutcome, String> {
         crate::application::book_transfer_service::export_book_zip(pack_dir, &zip_path)?;
         let zip_bytes = std::fs::metadata(&zip_path).map(|m| m.len()).unwrap_or(0);
@@ -181,6 +212,9 @@ pub fn push_book(
             .put(&url)
             .bearer_auth(token.trim())
             .header("X-Content-SHA256", &sha)
+            .header("X-Source-Language", src)
+            .header("X-Target-Language", tgt)
+            .header("X-Book-Tags", &tag_header)
             .header(reqwest::header::CONTENT_TYPE, "application/zip")
             .header(reqwest::header::CONTENT_LENGTH, zip_bytes)
             .body(reqwest::blocking::Body::new(file))

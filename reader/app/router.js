@@ -46,9 +46,11 @@
     }
 
     start() {
-      // Initial hash is usually empty while current defaults to library.
-      // Force the first render instead of treating startup as a duplicate route.
-      this._dispatch(this.defaultRoute);
+      // 2.0: 支持深链接 —— 直接打开 #/study、#/reader 时按 hash 落点, 不要强制回默认页。
+      const raw = (window.location.hash || '').replace('#/', '').split('?')[0];
+      const target = ROUTES.includes(raw) ? raw : this.defaultRoute;
+      this.current = target;
+      this._dispatch(target);
     }
   }
 

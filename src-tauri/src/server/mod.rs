@@ -163,6 +163,23 @@ pub fn sweep_upload_artifacts(data_dir: &std::path::Path, out_dir: &std::path::P
     }
 }
 
+/// 静态资源 (前端 HTML/CSS/JS) 一律 no-cache: 升级服务端后浏览器必须重新校验,
+/// 否则用户会拿到旧 CSS/JS 渲染出新页面 (实测: 旧 app.css 让登录页完全无样式)。
+async fn no_cache_static(
+    req: axum::extract::Request,
+    next: middleware::Next,
+) -> axum::response::Response {
+    let path = req.uri().path().to_string();
+    let mut res = next.run(req).await;
+    if !path.starts_with("/api/") {
+        res.headers_mut().insert(
+            axum::http::header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("no-cache"),
+        );
+    }
+    res
+}
+
 pub fn build_router(state: Arc<ServerState>, reader_dir: PathBuf) -> Router {
     let api_routes = Router::new()
         .merge(auth_http::router())
@@ -250,6 +267,7 @@ pub fn build_router(state: Arc<ServerState>, reader_dir: PathBuf) -> Router {
     Router::new()
         .merge(api_routes)
         .fallback_service(ServeDir::new(reader_dir).append_index_html_on_directories(true))
+        .layer(middleware::from_fn(no_cache_static))
         .with_state(state)
 }
 

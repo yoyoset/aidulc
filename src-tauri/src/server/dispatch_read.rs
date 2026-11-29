@@ -260,16 +260,25 @@ fn handle_read_audio_range(args: &Value) -> Result<Value, String> {
     let mut f = std::fs::File::open(&target).map_err(|e| format!("开音频失败: {e}"))?;
     let total = f.metadata().map(|m| m.len()).unwrap_or(0);
     if offset >= total {
-        return Ok(json!({ "data": "", "total": total }));
+        return Ok(
+            json!({ "data_b64": "", "offset": offset, "read": 0, "total": total, "end": true }),
+        );
     }
     let to_read = len.min(total - offset) as usize;
     let mut buf = vec![0u8; to_read];
     f.seek(SeekFrom::Start(offset))
         .and_then(|_| f.read_exact(&mut buf))
         .map_err(|e| format!("读音频块失败: {e}"))?;
+    // 与桌面端 `read_audio_range` 同一契约: data_b64/offset/read/total/end。
+    // (前端播放器按这几个键拼 blob; 之前这里叫 data, 网络模式下虽不走这条路, 但
+    //  离线/降级路径会直接读不到音频。)
+    let end = offset + to_read as u64 >= total;
     Ok(json!({
-        "data": base64::engine::general_purpose::STANDARD.encode(buf),
+        "data_b64": base64::engine::general_purpose::STANDARD.encode(buf),
+        "offset": offset,
+        "read": to_read,
         "total": total,
+        "end": end,
     }))
 }
 
@@ -278,9 +287,11 @@ fn handle_read_image(args: &Value) -> Result<Value, String> {
     let file = arg_str(args, "file", "");
     let target = safe_pack_file(&base_path, &file)?;
     let bytes = std::fs::read(&target).map_err(|e| format!("读图片失败: {e}"))?;
-    Ok(json!(
-        base64::engine::general_purpose::STANDARD.encode(bytes)
-    ))
+    // 与桌面端 `read_image` 同一契约 (封面加载读 data_b64; 之前返回裸字符串,
+    // 服务端书架一直只显示占位块)。
+    Ok(json!({
+        "data_b64": base64::engine::general_purpose::STANDARD.encode(bytes),
+    }))
 }
 
 fn handle_bookmarks_list(

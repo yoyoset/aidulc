@@ -6,6 +6,17 @@
 
 ## [Unreleased]
 
+### 安全: 模块化架构 Phase 1b —— 设备令牌/作用域/流式上传达标 (2026-11-29)
+
+按计划 Phase 1b (P0, 接入公网反代前必须完成)。核心变化: **浏览器 Cookie 不再存访问口令本身**, 而是可逐设备吊销的作用域令牌; 上传与媒体不再整包进内存。
+- **设备令牌 v39**: 新表 `api_tokens` (只存 SHA-256 摘要, 唯一写者 `store/api_tokens_repo.rs`), 作用域 `admin/reader/push`。引导口令 `AIDULC_AUTH_TOKEN` 只用于登录换令牌 (恒定时间比较), 设备令牌可单独吊销, 吊销后下一次请求即 401。CLAUDE.md 存储所有权表已登记。
+- **ACL 默认拒绝** (`server/acl.rs`): 命令→作用域静态表, 未登记命令一律 admin; reader 可读书/查词/生词/摘录/进度/阅读偏好/导出, 改 AI 配置、删书、增删成员、同步后端一律 403; push 只能探测能力, 不能读阅读数据。
+- **配对**: 管理员在「我的 → 设备与令牌」生成 6 位一次性配对码 (10 分钟 TTL), 手机在登录框输入即签发 reader 令牌; 备料台生成 push 令牌, 明文只显示一次。
+- **登录防护**: 按来源 IP 限流 10 次/10 分钟 (429); 反代场景 `AIDULC_TRUST_PROXY=1` 信任 `X-Forwarded-For` 最右一跳 (照搬 SELFHOST_VPS 实测结论); HTTPS 下自动 `Set-Cookie: Secure`。登出会吊销该设备令牌。
+- **R3 媒体**: 手写 Range + `std::fs::read` 整段读内存改为 `ServeFile` + `as Body::new` 流式 (Range/If-Modified-Since/416 自带), 媒体响应加 `private, max-age=31536000, immutable`。集成测试覆盖 206/416/Content-Range。
+- **R3 上传**: `field.bytes()` 改 `field.chunk()` 边收边落盘 (1 GB 上限, 超限即中止), 解压改 `.staging-*` + 原子 rename, 加条目数 (5000) / 解压总量 (2 GB) 防线, 丢弃 `audio_raw/`、`checkpoints/`, 服务启动清扫遗留 tmp/staging/.trash。
+- 门禁新增 `cargo test --no-default-features --features server --lib server::` (17 条: 公开面/登录换令牌/配对单次使用/reader 403/push 隔离/吊销即 401/向导恒 done/查词错误码/Range)。
+
 ### 新增: 模块化架构 Phase 1a —— 能力声明驱动装配 + 纯净书架 / 「我的」(2026-11-29)
 
 按 [docs/UPDATE_2026-11-29_MODULAR_ARCH.md](docs/UPDATE_2026-11-29_MODULAR_ARCH.md) Phase 1a 落地。目标是结束"桌面单体外壳硬塞进 Docker"的补丁式适配: 服务端空卷首启直接进书架, 全站没有模型/显卡/原书/数据目录入口。

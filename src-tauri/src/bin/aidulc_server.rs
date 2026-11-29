@@ -46,6 +46,13 @@ async fn main() {
     let auth_token = std::env::var("AIDULC_AUTH_TOKEN")
         .ok()
         .filter(|s| !s.trim().is_empty());
+    let trust_proxy = matches!(std::env::var("AIDULC_TRUST_PROXY").as_deref(), Ok("1"));
+    if auth_token.is_none() {
+        infrastructure::log::warn(
+            "server",
+            "未设置 AIDULC_AUTH_TOKEN: 当前为内网信任模式, 切勿接入公网反代",
+        );
+    }
 
     let (events_tx, _) = broadcast::channel(64);
     let state = Arc::new(server::ServerState {
@@ -68,7 +75,13 @@ async fn main() {
         bookpack_cache: infrastructure::bookpack_cache::BookpackCache::new(),
         auth_token,
         events_tx,
+        trust_proxy,
+        login_limiter: std::sync::Mutex::new(server::auth::RateLimiter::default()),
+        pairings: std::sync::Mutex::new(server::auth::PairingStore::default()),
     });
+
+    // Rev.2 §3.5-2: 清扫上次异常退出留下的上传临时文件/staging/.trash
+    server::sweep_upload_artifacts(&state.paths.data_dir, &state.cfg.out_dir);
 
     let app = server::build_router(state, reader_dir);
     let addr = std::net::SocketAddr::from(([0, 0, 0, 0], port));
@@ -78,5 +91,11 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(addr)
         .await
         .expect("绑定端口失败");
-    axum::serve(listener, app).await.expect("HTTP 服务异常退出");
+    // ConnectInfo: 登录限流要按来源 IP 计数 (反代场景见 AIDULC_TRUST_PROXY)
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .await
+    .expect("HTTP 服务异常退出");
 }

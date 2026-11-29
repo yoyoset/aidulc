@@ -6,7 +6,7 @@ edition = "2021"
 [features]
 default = ["desktop"]
 desktop = ["dep:tauri", "dep:tauri-plugin-opener", "dep:tauri-build", "dep:rfd"]
-server = ["dep:axum", "dep:tokio", "dep:tower-http", "dep:tokio-stream"]
+server = ["dep:axum", "dep:tokio", "dep:tower-http", "dep:tokio-stream", "dep:tower", "dep:getrandom"]
 
 [[bin]]
 name = "aidulc"
@@ -29,6 +29,9 @@ axum = { version = "0.7", features = ["multipart"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "fs", "io-util", "signal"], optional = true }
 tokio-stream = { version = "0.1", features = ["sync"], optional = true }
 tower-http = { version = "0.5", features = ["fs", "cors"], optional = true }
+tower = { version = "0.5", features = ["util"], optional = true }
+# Rev.2 §四: 设备令牌/配对码需要密码学随机数 (已在 Cargo.lock 里, 不引入新传递依赖)
+getrandom = { version = "0.2", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }

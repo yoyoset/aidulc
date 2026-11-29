@@ -3141,6 +3141,7 @@ console.log('== 22. Rev.2 (2026-11-29): 纯净书架 / 「我的」管理中心 
   load('views/bookshelf_view.js');
   load('views/admin/ai_lookup_section.js');
   load('views/admin/books_section.js');
+  load('views/admin/devices_section.js');
   load('views/admin/data_section.js');
   load('views/admin/account_section.js');
   load('views/admin_view.js');
@@ -3209,7 +3210,7 @@ console.log('== 22. Rev.2 (2026-11-29): 纯净书架 / 「我的」管理中心 
   admin.render(adminEl);
   await new Promise((r) => setTimeout(r, 30));
   const tabLabels = queryAll(adminEl, '.settings-tab').map((t) => t.textContent);
-  check('我的(admin): 五个分区', tabLabels.join(',') === '阅读偏好,AI 查词服务,书包管理,同步与备份,账户', tabLabels.join(','));
+  check('我的(admin): 六个分区', tabLabels.join(',') === '阅读偏好,AI 查词服务,书包管理,设备与令牌,同步与备份,账户', tabLabels.join(','));
   check('我的(admin): 书包清单两行', queryAll(adminEl, '.admin-book-row').length === 2, 'rows=' + queryAll(adminEl, '.admin-book-row').length);
   const delBtn = queryAll(adminEl, 'button').find((b) => b.textContent === '删除');
   confirmCaptured = null;

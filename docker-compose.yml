@@ -15,5 +15,11 @@ services:
       - AIDULC_DATA_DIR=/data
       - AIDULC_READER_DIR=/app/reader
       - AIDULC_PORT=8080
-      # 如需公网访问 (如 Cloudflare Tunnel), 取消注释并设置访问口令:
+      # 如需公网访问 (VPS 反代 / 隧道), 取消注释并设置访问口令:
       # - AIDULC_AUTH_TOKEN=your-secret-token
+      # 经反向代理时 (VPS Caddy/nginx 或隧道) 打开, 让登录限流按真实来源 IP 计数,
+      # 否则所有人都被当成同一个隧道地址, 10 次失败会把全家锁住 (SELFHOST_VPS 实测坑):
+      # - AIDULC_TRUST_PROXY=1
+      # 反向代理已终结 HTTPS 时无需设置 (会按 X-Forwarded-Proto 自动给 Cookie 加 Secure);
+      # 仅在无法透传该头时才用它强制:
+      # - AIDULC_COOKIE_SECURE=1

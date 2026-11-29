@@ -1273,6 +1273,26 @@ impl Db {
             )
             .map_err(|e| format!("迁移 v38 失败: {e}"))?;
         }
+        // v39 (Rev.2 §四, 2026-11-29): 设备令牌表 —— 单口令模型无法逐设备吊销
+        // (丢一部手机就得全家改口令)。只存 SHA-256 摘要, 不存明文; 作用域
+        // admin/reader/push 由服务端 ACL 强制。唯一写者是 store/api_tokens_repo.rs。
+        if version < 39 {
+            conn.execute_batch(
+                "CREATE TABLE IF NOT EXISTS api_tokens (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    scope TEXT NOT NULL,
+                    token_hash TEXT NOT NULL UNIQUE,
+                    created_at INTEGER NOT NULL,
+                    last_used_at INTEGER,
+                    revoked_at INTEGER
+                );
+                 CREATE INDEX IF NOT EXISTS idx_api_tokens_hash ON api_tokens (token_hash);
+                 INSERT INTO schema_migrations (version, applied_at) VALUES (39, strftime('%s','now')*1000);
+                 ",
+            )
+            .map_err(|e| format!("迁移 v39 失败: {e}"))?;
+        }
         Ok(())
     }
 }

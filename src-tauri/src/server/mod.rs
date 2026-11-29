@@ -1,5 +1,6 @@
 //! server/mod.rs —— Web 模式 HTTP/SSE 网关 (无 Tauri 依赖)
 
+pub mod acl;
 pub mod auth;
 pub mod dispatch_dict;
 pub mod dispatch_read;
@@ -9,7 +10,7 @@ pub mod dispatch_vocab;
 pub mod media;
 
 use axum::{
-    extract::{DefaultBodyLimit, Path as AxumPath, State},
+    extract::{DefaultBodyLimit, Extension, Path as AxumPath, State},
     http::StatusCode,
     middleware,
     response::{
@@ -44,6 +45,10 @@ pub struct ServerState {
     pub bookpack_cache: infrastructure::bookpack_cache::BookpackCache,
     pub auth_token: Option<String>,
     pub events_tx: broadcast::Sender<ServerEvent>,
+    /// `AIDULC_TRUST_PROXY=1` 时信任 X-Forwarded-For 最右一跳 (VPS 反代场景)
+    pub trust_proxy: bool,
+    pub login_limiter: std::sync::Mutex<auth::RateLimiter>,
+    pub pairings: std::sync::Mutex<auth::PairingStore>,
 }
 
 /// 带错误码的命令错误 (Rev.2 §五): invoke 面仍是 HTTP 200 + `ok:false` 以兼容前端,
@@ -113,6 +118,28 @@ fn auth_required(state: &ServerState) -> bool {
     state.auth_token.as_deref().is_some_and(|t| !t.is_empty())
 }
 
+/// Rev.2 §3.5-2: 清掉上次异常退出留下的上传临时文件 / 解压 staging / 替换中的 .trash。
+/// 服务启动时调用一次 (此时还没有请求, 不会误删正在用的文件)。
+pub fn sweep_upload_artifacts(data_dir: &std::path::Path, out_dir: &std::path::Path) {
+    let tmp_dir = data_dir.join("tmp");
+    if let Ok(rd) = std::fs::read_dir(&tmp_dir) {
+        for entry in rd.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with("upload-") {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+    if let Ok(rd) = std::fs::read_dir(out_dir) {
+        for entry in rd.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with(".staging-") || name.starts_with(".trash-") {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+}
+
 pub fn build_router(state: Arc<ServerState>, reader_dir: PathBuf) -> Router {
     let api_routes = Router::new()
         .route("/api/health", get(handle_health))
@@ -127,7 +154,7 @@ pub fn build_router(state: Arc<ServerState>, reader_dir: PathBuf) -> Router {
         )
         .route(
             "/api/books/import-zip",
-            post(media::import_book_zip).layer(DefaultBodyLimit::max(512 * 1024 * 1024)),
+            post(media::import_book_zip).layer(DefaultBodyLimit::max(1024 * 1024 * 1024)),
         )
         .route("/api/transfer/export", get(media::export_transfer))
         .route(
@@ -183,17 +210,31 @@ async fn handle_events(
 
 async fn handle_invoke(
     State(state): State<Arc<ServerState>>,
+    Extension(principal): Extension<auth::Principal>,
     AxumPath(cmd): AxumPath<String>,
     body: Option<Json<Value>>,
 ) -> impl IntoResponse {
+    // Rev.2 §四-2: 作用域校验在 dispatch 之前, 默认拒绝 (未登记命令只给 admin)。
+    if !acl::is_allowed(principal.scope, &cmd) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "ok": false,
+                "error": format!("当前设备没有执行 {cmd} 的权限"),
+                "error_code": "FORBIDDEN",
+            })),
+        );
+    }
     let args = body.map(|b| b.0).unwrap_or_else(|| json!({}));
     let state_clone = state.clone();
     let cmd_clone = cmd.clone();
+    let scope = principal.scope.as_str();
 
-    let res =
-        tokio::task::spawn_blocking(move || dispatch_command(&state_clone, &cmd_clone, &args))
-            .await
-            .unwrap_or_else(|e| Err(CmdError::from(format!("命令执行异常: {e}"))));
+    let res = tokio::task::spawn_blocking(move || {
+        dispatch_command(&state_clone, &cmd_clone, &args, scope)
+    })
+    .await
+    .unwrap_or_else(|e| Err(CmdError::from(format!("命令执行异常: {e}"))));
 
     match res {
         Ok(data) => (StatusCode::OK, Json(json!({ "ok": true, "data": data }))),
@@ -207,7 +248,12 @@ async fn handle_invoke(
     }
 }
 
-fn dispatch_command(state: &ServerState, cmd: &str, args: &Value) -> CmdResult {
+fn dispatch_command(
+    state: &ServerState,
+    cmd: &str,
+    args: &Value,
+    scope: &'static str,
+) -> CmdResult {
     if let Some(r) = dispatch_read::try_dispatch(state, cmd, args) {
         return r.map_err(CmdError::from);
     }
@@ -224,13 +270,24 @@ fn dispatch_command(state: &ServerState, cmd: &str, args: &Value) -> CmdResult {
         return r.map_err(CmdError::from);
     }
     match cmd {
-        // Phase 1b 会把这里换成鉴权中间件解析出的 Principal 作用域; 当前仍是
-        // 单口令模型, 能通过鉴权的设备即等同管理员。
-        "runtime_capabilities" => Ok(runtime_capabilities(state, Some("admin"))),
+        // 作用域来自鉴权中间件解析出的 Principal (Rev.2 §四)
+        "runtime_capabilities" => Ok(runtime_capabilities(state, Some(scope))),
         "runtime_config" => Ok(json!({
             "runtime": "server",
-            "capabilities": runtime_capabilities(state, Some("admin"))
+            "capabilities": runtime_capabilities(state, Some(scope))
         })),
+        // 设备与令牌 (admin; ACL 已在上游拦截)
+        "api_token_list" => Ok(auth::api_token_list(state)),
+        "api_token_revoke" => {
+            auth::api_token_revoke(state, &arg_str(args, "id", "")).map_err(CmdError::from)
+        }
+        "api_pairing_create" => {
+            let scope_str = arg_str(args, "scope", "reader");
+            let scope = acl::Scope::parse(&scope_str)
+                .ok_or_else(|| CmdError::from("未知作用域 (只支持 reader / push)"))?;
+            auth::api_pairing_create(state, &arg_str(args, "name", ""), scope)
+                .map_err(CmdError::from)
+        }
         "app_version" => Ok(json!(env!("CARGO_PKG_VERSION"))),
         "boot_ping" => Ok(json!({ "ok": true, "runtime": "server" })),
         "log_from_frontend" => {
@@ -291,3 +348,6 @@ pub(crate) fn arg_i64(args: &Value, key: &str, default: i64) -> i64 {
 pub(crate) fn arg_u64(args: &Value, key: &str, default: u64) -> u64 {
     args.get(key).and_then(|v| v.as_u64()).unwrap_or(default)
 }
+
+#[cfg(test)]
+mod tests;

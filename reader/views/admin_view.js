@@ -43,6 +43,11 @@
         admin
           ? '这台服务器归你管: 阅读数据、书包和 AI 配置都在这里。'
           : '阅读数据保存在家里的服务器上, 换设备登录后仍是同一份进度。'));
+      const capsForAuth = global.AiduRuntimeModules ? AiduRuntimeModules.getCapabilities() : null;
+      if (capsForAuth && capsForAuth.features && capsForAuth.features.auth_required === false) {
+        wrap.appendChild(el('div', 'settings-hint settings-warn',
+          '⚠ 未启用鉴权 (AIDULC_AUTH_TOKEN 未设置): 任何能访问这台服务器的人都能改数据, 切勿接入公网。'));
+      }
 
       const tabbar = el('div', 'settings-tabs');
       const panes = el('div', 'settings-panes');
@@ -63,6 +68,7 @@
       const readingPane = addTab('reading', '阅读偏好');
       const aiPane = addTab('ai', 'AI 查词服务');
       const booksPane = admin ? addTab('books', '书包管理') : null;
+      const devicesPane = admin ? addTab('devices', '设备与令牌') : null;
       const syncPane = addTab('sync', '同步与备份');
       const accountPane = addTab('account', '账户');
 
@@ -83,6 +89,7 @@
       if (global.SettingsReadingTab) new SettingsReadingTab().render(readingPane);
       if (global.AdminAiSection) new AdminAiSection().render(aiPane, { scope });
       if (booksPane && global.AdminBooksSection) new AdminBooksSection().render(booksPane);
+      if (devicesPane && global.AdminDevicesSection) new AdminDevicesSection().render(devicesPane);
       if (admin && global.SettingsSyncTab) new SettingsSyncTab().render(syncPane);
       if (global.AdminDataSection) new AdminDataSection().render(syncPane, { scope });
       if (global.AdminAccountSection) new AdminAccountSection().render(accountPane, { scope });

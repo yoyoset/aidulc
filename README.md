@@ -162,4 +162,13 @@ docker compose up -d --build
 # 默认监听 http://0.0.0.0:8115 (数据卷挂载 /opt/aidulc/data:/data)
 ```
 
-架构评估与分阶段规划见 [docs/EVALUATION_2026-11-28_DECOUPLE.md](docs/EVALUATION_2026-11-28_DECOUPLE.md)。
+**接入公网前必须设置访问口令**（`docker-compose.yml` 里取消 `AIDULC_AUTH_TOKEN` 的注释）。之后：
+- 电脑首次打开：输入这个口令登录（浏览器拿到一枚 admin 设备令牌，不再保存口令本身）。
+- 手机：管理员在「我的 → 设备与令牌」生成 6 位配对码，手机在登录框输入即可（10 分钟有效、只能用一次）。
+- 备料台：同一页生成 push 令牌（明文只显示一次），填到备料电脑的推送设置里。
+- 经 VPS/隧道反代时设 `AIDULC_TRUST_PROXY=1`，否则所有设备会被当成同一个来源 IP，10 次失败会锁住全家；
+  反代终结 HTTPS 时按 `X-Forwarded-Proto` 自动给 Cookie 加 `Secure`。
+- 设备丢失：同一页吊销对应令牌，下一次请求即 401，其他设备不受影响。
+
+架构与阶段计划见 [docs/UPDATE_2026-11-29_MODULAR_ARCH.md](docs/UPDATE_2026-11-29_MODULAR_ARCH.md)（Phase 1a/1b 已落地）；
+解耦评估见 [docs/EVALUATION_2026-11-28_DECOUPLE.md](docs/EVALUATION_2026-11-28_DECOUPLE.md)。

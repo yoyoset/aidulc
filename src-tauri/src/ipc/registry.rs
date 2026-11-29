@@ -556,6 +556,22 @@ pub const COMMANDS: &[CommandInfo] = &[
         domain: "运行时",
         desc: "2026-11-29 (Rev.2): 运行形态/模块声明 —— 与服务端同一纯函数推导, 前端据此挂载路由",
     },
+    // ---- 服务端设备令牌 (server::auth, 2026-11-29 Rev.2 §四) ----
+    CommandInfo {
+        path: "commands::server_only::api_token_list",
+        domain: "服务端",
+        desc: "设备令牌清单; 桌面端只回'仅服务端可用', 实现在 server/auth.rs",
+    },
+    CommandInfo {
+        path: "commands::server_only::api_pairing_create",
+        domain: "服务端",
+        desc: "生成手机配对码 (reader) / 备料台推送令牌 (push); 实现在 server/auth.rs",
+    },
+    CommandInfo {
+        path: "commands::server_only::api_token_revoke",
+        domain: "服务端",
+        desc: "吊销设备令牌; 桌面端只回'仅服务端可用', 实现在 server/auth.rs",
+    },
     CommandInfo {
         path: "commands::misc::app_version",
         domain: "运行时",

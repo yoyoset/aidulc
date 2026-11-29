@@ -7,6 +7,21 @@
 
 ---
 
+## 执行进度（按阶段更新）
+
+| 阶段 | 状态 | 落地提交 / 验证 |
+|---|---|---|
+| Phase 1a 服务端模块化与纯净界面 | ✅ 已完成 (2026-11-29) | `runtime_profile.rs` + `runtime_capabilities`、`runtime_modules.js` + `main.js` 状态机、`bookshelf_view.js`、`admin_view.js`；门禁 + 视图冒烟 17 条 |
+| Phase 1b 安全与稳健基线 | ✅ 已完成 (2026-11-29) | `api_tokens` v39 + `server/acl.rs` + 配对/限流/Cookie、`ServeFile` 流式媒体、流式上传 + staging；server 集成测试 17 条 |
+| Phase 2 移动端与 PWA | ⏳ 未开始 | 需先做 §八 Phase 2 第 0 步 (iPhone/AAC 实测) |
+| Phase 3 一键幂等推书 | ⏳ 未开始 | 依赖 1b 的 push 令牌 (已具备) |
+| Phase 4 v1 收敛 / 纯备料台 / Colab | ⏳ 未开始 | |
+
+> 1b 备注: 「媒体播放内存不随文件增长」由 `ServeFile` + 206 集成测试保证; 100 MB 实机监控数据仍待上线前按 DoD 记录一次。
+
+
+---
+
 ## 〇、Rev.1 审查记录（2026-11-29，均已对照代码核实）
 
 | # | 级别 | 问题 | 证据（实测/读码） | 本版处理 |

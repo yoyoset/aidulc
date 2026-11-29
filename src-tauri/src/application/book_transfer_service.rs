@@ -57,14 +57,73 @@ fn collect_files(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Re
 
 /// 解压 zip 到 out_dir/<new_id>/, 返回新书包目录的绝对路径。
 /// new_id 对应目录已存在时报错(不覆盖, 与 dir_migration 的"不覆盖"纪律一致)。
+///
+/// Rev.2 §3.5-2 (2026-11-29): 先解到 `out_dir/.staging-*`, 校验通过后**原子 rename**
+/// 成正式目录 —— 中途失败不会在书架里留下半个书包。同时加 zip 炸弹防线 (条目数 /
+/// 解压总量) 并丢弃备料中间产物 (audio_raw / checkpoints), 防备料台漏剔。
 pub fn import_book_zip(zip_path: &Path, out_dir: &Path, new_id: &str) -> Result<PathBuf, String> {
+    const MAX_ENTRIES: usize = 5_000;
+    const MAX_TOTAL_UNCOMPRESSED: u64 = 2 * 1024 * 1024 * 1024; // 2 GB
+
     let dest = out_dir.join(new_id);
     if dest.exists() {
         return Err(format!("目标目录已存在, 换个名字: {}", dest.display()));
     }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let staging = out_dir.join(format!(".staging-{new_id}-{}-{nanos}", std::process::id()));
+
+    let result = extract_into_staging(zip_path, &staging, MAX_ENTRIES, MAX_TOTAL_UNCOMPRESSED);
+    if let Err(e) = result {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(e);
+    }
+
+    if !staging.join("bookpack.json").exists() {
+        let _ = fs::remove_dir_all(&staging);
+        return Err("zip 内没有找到 bookpack.json, 不是有效的书包".into());
+    }
+    if let Err(e) = validate_bookpack(&staging) {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(e);
+    }
+    if dest.exists() {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(format!("目标目录已存在, 换个名字: {}", dest.display()));
+    }
+    if let Err(e) = fs::rename(&staging, &dest) {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(format!("落地书包目录失败: {e}"));
+    }
+    Ok(dest)
+}
+
+fn validate_bookpack(dir: &Path) -> Result<(), String> {
+    let text = fs::read_to_string(dir.join("bookpack.json"))
+        .map_err(|e| format!("读 bookpack.json 失败: {e}"))?;
+    let raw: serde_json::Value =
+        serde_json::from_str(&text).map_err(|e| format!("bookpack.json 解析失败: {e}"))?;
+    crate::domain::bookpack::check_version(&raw)
+}
+
+fn extract_into_staging(
+    zip_path: &Path,
+    staging: &Path,
+    max_entries: usize,
+    max_total: u64,
+) -> Result<(), String> {
     let file = fs::File::open(zip_path).map_err(|e| format!("打开 zip 失败: {e}"))?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("zip 格式无效: {e}"))?;
-    fs::create_dir_all(&dest).map_err(|e| format!("建目标目录失败: {e}"))?;
+    if archive.len() > max_entries {
+        return Err(format!(
+            "zip 条目过多 ({} > {max_entries}), 拒绝解压",
+            archive.len()
+        ));
+    }
+    fs::create_dir_all(staging).map_err(|e| format!("建临时目录失败: {e}"))?;
+    let mut total: u64 = 0;
 
     for i in 0..archive.len() {
         let mut entry = archive
@@ -74,26 +133,38 @@ pub fn import_book_zip(zip_path: &Path, out_dir: &Path, new_id: &str) -> Result<
         let Some(rel) = entry.enclosed_name() else {
             continue;
         };
-        let out_path = dest.join(rel);
+        // 备料中间产物不该进书包; 即使备料台漏剔, 服务端也不落盘 (体积大头)。
+        if rel
+            .components()
+            .next()
+            .and_then(|c| match c {
+                std::path::Component::Normal(s) => s.to_str(),
+                _ => None,
+            })
+            .map(|s| s == "audio_raw" || s == "checkpoints")
+            .unwrap_or(false)
+        {
+            continue;
+        }
+        let out_path = staging.join(&rel);
         if entry.is_dir() {
             fs::create_dir_all(&out_path).map_err(|e| format!("建目录失败: {e}"))?;
             continue;
         }
+        total += entry.size();
+        if total > max_total {
+            return Err(format!(
+                "zip 解压总量超过 {} GB, 拒绝解压",
+                max_total / 1024 / 1024 / 1024
+            ));
+        }
         if let Some(parent) = out_path.parent() {
             fs::create_dir_all(parent).map_err(|e| format!("建父目录失败: {e}"))?;
         }
-        let mut buf = Vec::new();
-        entry
-            .read_to_end(&mut buf)
-            .map_err(|e| format!("读条目内容失败: {e}"))?;
-        fs::write(&out_path, &buf).map_err(|e| format!("写文件失败: {e}"))?;
+        let mut out = fs::File::create(&out_path).map_err(|e| format!("建文件失败: {e}"))?;
+        std::io::copy(&mut entry, &mut out).map_err(|e| format!("写文件失败: {e}"))?;
     }
-
-    if !dest.join("bookpack.json").exists() {
-        let _ = fs::remove_dir_all(&dest);
-        return Err("zip 内没有找到 bookpack.json, 不是有效的书包".into());
-    }
-    Ok(dest)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -113,7 +184,11 @@ mod tests {
 
     fn make_sample_pack(dir: &Path) {
         fs::create_dir_all(dir.join("audio")).unwrap();
-        fs::write(dir.join("bookpack.json"), br#"{"title":"Alice"}"#).unwrap();
+        fs::write(
+            dir.join("bookpack.json"),
+            br#"{"schemaVersion":1,"title":"Alice"}"#,
+        )
+        .unwrap();
         fs::write(dir.join("sentences.json"), b"[]").unwrap();
         fs::write(dir.join("audio").join("ch_001.opus"), b"fake opus bytes").unwrap();
     }
@@ -180,6 +255,67 @@ mod tests {
         fs::create_dir_all(out_dir.join("dup")).unwrap();
         let err = import_book_zip(&zip_path, &out_dir, "dup").unwrap_err();
         assert!(err.contains("已存在"));
+
+        let _ = fs::remove_dir_all(&src);
+        let _ = fs::remove_dir_all(zip_path.parent().unwrap());
+        let _ = fs::remove_dir_all(&out_dir);
+    }
+
+    #[test]
+    fn import_drops_intermediates_and_lands_atomically() {
+        // Rev.2 §3.5-2: audio_raw/checkpoints 不进服务端; 成功后不留 staging 目录
+        let src = tmp_dir("src_e");
+        make_sample_pack(&src);
+        fs::create_dir_all(src.join("audio_raw")).unwrap();
+        fs::write(src.join("audio_raw").join("ch_001.wav"), b"raw").unwrap();
+        fs::create_dir_all(src.join("checkpoints")).unwrap();
+        fs::write(src.join("checkpoints").join("c.json"), b"{}").unwrap();
+        let zip_path = tmp_dir("zipdst_e").join("book.zip");
+        export_book_zip(&src, &zip_path).unwrap();
+
+        let out_dir = tmp_dir("outdir_e");
+        let dest = import_book_zip(&zip_path, &out_dir, "alice_e").unwrap();
+        assert!(dest.join("bookpack.json").exists());
+        assert!(!dest.join("audio_raw").exists(), "备料中间产物不应落盘");
+        assert!(!dest.join("checkpoints").exists(), "checkpoint 不应落盘");
+        let leftovers: Vec<_> = fs::read_dir(&out_dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n.starts_with(".staging-"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "成功后不应残留 staging: {leftovers:?}"
+        );
+
+        let _ = fs::remove_dir_all(&src);
+        let _ = fs::remove_dir_all(zip_path.parent().unwrap());
+        let _ = fs::remove_dir_all(&out_dir);
+    }
+
+    #[test]
+    fn import_rejects_future_bookpack_and_cleans_staging() {
+        let src = tmp_dir("src_f");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("bookpack.json"), br#"{"schemaVersion":2}"#).unwrap();
+        let zip_path = tmp_dir("zipdst_f").join("book.zip");
+        export_book_zip(&src, &zip_path).unwrap();
+
+        let out_dir = tmp_dir("outdir_f");
+        let err = import_book_zip(&zip_path, &out_dir, "future").unwrap_err();
+        assert!(err.contains("高于"), "应明确拒绝高版本书包: {err}");
+        assert!(!out_dir.join("future").exists());
+        let leftovers: Vec<_> = fs::read_dir(&out_dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n.starts_with(".staging-"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "失败后必须清理 staging: {leftovers:?}"
+        );
 
         let _ = fs::remove_dir_all(&src);
         let _ = fs::remove_dir_all(zip_path.parent().unwrap());

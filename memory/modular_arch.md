@@ -1,0 +1,43 @@
+# 模块化架构 (2026-11-29 起)
+
+方案与阶段计划见 `docs/UPDATE_2026-11-29_MODULAR_ARCH.md`; 这里只记**落地后的事实、踩过的坑和
+为什么这么选**, 不重复方案本身。
+
+## 已落地 (Phase 1a / 1b)
+
+- 运行形态唯一真相源是 `domain/runtime_profile.rs`。`derive(mode, features)` 的返回**只由 mode
+  决定**, features 只影响页面内控件 —— 有单测 `modules_depend_only_on_mode_not_features` 锁死。
+  原因: Rev.1 用 `local_gpu_prep` 决定是否显示备料台, 无 GPU 桌面端会静默少掉整个入口。
+- 服务端 `/api/capabilities` 只给 `runtime/mode/api_version/server_version/auth_required`;
+  完整模块清单/模型配置只走登录后的 `runtime_capabilities`。前端启动顺序:
+  公开探测 → (需要时)登录 → 完整能力 → 懒实例化视图。Web 端探测失败**显示错误**, 不回退桌面界面;
+  桌面端失败才回退 `desktop-full` (旧后端兼容)。
+- 服务端查词在未配置在线引擎时返回 `{ok:false, error_code:"AI_NOT_CONFIGURED"}`。
+  不要改回"塞一条占位释义当成功" —— 那会让用户把占位文本收进生词本。
+- `api_tokens` (v39) 只存 SHA-256 摘要。引导口令 `AIDULC_AUTH_TOKEN` 不落库、无法逐设备吊销;
+  日常浏览器 Cookie 里放的是登录时签发的设备令牌, 不是口令本身。
+- ACL (`server/acl.rs`) 默认拒绝: 没登记的命令要求 admin。新增可给 reader 用的命令时,
+  必须同时加进 `Access::Reader` 表并补 `acl::tests`, 否则手机上会 403。
+- F29 门禁会在桌面端 `COMMANDS` 与实际 `generate_handler!` 之间做集合比对, 所以
+  **服务端专属命令也要有桌面占位** (`commands/server_only.rs`), 否则 registry 测试必红。
+  占位函数名必须与前端 invoke 名一致, 参数名也要一致 (F29 按 `commands::x::fn` 反查签名)。
+
+## 媒体 / 上传
+
+- 媒体直出用 `tower_http::services::ServeFile` + `Body::new(body)` 转成 axum body。
+  手写 Range 的老实现在 `Range: bytes=0-` 时会把整个文件读进内存 (浏览器播放音频默认这么请求)。
+- 上传是 `Multipart::chunk()` 边收边落盘到 `data/tmp/upload-*.zip`, 1 GB 上限; 解压到
+  `.staging-*` 校验通过后原子 rename。启动时 `sweep_upload_artifacts` 清 tmp/staging/.trash。
+- `book_transfer_service::import_book_zip` 现在会**校验 schemaVersion** (缺字段也拒绝),
+  并丢弃 `audio_raw/`、`checkpoints/`。手工构造老书包测试数据时必须带 `"schemaVersion":1`。
+- 测试用的 `bookpack.json` 不要写 BOM (PowerShell 5.1 `Set-Content -Encoding UTF8` 会带 BOM,
+  serde_json 直接报 `expected value at line 1 column 1`)。用 `[IO.File]::WriteAllText`。
+
+## 验证入口
+
+- 桌面全量: `cargo test --release -p aidulc -- --test-threads=1` (405+ 条)
+- 服务端: `cargo test --no-default-features --features server --lib -- --test-threads=1 server::`
+- 前端: `npx vitest run` + `node tests/_smoke_views.mjs` (第 22 节是模块化专项)
+- 本机起服务端: `cargo build --no-default-features --features server --bin aidulc-server`,
+  设 `AIDULC_DATA_DIR/AIDULC_PORT/AIDULC_READER_DIR/AIDULC_AUTH_TOKEN` 后运行。
+  用 curl 而不是 PowerShell `-Headers @{Cookie=...}` (实测后者没把 Cookie 发出去)。

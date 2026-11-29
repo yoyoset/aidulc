@@ -49,7 +49,7 @@
       overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.45);';
       const box = document.createElement('div');
       box.style.cssText = 'background:var(--md-sys-color-surface);color:var(--md-sys-color-on-surface);padding:24px;border-radius:16px;min-width:300px;box-shadow:0 8px 32px rgba(0,0,0,0.25);display:flex;flex-direction:column;gap:12px;';
-      box.innerHTML = '<h3 style="margin:0;font-size:18px;">aidulc 访问验证</h3><p style="margin:0;font-size:13px;opacity:0.8;">请输入服务端访问口令 (AIDULC_AUTH_TOKEN)</p>';
+      box.innerHTML = '<h3 style="margin:0;font-size:18px;">aidulc 访问验证</h3><p style="margin:0;font-size:13px;opacity:0.8;">输入管理员口令 (AIDULC_AUTH_TOKEN), 或管理员给的 6 位手机配对码</p>';
       const input = document.createElement('input');
       input.type = 'password';
       input.placeholder = '输入口令…';
@@ -69,8 +69,10 @@
           overlay.remove();
           _loginPromise = null;
           resolve(true);
+        } else if (res.status === 429) {
+          err.textContent = '尝试次数过多，请 10 分钟后再试';
         } else {
-          err.textContent = '口令不正确，请重试';
+          err.textContent = '口令或配对码不正确，请重试';
         }
       };
       btn.onclick = submit;

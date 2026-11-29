@@ -3,15 +3,17 @@
 use axum::{
     body::Body,
     extract::{Multipart, Path as AxumPath, State},
-    http::{header, HeaderMap, HeaderValue, StatusCode},
+    http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
-use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
+use tokio::io::AsyncWriteExt;
 
 use super::ServerState;
+
+const MAX_UPLOAD_BYTES: u64 = 1024 * 1024 * 1024; // 1 GB (与反代 client_max_body_size 一致)
 
 fn guess_content_type(path: &Path) -> &'static str {
     match path.extension().and_then(|e| e.to_str()).unwrap_or("") {
@@ -46,24 +48,6 @@ fn safe_join(base: &Path, rel: &str) -> Result<PathBuf, StatusCode> {
     Ok(canon_target)
 }
 
-fn parse_range(header_val: &str, total: u64) -> Option<(u64, u64)> {
-    let spec = header_val.strip_prefix("bytes=")?;
-    let (s, e) = spec.split_once('-')?;
-    let start: u64 = s.parse().ok()?;
-    if start >= total {
-        return None;
-    }
-    let end = if e.is_empty() {
-        total - 1
-    } else {
-        e.parse::<u64>().ok()?.min(total - 1)
-    };
-    if end < start {
-        return None;
-    }
-    Some((start, end))
-}
-
 pub async fn serve_book_media(
     State(state): State<Arc<ServerState>>,
     AxumPath((edition_id, rel_path)): AxumPath<(String, String)>,
@@ -78,91 +62,140 @@ pub async fn serve_book_media(
         Ok(p) => p,
         Err(code) => return code.into_response(),
     };
-    let Ok(mut file) = std::fs::File::open(&target) else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    let total = file.metadata().map(|m| m.len()).unwrap_or(0);
     let ctype = guess_content_type(&target);
 
-    if let Some(range_str) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
-        if let Some((start, end)) = parse_range(range_str, total) {
-            let len = end - start + 1;
-            let mut buf = vec![0u8; len as usize];
-            if file.seek(SeekFrom::Start(start)).is_err() || file.read_exact(&mut buf).is_err() {
-                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-            }
-            let mut resp_headers = HeaderMap::new();
-            resp_headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(ctype));
-            resp_headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
-            if let Ok(cr) = HeaderValue::from_str(&format!("bytes {start}-{end}/{total}")) {
-                resp_headers.insert(header::CONTENT_RANGE, cr);
-            }
-            return (StatusCode::PARTIAL_CONTENT, resp_headers, Body::from(buf)).into_response();
+    // Rev.2 §3.4-4 / R3: 不再手写 Range + `std::fs::read` 整段读入内存。
+    // `Range: bytes=0-` 是浏览器播放音频的默认请求 —— 旧实现对 100 MB 音频会把
+    // 整个文件塞进内存, 且在 async 线程里做阻塞 IO。ServeFile 用 tokio::fs 流式
+    // 返回, 自带 Range / If-Modified-Since / 416。
+    let service = tower_http::services::ServeFile::new(&target);
+    let mut builder = Request::builder().method(Method::GET).uri("/");
+    for (name, value) in headers.iter() {
+        if name == header::HOST || name == header::COOKIE || name == header::AUTHORIZATION {
+            continue;
         }
+        builder = builder.header(name, value);
     }
-
-    let Ok(bytes) = std::fs::read(&target) else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    let req = match builder.body(Body::empty()) {
+        Ok(r) => r,
+        Err(_) => return StatusCode::BAD_REQUEST.into_response(),
     };
-    let mut resp_headers = HeaderMap::new();
-    resp_headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(ctype));
-    resp_headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
-    (StatusCode::OK, resp_headers, Body::from(bytes)).into_response()
+    let resp = match tower::ServiceExt::oneshot(service, req).await {
+        Ok(r) => r,
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+    let (mut parts, body) = resp.into_parts();
+    // 浏览器按扩展名播放; opus 需要显式 `audio/ogg; codecs=opus` 才能被识别成音频。
+    if parts.status == StatusCode::OK || parts.status == StatusCode::PARTIAL_CONTENT {
+        if let Ok(v) = HeaderValue::from_str(ctype) {
+            parts.headers.insert(header::CONTENT_TYPE, v);
+        }
+        parts.headers.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, max-age=31536000, immutable"),
+        );
+    }
+    Response::from_parts(parts, Body::new(body))
 }
 
 pub async fn import_book_zip(
     State(state): State<Arc<ServerState>>,
     mut multipart: Multipart,
 ) -> Response {
-    let mut tmp_zip: Option<PathBuf> = None;
+    let tmp_dir = state.paths.data_dir.join("tmp");
+    if let Err(e) = tokio::fs::create_dir_all(&tmp_dir).await {
+        return json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("建临时目录失败: {e}"),
+        );
+    }
+    let ts = crate::store::now_ms_for_store();
+    let tmp = tmp_dir.join(format!("upload-{ts}.zip"));
     let mut orig_name = String::from("book.zip");
+    let mut written = false;
 
-    while let Ok(Some(field)) = multipart.next_field().await {
-        let name = field.name().unwrap_or("");
-        if name != "file" {
+    while let Ok(Some(mut field)) = multipart.next_field().await {
+        if field.name() != Some("file") {
             continue;
         }
         if let Some(fn_str) = field.file_name() {
             orig_name = fn_str.to_string();
         }
-        let Ok(bytes) = field.bytes().await else {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({ "ok": false, "error": "读取上传文件失败" })),
-            )
-                .into_response();
+        // Rev.2 §3.5-2 / R3: 边收边落盘, 不再 `field.bytes()` 整包进内存。
+        let mut file = match tokio::fs::File::create(&tmp).await {
+            Ok(f) => f,
+            Err(e) => {
+                return json_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    &format!("建临时文件失败: {e}"),
+                )
+            }
         };
-        let ts = crate::store::now_ms_for_store();
-        let tmp = state.paths.data_dir.join(format!("upload-{ts}.zip"));
-        if let Err(e) = std::fs::write(&tmp, &bytes) {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "ok": false, "error": format!("写临时文件失败: {e}") })),
-            )
-                .into_response();
+        let mut total: u64 = 0;
+        loop {
+            match field.chunk().await {
+                Ok(Some(chunk)) => {
+                    total += chunk.len() as u64;
+                    if total > MAX_UPLOAD_BYTES {
+                        drop(file);
+                        let _ = tokio::fs::remove_file(&tmp).await;
+                        return json_error(
+                            StatusCode::PAYLOAD_TOO_LARGE,
+                            "书包超过 1 GB 上限; 请确认推的是瘦身书包 (不含 audio_raw/checkpoints)",
+                        );
+                    }
+                    if let Err(e) = file.write_all(&chunk).await {
+                        drop(file);
+                        let _ = tokio::fs::remove_file(&tmp).await;
+                        return json_error(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            &format!("写临时文件失败: {e}"),
+                        );
+                    }
+                }
+                Ok(None) => break,
+                Err(e) => {
+                    drop(file);
+                    let _ = tokio::fs::remove_file(&tmp).await;
+                    return json_error(StatusCode::BAD_REQUEST, &format!("读取上传流失败: {e}"));
+                }
+            }
         }
-        tmp_zip = Some(tmp);
+        if let Err(e) = file.flush().await {
+            drop(file);
+            let _ = tokio::fs::remove_file(&tmp).await;
+            return json_error(StatusCode::INTERNAL_SERVER_ERROR, &format!("落盘失败: {e}"));
+        }
+        drop(file);
+        written = true;
         break;
     }
 
-    let Some(zip_path) = tmp_zip else {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "ok": false, "error": "缺少 file 字段" })),
-        )
-            .into_response();
-    };
+    if !written {
+        return json_error(StatusCode::BAD_REQUEST, "缺少 file 字段");
+    }
 
-    let result = register_uploaded_zip(&state, &zip_path, &orig_name);
-    let _ = std::fs::remove_file(&zip_path);
+    let state_bg = state.clone();
+    let zip_bg = tmp.clone();
+    let name_bg = orig_name.clone();
+    let result =
+        tokio::task::spawn_blocking(move || register_uploaded_zip(&state_bg, &zip_bg, &name_bg))
+            .await
+            .unwrap_or_else(|e| Err(format!("导入任务异常: {e}")));
+    let _ = tokio::fs::remove_file(&tmp).await;
+
     match result {
         Ok(val) => Json(serde_json::json!({ "ok": true, "data": val })).into_response(),
-        Err(e) => (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "ok": false, "error": e })),
-        )
-            .into_response(),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, &e),
     }
+}
+
+fn json_error(status: StatusCode, message: &str) -> Response {
+    (
+        status,
+        Json(serde_json::json!({ "ok": false, "error": message })),
+    )
+        .into_response()
 }
 
 fn register_uploaded_zip(

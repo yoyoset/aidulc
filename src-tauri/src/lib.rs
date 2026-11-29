@@ -40,6 +40,7 @@ pub mod commands {
     pub mod models;
     pub mod online_config;
     pub mod reader;
+    pub mod server_only;
     pub mod snapshot;
     pub mod srs;
     pub mod sync_backend;
@@ -65,6 +66,7 @@ pub mod services {
 }
 
 pub mod store {
+    pub mod api_tokens_repo;
     pub mod batches_repo;
     pub mod books_repo;
     pub mod dict_base_repo;

@@ -137,6 +137,15 @@ Run-Check "cargo check --features server (aidulc-server)" {
     Pop-Location
 }
 
+# 4c. 服务端集成测试 (Rev.2 §六-1, 2026-11-29): 用 tower::ServiceExt::oneshot 直接
+# 驱动 build_router, 临时数据目录, 不需网络: 作用域矩阵 / 配对码单次使用 / 吊销即 401 /
+# push 不许读 / 向导恒 done / 查词未配置 AI 的明确错误。
+Run-Check "cargo test --features server (server 集成: 作用域/配对/吊销)" {
+    Push-Location "$root\src-tauri"
+    cargo test --no-default-features --features server --lib -- --test-threads=1 server::
+    Pop-Location
+}
+
 # 5. Rust 测试 (必须单线程, 见 memory/pipeline.md: 并行有共享临时 DB 状态冲突)
 Run-Check "cargo test --release -- --test-threads=1" {
     Push-Location "$root\src-tauri"

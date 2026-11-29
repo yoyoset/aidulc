@@ -19,15 +19,16 @@
     render(pane) {
       pane.innerHTML = '';
       this.pane = pane;
-      const form = el('div', 'settings-form');
-      const head = el('div', 'prep-row');
-      head.appendChild(el('h3', null, '制片密钥'));
-      const add = el('button', 'btn-small btn-primary', '＋ 签发新密钥');
+      const form = el('div', 'settings-form admin-users-mgr');
+      const head = el('div', 'admin-panel-head');
+      const title = el('div', 'admin-panel-title');
+      title.appendChild(el('h3', null, '制片密钥'));
+      title.appendChild(el('span', null, '备料电脑 / Colab 推书用；只代表“可以推书”，读不到任何个人数据。'));
+      head.appendChild(title);
+      const add = el('button', 'btn-primary', '签发新密钥');
       add.onclick = () => this._create();
       head.appendChild(add);
       form.appendChild(head);
-      form.appendChild(el('div', 'settings-hint',
-        '备料电脑 / Colab 推书用。脏了就吊销重发 —— 只影响推书, 不影响任何人阅读。'));
       this.listEl = el('div', 'admin-key-list');
       form.appendChild(this.listEl);
       pane.appendChild(form);

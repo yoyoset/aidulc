@@ -37,18 +37,21 @@
   border: 0;
   border-left: 2px solid transparent;
   border-radius: var(--md-sys-radius-sm);
-  padding: var(--md-sys-space-2) var(--md-sys-space-3);
+  padding: 7px 12px;
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
   cursor: pointer;
+  font-size: 0.88rem;
+  text-align: left;
   white-space: nowrap;
   transition: background var(--md-sys-motion-base) ease, color var(--md-sys-motion-base) ease;
 }
+.settings-tab:hover { background: var(--md-sys-state-hover); color: var(--md-sys-color-on-surface); }
 .settings-tab.active {
   border-left-color: var(--md-sys-color-primary);
-  background: var(--md-sys-color-primary-container);
-  color: var(--md-sys-color-on-primary-container);
-  font-weight: 650;
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface);
+  font-weight: 600;
 }
 .settings-pane { display: none; }
 .settings-pane.active { display: block; }

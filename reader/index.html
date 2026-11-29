@@ -4,149 +4,149 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#b5654a" />
-  <link rel="manifest" href="manifest.webmanifest?v=20261129g" />
-  <link rel="icon" href="assets/icon.svg?v=20261129g" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="assets/icon.svg?v=20261129g" />
+  <link rel="manifest" href="manifest.webmanifest?v=20261129i" />
+  <link rel="icon" href="assets/icon.svg?v=20261129i" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="assets/icon.svg?v=20261129i" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="aidulc" />
   <title>aidulc 精读工作站</title>
-  <link rel="stylesheet" href="styles/tokens.css?v=20261129g" />
-  <link rel="stylesheet" href="styles/app.css?v=20261129g" />
-  <link rel="stylesheet" href="styles/library.css?v=20261129g" />
-  <link rel="stylesheet" href="styles/prep.css?v=20261129g" />
-  <link rel="stylesheet" href="styles/reader.css?v=20261129g" />
-  <link rel="stylesheet" href="styles/settings.css?v=20261129g" />
+  <link rel="stylesheet" href="styles/tokens.css?v=20261129i" />
+  <link rel="stylesheet" href="styles/app.css?v=20261129i" />
+  <link rel="stylesheet" href="styles/library.css?v=20261129i" />
+  <link rel="stylesheet" href="styles/prep.css?v=20261129i" />
+  <link rel="stylesheet" href="styles/reader.css?v=20261129i" />
+  <link rel="stylesheet" href="styles/settings.css?v=20261129i" />
   <!-- 移动端覆盖: 断点字面量只在这里 (Rev.2 §3.2-1) -->
-  <link rel="stylesheet" href="styles/mobile.css?v=20261129g" />
+  <link rel="stylesheet" href="styles/mobile.css?v=20261129i" />
 </head>
 <body>
   <div id="app"></div>
 
   <!-- core (纯逻辑) -->
-  <script src="core/timeline.js?v=20261129g"></script>
-  <script src="core/shadow.js?v=20261129g"></script>
-  <script src="core/search_index.js?v=20261129g"></script>
-  <script src="core/render_plan.js?v=20261129g"></script>
-  <script src="core/timing_offsets.js?v=20261129g"></script>
-  <script src="core/reader_state.js?v=20261129g"></script>
-  <script src="core/follow_presets.js?v=20261129g"></script>
-  <script src="core/theme.js?v=20261129g"></script>
-  <script src="core/motion.js?v=20261129g"></script>
-  <script src="core/notify.js?v=20261129g"></script>
-  <script src="core/sync_credential.js?v=20261129g"></script>
-  <script src="core/sentence_health.js?v=20261129g"></script>
-  <script src="core/vocab_stats.js?v=20261129g"></script>
+  <script src="core/timeline.js?v=20261129i"></script>
+  <script src="core/shadow.js?v=20261129i"></script>
+  <script src="core/search_index.js?v=20261129i"></script>
+  <script src="core/render_plan.js?v=20261129i"></script>
+  <script src="core/timing_offsets.js?v=20261129i"></script>
+  <script src="core/reader_state.js?v=20261129i"></script>
+  <script src="core/follow_presets.js?v=20261129i"></script>
+  <script src="core/theme.js?v=20261129i"></script>
+  <script src="core/motion.js?v=20261129i"></script>
+  <script src="core/notify.js?v=20261129i"></script>
+  <script src="core/sync_credential.js?v=20261129i"></script>
+  <script src="core/sentence_health.js?v=20261129i"></script>
+  <script src="core/vocab_stats.js?v=20261129i"></script>
   <!-- 阶段2 (F45): 导入防重入 (listener 槽位 + 去重), library_view 依赖 -->
-  <script src="core/import_guard.js?v=20261129g"></script>
-  <script src="core/builtin_profiles.js?v=20261129g"></script>
+  <script src="core/import_guard.js?v=20261129i"></script>
+  <script src="core/builtin_profiles.js?v=20261129i"></script>
   <!-- STDIMPORT (2026-08-17): 重跑范围推导, prep_view 「重新处理」对话框依赖 -->
-  <script src="core/rerun_scope.js?v=20261129g"></script>
-  <script src="core/import_gate.js?v=20261129g"></script>
-  <script src="core/quality_notice.js?v=20261129g"></script>
-  <script src="core/cover_cache.js?v=20261129g"></script>
-  <script src="core/review.js?v=20261129g"></script>
+  <script src="core/rerun_scope.js?v=20261129i"></script>
+  <script src="core/import_gate.js?v=20261129i"></script>
+  <script src="core/quality_notice.js?v=20261129i"></script>
+  <script src="core/cover_cache.js?v=20261129i"></script>
+  <script src="core/review.js?v=20261129i"></script>
   <!-- 2026-11-29 (Rev.2 §3.1): 运行形态/模块装配纯逻辑 —— main.js 与 shell_view 依赖 -->
-  <script src="core/runtime_modules.js?v=20261129g"></script>
-  <script src="core/sync_outbox_core.js?v=20261129g"></script>
+  <script src="core/runtime_modules.js?v=20261129i"></script>
+  <script src="core/sync_outbox_core.js?v=20261129i"></script>
   <!-- 2026-11-29 (Rev.2 §3.2-3'): 朗读音频三档 (Opus/AAC/提示) -->
-  <script src="core/audio_format.js?v=20261129g"></script>
+  <script src="core/audio_format.js?v=20261129i"></script>
   <!-- 2026-11-29 (Rev.2 §3.2-1): 视口/触控常量 (与 mobile.css 同值) -->
-  <script src="core/viewport.js?v=20261129g"></script>
+  <script src="core/viewport.js?v=20261129i"></script>
 
   <!-- ipc (唯一 invoke 出口) -->
-  <script src="ipc/bridge.js?v=20261129g"></script>
+  <script src="ipc/bridge.js?v=20261129i"></script>
 
   <!-- services (用例层) -->
-  <script src="services/auth_client.js?v=20261129g"></script>
-  <script src="services/offline_store.js?v=20261129g"></script>
-  <script src="services/sync_engine.js?v=20261129g"></script>
-  <script src="services/job_service.js?v=20261129g"></script>
-  <script src="services/library_service.js?v=20261129g"></script>
-  <script src="services/model_service.js?v=20261129g"></script>
-  <script src="services/dictionary_service.js?v=20261129g"></script>
-  <script src="services/sync_service.js?v=20261129g"></script>
-  <script src="services/import_service.js?v=20261129g"></script>
-  <script src="services/settings_service.js?v=20261129g"></script>
-  <script src="services/reading_service.js?v=20261129g"></script>
-  <script src="services/users_service.js?v=20261129g"></script>
-  <script src="services/misc_service.js?v=20261129g"></script>
+  <script src="services/auth_client.js?v=20261129i"></script>
+  <script src="services/offline_store.js?v=20261129i"></script>
+  <script src="services/sync_engine.js?v=20261129i"></script>
+  <script src="services/job_service.js?v=20261129i"></script>
+  <script src="services/library_service.js?v=20261129i"></script>
+  <script src="services/model_service.js?v=20261129i"></script>
+  <script src="services/dictionary_service.js?v=20261129i"></script>
+  <script src="services/sync_service.js?v=20261129i"></script>
+  <script src="services/import_service.js?v=20261129i"></script>
+  <script src="services/settings_service.js?v=20261129i"></script>
+  <script src="services/reading_service.js?v=20261129i"></script>
+  <script src="services/users_service.js?v=20261129i"></script>
+  <script src="services/misc_service.js?v=20261129i"></script>
 
   <!-- app 层 -->
-  <script src="app/store.js?v=20261129g"></script>
-  <script src="app/router.js?v=20261129g"></script>
-  <script src="app/page_toolbar.js?v=20261129g"></script>
+  <script src="app/store.js?v=20261129i"></script>
+  <script src="app/router.js?v=20261129i"></script>
+  <script src="app/page_toolbar.js?v=20261129i"></script>
 
   <!-- components -->
-  <script src="components/atomic_block.js?v=20261129g"></script>
-  <script src="components/reader_renderer.js?v=20261129g"></script>
-  <script src="components/dictionary_panel.js?v=20261129g"></script>
-  <script src="components/toast.js?v=20261129g"></script>
-  <script src="components/modal.js?v=20261129g"></script>
-  <script src="components/snapshot_restore.js?v=20261129g"></script>
-  <script src="components/missing_library_modal.js?v=20261129g"></script>
+  <script src="components/atomic_block.js?v=20261129i"></script>
+  <script src="components/reader_renderer.js?v=20261129i"></script>
+  <script src="components/dictionary_panel.js?v=20261129i"></script>
+  <script src="components/toast.js?v=20261129i"></script>
+  <script src="components/modal.js?v=20261129i"></script>
+  <script src="components/snapshot_restore.js?v=20261129i"></script>
+  <script src="components/missing_library_modal.js?v=20261129i"></script>
 
   <!-- views -->
-  <script src="views/shell_view.js?v=20261129g"></script>
-  <script src="views/auth/login_view.js?v=20261129g"></script>
-  <script src="views/study/notes_panel.js?v=20261129g"></script>
-  <script src="views/study/vocab_panel.js?v=20261129g"></script>
-  <script src="views/study/study_view.js?v=20261129g"></script>
-  <script src="views/wizard_view.js?v=20261129g"></script>
-  <script src="views/settings/model_active_card.js?v=20261129g"></script>
-  <script src="views/models_view.js?v=20261129g"></script>
-  <script src="views/vocab_view.js?v=20261129g"></script>
-  <script src="views/review_view.js?v=20261129g"></script>
-  <script src="views/library/cover.js?v=20261129g"></script>
-  <script src="views/library/status.js?v=20261129g"></script>
-  <script src="views/library/preview_modal.js?v=20261129g"></script>
-  <script src="views/library/edition_profile_modal.js?v=20261129g"></script>
-  <script src="views/library/book_settings_modal.js?v=20261129g"></script>
-  <script src="views/library/import_export.js?v=20261129g"></script>
-  <script src="views/library_view.js?v=20261129g"></script>
+  <script src="views/shell_view.js?v=20261129i"></script>
+  <script src="views/auth/login_view.js?v=20261129i"></script>
+  <script src="views/study/notes_panel.js?v=20261129i"></script>
+  <script src="views/study/vocab_panel.js?v=20261129i"></script>
+  <script src="views/study/study_view.js?v=20261129i"></script>
+  <script src="views/wizard_view.js?v=20261129i"></script>
+  <script src="views/settings/model_active_card.js?v=20261129i"></script>
+  <script src="views/models_view.js?v=20261129i"></script>
+  <script src="views/vocab_view.js?v=20261129i"></script>
+  <script src="views/review_view.js?v=20261129i"></script>
+  <script src="views/library/cover.js?v=20261129i"></script>
+  <script src="views/library/status.js?v=20261129i"></script>
+  <script src="views/library/preview_modal.js?v=20261129i"></script>
+  <script src="views/library/edition_profile_modal.js?v=20261129i"></script>
+  <script src="views/library/book_settings_modal.js?v=20261129i"></script>
+  <script src="views/library/import_export.js?v=20261129i"></script>
+  <script src="views/library_view.js?v=20261129i"></script>
   <!-- 2026-11-29 (Rev.2 §3.2/§3.3): 服务端纯净书架 + 「我的」管理中心 -->
-  <script src="views/bookshelf_view.js?v=20261129g"></script>
-  <script src="views/admin/users_mgr.js?v=20261129g"></script>
-  <script src="views/admin/ingest_mgr.js?v=20261129g"></script>
-  <script src="views/admin/ai_lookup_section.js?v=20261129g"></script>
-  <script src="views/admin/books_section.js?v=20261129g"></script>
-  <script src="views/admin/devices_section.js?v=20261129g"></script>
-  <script src="views/admin/data_section.js?v=20261129g"></script>
-  <script src="views/admin/account_section.js?v=20261129g"></script>
-  <script src="views/admin_view.js?v=20261129g"></script>
+  <script src="views/bookshelf_view.js?v=20261129i"></script>
+  <script src="views/admin/users_mgr.js?v=20261129i"></script>
+  <script src="views/admin/ingest_mgr.js?v=20261129i"></script>
+  <script src="views/admin/ai_lookup_section.js?v=20261129i"></script>
+  <script src="views/admin/books_section.js?v=20261129i"></script>
+  <script src="views/admin/devices_section.js?v=20261129i"></script>
+  <script src="views/admin/data_section.js?v=20261129i"></script>
+  <script src="views/admin/account_section.js?v=20261129i"></script>
+  <script src="views/admin_view.js?v=20261129i"></script>
   <!-- STDIMPORT (2026-08-17): 「重新处理…」对话框从 prep_view 拆出 -->
-  <script src="views/prep/retry_dialog.js?v=20261129g"></script>
-  <script src="views/prep_view.js?v=20261129g"></script>
-  <script src="views/reader/chapter_ruler.js?v=20261129g"></script>  <script src="views/reader/chapter_menu.js?v=20261129g"></script>
-  <script src="views/reader/support_panel.js?v=20261129g"></script>
-  <script src="views/reader/settings_overlay.js?v=20261129g"></script>
-  <script src="views/reader/follow_bar.js?v=20261129g"></script>
-  <script src="views/reader/silent_card.js?v=20261129g"></script>
-  <script src="views/reader/command_palette.js?v=20261129g"></script>
-  <script src="views/reader/highlight_tags_store.js?v=20261129g"></script>
-  <script src="views/reader/highlights_export.js?v=20261129g"></script>
-  <script src="views/reader/highlights.js?v=20261129g"></script>
-  <script src="views/reader/player.js?v=20261129g"></script>
-  <script src="views/reader/media_session.js?v=20261129g"></script>
-  <script src="views/reader/global_stop.js?v=20261129g"></script>
-  <script src="views/reader/timing_controller.js?v=20261129g"></script>
-  <script src="views/reader/sync_calibrator.js?v=20261129g"></script>
-  <script src="views/reader/chapter_loader.js?v=20261129g"></script>
-  <script src="views/reader/bookmarks.js?v=20261129g"></script>
-  <script src="views/reader/search.js?v=20261129g"></script>
-  <script src="views/reader_view.js?v=20261129g"></script>
-  <script src="views/settings/notify_section.js?v=20261129g"></script>
-  <script src="views/settings/system_tab.js?v=20261129g"></script>
-  <script src="views/settings/app_mode_section.js?v=20261129g"></script>
-  <script src="views/settings/models_tab.js?v=20261129g"></script>
-  <script src="views/settings/profiles_tab.js?v=20261129g"></script>
-  <script src="views/settings/sync_connect.js?v=20261129g"></script>
-  <script src="views/settings/sync_tab.js?v=20261129g"></script>
-  <script src="views/settings/remote_push_tab.js?v=20261129g"></script>
-  <script src="views/settings/reading_tab.js?v=20261129g"></script>
-  <script src="views/settings_view.js?v=20261129g"></script>
+  <script src="views/prep/retry_dialog.js?v=20261129i"></script>
+  <script src="views/prep_view.js?v=20261129i"></script>
+  <script src="views/reader/chapter_ruler.js?v=20261129i"></script>  <script src="views/reader/chapter_menu.js?v=20261129i"></script>
+  <script src="views/reader/support_panel.js?v=20261129i"></script>
+  <script src="views/reader/settings_overlay.js?v=20261129i"></script>
+  <script src="views/reader/follow_bar.js?v=20261129i"></script>
+  <script src="views/reader/silent_card.js?v=20261129i"></script>
+  <script src="views/reader/command_palette.js?v=20261129i"></script>
+  <script src="views/reader/highlight_tags_store.js?v=20261129i"></script>
+  <script src="views/reader/highlights_export.js?v=20261129i"></script>
+  <script src="views/reader/highlights.js?v=20261129i"></script>
+  <script src="views/reader/player.js?v=20261129i"></script>
+  <script src="views/reader/media_session.js?v=20261129i"></script>
+  <script src="views/reader/global_stop.js?v=20261129i"></script>
+  <script src="views/reader/timing_controller.js?v=20261129i"></script>
+  <script src="views/reader/sync_calibrator.js?v=20261129i"></script>
+  <script src="views/reader/chapter_loader.js?v=20261129i"></script>
+  <script src="views/reader/bookmarks.js?v=20261129i"></script>
+  <script src="views/reader/search.js?v=20261129i"></script>
+  <script src="views/reader_view.js?v=20261129i"></script>
+  <script src="views/settings/notify_section.js?v=20261129i"></script>
+  <script src="views/settings/system_tab.js?v=20261129i"></script>
+  <script src="views/settings/app_mode_section.js?v=20261129i"></script>
+  <script src="views/settings/models_tab.js?v=20261129i"></script>
+  <script src="views/settings/profiles_tab.js?v=20261129i"></script>
+  <script src="views/settings/sync_connect.js?v=20261129i"></script>
+  <script src="views/settings/sync_tab.js?v=20261129i"></script>
+  <script src="views/settings/remote_push_tab.js?v=20261129i"></script>
+  <script src="views/settings/reading_tab.js?v=20261129i"></script>
+  <script src="views/settings_view.js?v=20261129i"></script>
 
   <!-- 入口 -->
-  <script src="main.js?v=20261129g"></script>
+  <script src="main.js?v=20261129i"></script>
 </body>
 </html>

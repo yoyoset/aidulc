@@ -289,8 +289,12 @@
       viewOf(ctx, 'admin').render(container);
     });
 
-    // 2.0: 管理面板的正式地址 #/dashboard (旧 #/admin 保留为重定向前的同一页)
-    registerGuarded(ctx, 'dashboard', () => ctx.router.navigate('admin'));
+    // 2.0: 管理面板的正式地址 #/dashboard (旧 #/admin 保留同一页)
+    registerGuarded(ctx, 'dashboard', (container) => {
+      shell.setActiveNav('admin');
+      cleanupOthers(ctx, 'admin');
+      viewOf(ctx, 'admin').render(container);
+    });
 
     // N1 (2026-08-12): 向导可重入 —— 设置页「重新运行首次向导」跳到 #/wizard
     registerGuarded(ctx, 'wizard', (container) => {

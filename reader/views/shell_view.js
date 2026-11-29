@@ -323,7 +323,9 @@
         right.appendChild(settingsBtn);
       }
       // 2026-11-29 (§3.3): 服务端叫「我的」不叫「管理」—— reader 设备不该看到管理语义。
-      if (this._hasModule('admin')) {
+      // 2.0: Web 端已有左上账户菜单 (含管理面板入口), 右侧不再重复一个人形按钮。
+      const webAccount = !!(global.AiduAuth && AiduAuth.isWeb && AiduAuth.isWeb());
+      if (this._hasModule('admin') && !webAccount) {
         const meBtn = iconBtn('person', '我的');
         meBtn.dataset.route = 'admin';
         meBtn.setAttribute('aria-label', '我的');

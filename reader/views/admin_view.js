@@ -44,10 +44,9 @@
           ? '这台服务器归你管: 阅读数据、书包和 AI 配置都在这里。'
           : '阅读数据保存在家里的服务器上, 换设备登录后仍是同一份进度。'));
       const capsForAuth = global.AiduRuntimeModules ? AiduRuntimeModules.getCapabilities() : null;
-      if (capsForAuth && capsForAuth.features && capsForAuth.features.auth_required === false) {
-        wrap.appendChild(el('div', 'settings-hint settings-warn',
-          '⚠ 未启用鉴权 (AIDULC_AUTH_TOKEN 未设置): 任何能访问这台服务器的人都能改数据, 切勿接入公网。'));
-      }
+      // 2.0: 账户鉴权是默认路径; `auth_required=false` 只表示没设引导口令 AIDULC_AUTH_TOKEN,
+      // 不再意味着"谁都能进"。旧提示会吓到用户, 已删除。
+      void capsForAuth;
 
       const tabbar = el('div', 'settings-tabs');
       const panes = el('div', 'settings-panes');
@@ -74,7 +73,12 @@
       const syncPane = addTab('sync', '热备与迁移');
       const accountPane = addTab('account', '账户');
 
-      const wanted = this.store && this.store.state && this.store.state.adminTab;
+      let wanted = this.store && this.store.state && this.store.state.adminTab;
+      // 深链接: #/dashboard?tab=users 可直接落到某个管理分区
+      try {
+        const qs = new URLSearchParams((window.location.hash.split('?')[1] || ''));
+        if (qs.get('tab')) wanted = qs.get('tab');
+      } catch (_) { /* 老浏览器无 URLSearchParams 时忽略 */ }
       if (wanted && paneMap[wanted]) {
         if (this.store.set) this.store.set({ adminTab: null });
         this._activate(tabbar, panes, wanted);

@@ -27,15 +27,19 @@
     render(pane) {
       pane.innerHTML = '';
       this.pane = pane;
-      const form = el('div', 'settings-form');
-      const head = el('div', 'prep-row');
-      head.appendChild(el('h3', null, '账户'));
-      const add = el('button', 'btn-small btn-primary', '＋ 新建账户');
+      const form = el('div', 'admin-users-mgr');
+      const head = el('div', 'admin-panel-head');
+      const title = el('div', 'admin-panel-title');
+      title.appendChild(el('h3', null, '账户'));
+      this.subtitle = el('span', null, '正在加载…');
+      title.appendChild(this.subtitle);
+      head.appendChild(title);
+      const add = el('button', 'btn-primary', '新建账户');
       add.onclick = () => this._editor(null);
       head.appendChild(add);
       form.appendChild(head);
       form.appendChild(el('div', 'settings-hint',
-        '每个账户有自己的阅读进度、生词和笔记。语言决定能看到哪些书; 书库标签留空 = 该语种全部可见。'));
+        '每个账户有自己的阅读进度、生词和笔记。语言决定能看到哪些书；书库标签留空 = 该语种全部可见。'));
       this.listEl = el('div', 'admin-user-list');
       form.appendChild(this.listEl);
       pane.appendChild(form);
@@ -52,6 +56,11 @@
     _paint() {
       if (!this.listEl) return;
       this.listEl.innerHTML = '';
+      if (this.subtitle) {
+        this.subtitle.textContent = this.users.length
+          ? this.users.length + ' 个账户 · 语言与书库标签决定各自可见的内容'
+          : '还没有账户';
+      }
       if (!this.users.length) {
         this.listEl.appendChild(el('div', 'settings-hint', '还没有账户。'));
         return;
@@ -67,12 +76,12 @@
         row.appendChild(head);
 
         const meta = el('div', 'admin-user-meta');
-        meta.textContent = '语言: ' + (u.languages || []).join(' / ') +
-          ' · 母语: ' + (u.target_lang || 'zh-CN') +
-          ' · 书库标签: ' + ((u.allowed_tags || []).length ? u.allowed_tags.join('、') : '不限');
+        meta.textContent = '语言：' + (u.languages || []).join(' / ') +
+          '　母语：' + (u.target_lang || 'zh-CN') +
+          '　书库标签：' + ((u.allowed_tags || []).length ? u.allowed_tags.join('、') : '不限');
         row.appendChild(meta);
 
-        const actions = el('div', 'prep-row');
+        const actions = el('div', 'admin-user-actions');
         const edit = el('button', 'btn-small', '编辑');
         edit.onclick = () => this._editor(u);
         const reset = el('button', 'btn-small', '重置口令/PIN');

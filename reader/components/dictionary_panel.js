@@ -148,10 +148,10 @@
       tip.className = 'dict-error';
       if (code === 'AI_NOT_CONFIGURED' || code === 'UPSTREAM_AI_ERROR') {
         tip.textContent = isAdmin
-          ? '在线 AI 查词还没配好, 去「我的 → AI 查词服务」填 Endpoint 和 API Key。'
+          ? '在线 AI 查词还没配好，去「管理面板 → AI 与词典」填 Endpoint、模型和 API Key。'
           : '在线 AI 查词还没配好, 请联系管理员配置。';
       } else {
-        tip.textContent = isAdmin ? '可以检查「我的 → AI 查词服务」的配置。' : '需要管理员处理。';
+        tip.textContent = isAdmin ? '可以检查「管理面板 → AI 与词典」的配置。' : '需要管理员处理。';
       }
       this.body.appendChild(tip);
       if (!isAdmin) return;
@@ -212,14 +212,19 @@
     /** K3: 查词失败 → 就地「用在线 AI 查一次」(仅 L8 开关①开启时被调用)。
      *  发前明确显示"将发送: word + 该句" (外发内容可见, 不做一揽子授权)。 */
     _appendOnlineLookup() {
+      const server = !(typeof AiduRuntimeModules !== 'undefined'
+        && AiduRuntimeModules.getCapabilities
+        && AiduRuntimeModules.getCapabilities()
+        && AiduRuntimeModules.getCapabilities().runtime === 'desktop');
       const onlineBtn = document.createElement('button');
       onlineBtn.className = 'btn-small';
-      onlineBtn.textContent = '用在线 AI 查一次';
+      onlineBtn.textContent = server ? '让服务端 AI 现查一次' : '用在线 AI 查一次';
       onlineBtn.onclick = () => {
         const before = this.body.querySelector('.dict-online-send');
         const confirm = document.createElement('div');
         confirm.className = 'dict-online-send';
-        confirm.textContent = '将发送: ' + this._word + (this._context ? ' + 「' + String(this._context).slice(0, 60) + '」' : '') + ' 到在线引擎 (你配置的 endpoint)';
+        confirm.textContent = '将发送: ' + this._word + (this._context ? ' + 「' + String(this._context).slice(0, 60) + '」' : '')
+          + (server ? ' 到服务器配置的在线 AI' : ' 到在线引擎 (你配置的 endpoint)');
         const go = document.createElement('button');
         go.className = 'btn-small';
         go.textContent = '确认发送';
@@ -277,15 +282,22 @@
       // K13 (2026-08-14): 释义来源徽章——之前 confidence/source 字段后端存了、传了,
       // 前端就是没渲染。用户看一条释义分不清是词典查到的还是 AI 现编的, 对英语学习
       // 场景这个区分不是锦上添花(AI 生成偶尔会有错, 该多留一个心眼)。
-      const SOURCE_LABEL = { local: '本地词典', base: '词典基底', llm: '本地模型', online: '在线模型' };
+      const SOURCE_LABEL = {
+        local: '个人词典',
+        base: '基础词典',
+        llm: '本地模型',
+        server_ai: '服务端 AI',
+        online: '在线 AI',
+      };
       if (d.source && SOURCE_LABEL[d.source]) {
         const src = document.createElement('span');
         src.className = 'dict-source dict-source-' + d.source;
         src.textContent = SOURCE_LABEL[d.source];
-        src.title = d.source === 'local' ? '本地词典查到的释义'
-          : d.source === 'base' ? '词典基底(种子词典 + 大家查词积累), 瞬时且不占显卡'
-          : d.source === 'llm' ? '本地模型生成的释义, 偶尔可能有误'
-          : '在线模型生成的释义, 偶尔可能有误';
+        src.title = d.source === 'local' ? '你之前查过、已存入个人词典的释义'
+          : d.source === 'base' ? '基础词典（种子词典 + 查词积累），瞬时且不占显卡'
+          : d.source === 'llm' ? '本机模型生成的释义，偶尔可能有误'
+          : d.source === 'server_ai' ? '服务器代调在线 AI 生成的释义（已存入你的个人词典）'
+          : '在线 AI 生成的释义（尚未存入词典），偶尔可能有误';
         wordRow.appendChild(src);
       }
       if (d.phonetic) {
@@ -385,17 +397,24 @@
       // 更新"): 不再只在基底命中(source==='base')时才出现——不管当前显示的是
       // 哪一层的结果, 都留一个常驻入口重新跑一次本地 LLM, 不置灰、不因为"已经有
       // 结果了"就收起来, 换了新模型也能拿这个按钮重查。
+      const serverMode = !(typeof AiduRuntimeModules !== 'undefined'
+        && AiduRuntimeModules.getCapabilities
+        && AiduRuntimeModules.getCapabilities()
+        && AiduRuntimeModules.getCapabilities().runtime === 'desktop');
+      const enrichLabel = serverMode ? '让 AI 结合这句话再讲一次' : '用本地 AI 再查一次';
       const enrichBtn = document.createElement('button');
       enrichBtn.className = 'btn-small';
-      enrichBtn.textContent = '用本地 AI 再查一次';
-      enrichBtn.title = '结合当前这句话, 用本地模型重新生成一次释义/例句/用法(比如换了新模型之后)';
+      enrichBtn.textContent = enrichLabel;
+      enrichBtn.title = serverMode
+        ? '把这句话一起发给服务端 AI，重新生成更贴语境的释义/例句/用法'
+        : '结合当前这句话, 用本地模型重新生成一次释义/例句/用法(比如换了新模型之后)';
       enrichBtn.onclick = () => {
         enrichBtn.disabled = true;
         enrichBtn.textContent = '生成中…';
         AiduDictionaryService.lookup(this._word, this._profileId, this._context, true).then((res) => {
           if (!res.ok) {
             enrichBtn.disabled = false;
-            enrichBtn.textContent = '用本地 AI 再查一次';
+            enrichBtn.textContent = enrichLabel;
             AiduToast.show(res.error || '生成失败', 'error');
             return;
           }
@@ -433,11 +452,13 @@
       src.className = 'dict-source';
       src.textContent = d.source === 'llm'
         ? '以上为本词详情: 释义/例句/用法/搭配 (不是查询历史)。已存入本地词典, 不会自动加入生词本。'
+        : d.source === 'server_ai'
+        ? '以上为本词详情: 释义/例句/用法/搭配 (不是查询历史)。来源: 服务器代调的在线 AI, 已存入你的个人词典, 下次查同一个词会直接命中。'
         : d.source === 'base'
-        ? '以上为本词详情 (不是查询历史)。来源: 词典基底(种子词典 + 大家查词积累)。'
+        ? '以上为本词详情 (不是查询历史)。来源: 基础词典(种子词典 + 查词积累)。'
         : d.source === 'online'
-        ? '以上为本词详情 (不是查询历史)。来源: 在线模型, 尚未存入词典——点上面「存入我的词典」才会留下。'
-        : '以上为本词详情: 释义/例句/用法/搭配 (不是查询历史)。来源: 本地词典。';
+        ? '以上为本词详情 (不是查询历史)。来源: 在线 AI, 尚未存入词典——点上面「存入我的词典」才会留下。'
+        : '以上为本词详情: 释义/例句/用法/搭配 (不是查询历史)。来源: 个人词典(你之前查过并保存的)。';
       parts.push(src);
 
       const addBtn = document.createElement('button');

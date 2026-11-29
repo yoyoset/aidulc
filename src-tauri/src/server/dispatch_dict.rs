@@ -64,7 +64,7 @@ pub(crate) fn handle_word_lookup(state: &ServerState, args: &Value, ctx: &Ctx) -
     if !cfg.online_lookup_enabled || cfg.online_endpoint.is_empty() || api_key.is_empty() {
         return Err(CmdError::coded(
             "AI_NOT_CONFIGURED",
-            format!("「{key}」不在内置词库和个人词典里。在线 AI 查词尚未配置, 请让管理员在「我的 → AI 查词服务」里填写 Endpoint 和 API Key。"),
+            format!("「{key}」不在内置词库和个人词典里。在线 AI 查词尚未配置, 请让管理员在「管理面板 → AI 与词典」里填写 Endpoint、模型和 API Key。"),
         ));
     }
     let context = arg_str(args, "context", "");
@@ -91,7 +91,9 @@ pub(crate) fn handle_word_lookup(state: &ServerState, args: &Value, ctx: &Ctx) -
                 tuple.clone(),
                 &ctx.lang,
             );
-            let res = application::dictionary_service::unsaved_llm_lookup(&key, tuple);
+            let mut res = application::dictionary_service::unsaved_llm_lookup(&key, tuple);
+            // 服务端没有"本地模型": 这条结果来自服务端在线 AI 代调 (并已写入个人词典)。
+            res.source = "server_ai".into();
             serde_json::to_value(res).map_err(|e| CmdError::from(e.to_string()))
         }
         Err(e) => Err(CmdError::coded(
@@ -122,8 +124,9 @@ fn handle_word_lookup_online(
         &ctx.lang,
         &ctx.target_lang,
     )?;
-    let res =
+    let mut res =
         application::dictionary_service::unsaved_llm_lookup(&word.trim().to_lowercase(), tuple);
+    res.source = "online".into();
     serde_json::to_value(res).map_err(|e| e.to_string())
 }
 

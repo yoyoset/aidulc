@@ -3,14 +3,30 @@
 //! 用户原话:处理过的书包"也是资产,是可以导出导入的,这样跨端也可以了"(见 docs/ROADMAP.md P1)。
 //! 与 transfer_service.rs(.aidu-data 词典/生词)是不同的资产类型,独立实现不复用它。
 //!
-//! 导出: pack_dir 下的内容原样压缩进 zip 根(不套一层文件夹), 导入时直接解到
+//! 导出: pack_dir 下的内容压缩进 zip 根(不套一层文件夹), 导入时直接解到
 //! out_dir/<new_id>/ 即可复现同样的目录结构, 不需要额外剥壳逻辑。
 //! 压缩用 Stored(不压缩)——音频已经是 Opus 编码过的, 再走 Deflate 只会白费 CPU
 //! 还几乎不减体积, sentences.json 等文本部分量小可忽略。
+//!
+//! 2026-11-29: 导出也丢 `audio_raw/`+`checkpoints/`(与导入侧同一条规则)。这两目录是备料
+//! 中间产物, 导入端本来就剥掉, 带着打只会让 zip 大几十倍(TTS 原始 wav)、还可能顶穿服务端
+//! 1 GB 上传上限 —— 用户报"书导不出去/太大"时的直接原因。原书目录里的副本不会被动。
 
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+
+/// 备料中间产物: 首层目录名是 audio_raw / checkpoints 的一律不上路。
+/// 导出与导入共用同一条判据, 免得两边漂移成"导出带上、导入又扔掉"。
+fn is_intermediate(rel: &Path) -> bool {
+    matches!(
+        rel.components().next().and_then(|c| match c {
+            std::path::Component::Normal(s) => s.to_str(),
+            _ => None,
+        }),
+        Some("audio_raw") | Some("checkpoints")
+    )
+}
 
 pub fn export_book_zip(pack_dir: &Path, dest_zip: &Path) -> Result<(), String> {
     if !pack_dir.is_dir() {
@@ -27,6 +43,9 @@ pub fn export_book_zip(pack_dir: &Path, dest_zip: &Path) -> Result<(), String> {
 
     let mut buf = Vec::new();
     for rel in &entries {
+        if is_intermediate(rel) {
+            continue;
+        }
         let abs = pack_dir.join(rel);
         let name = rel.to_string_lossy().replace('\\', "/");
         zip.start_file(name, options)
@@ -134,16 +153,7 @@ fn extract_into_staging(
             continue;
         };
         // 备料中间产物不该进书包; 即使备料台漏剔, 服务端也不落盘 (体积大头)。
-        if rel
-            .components()
-            .next()
-            .and_then(|c| match c {
-                std::path::Component::Normal(s) => s.to_str(),
-                _ => None,
-            })
-            .map(|s| s == "audio_raw" || s == "checkpoints")
-            .unwrap_or(false)
-        {
+        if is_intermediate(&rel) {
             continue;
         }
         let out_path = staging.join(&rel);
@@ -261,21 +271,38 @@ mod tests {
         let _ = fs::remove_dir_all(&out_dir);
     }
 
+    /// 直接拼一个 zip（不走 export_book_zip），用来测"外部来源的 zip 里带了中间产物"。
+    /// 2026-11-29: 导出侧现在也丢 audio_raw/checkpoints，再用导出产物测导入侧的剥离就测空了。
+    fn zip_files(zip_path: &Path, files: &[(&str, &[u8])]) {
+        let f = fs::File::create(zip_path).unwrap();
+        let mut z = zip::ZipWriter::new(f);
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for (name, data) in files {
+            z.start_file(*name, opts).unwrap();
+            std::io::Write::write_all(&mut z, data).unwrap();
+        }
+        z.finish().unwrap();
+    }
+
     #[test]
     fn import_drops_intermediates_and_lands_atomically() {
         // Rev.2 §3.5-2: audio_raw/checkpoints 不进服务端; 成功后不留 staging 目录
-        let src = tmp_dir("src_e");
-        make_sample_pack(&src);
-        fs::create_dir_all(src.join("audio_raw")).unwrap();
-        fs::write(src.join("audio_raw").join("ch_001.wav"), b"raw").unwrap();
-        fs::create_dir_all(src.join("checkpoints")).unwrap();
-        fs::write(src.join("checkpoints").join("c.json"), b"{}").unwrap();
         let zip_path = tmp_dir("zipdst_e").join("book.zip");
-        export_book_zip(&src, &zip_path).unwrap();
+        zip_files(
+            &zip_path,
+            &[
+                ("bookpack.json", br#"{"schemaVersion":1,"title":"Alice"}"#),
+                ("audio/ch_001.opus", b"fake opus bytes"),
+                ("audio_raw/ch_001.wav", b"raw"),
+                ("checkpoints/c.json", b"{}"),
+            ],
+        );
 
         let out_dir = tmp_dir("outdir_e");
         let dest = import_book_zip(&zip_path, &out_dir, "alice_e").unwrap();
         assert!(dest.join("bookpack.json").exists());
+        assert!(dest.join("audio").join("ch_001.opus").exists());
         assert!(!dest.join("audio_raw").exists(), "备料中间产物不应落盘");
         assert!(!dest.join("checkpoints").exists(), "checkpoint 不应落盘");
         let leftovers: Vec<_> = fs::read_dir(&out_dir)
@@ -289,9 +316,50 @@ mod tests {
             "成功后不应残留 staging: {leftovers:?}"
         );
 
-        let _ = fs::remove_dir_all(&src);
         let _ = fs::remove_dir_all(zip_path.parent().unwrap());
         let _ = fs::remove_dir_all(&out_dir);
+    }
+
+    #[test]
+    fn export_skips_intermediates() {
+        // 2026-11-29: 导出侧与导入侧同一条判据, 别再出现"导出把 audio_raw 全带上、
+        // 导入又立刻扔掉"(TTS 原始 wav 是体积大头, 还会顶穿服务端 1 GB 上传上限)。
+        let src = tmp_dir("src_g");
+        make_sample_pack(&src);
+        fs::create_dir_all(src.join("audio_raw").join("ch_001")).unwrap();
+        fs::write(
+            src.join("audio_raw").join("ch_001").join("s00001.wav"),
+            b"raw",
+        )
+        .unwrap();
+        fs::create_dir_all(src.join("checkpoints")).unwrap();
+        fs::write(src.join("checkpoints").join("c.json"), b"{}").unwrap();
+        let zip_path = tmp_dir("zipdst_g").join("book.zip");
+        export_book_zip(&src, &zip_path).unwrap();
+
+        let mut archive = zip::ZipArchive::new(fs::File::open(&zip_path).unwrap()).unwrap();
+        let names: Vec<String> = (0..archive.len())
+            .map(|i| archive.by_index(i).unwrap().name().to_string())
+            .collect();
+        assert!(
+            !names.iter().any(|n| n.starts_with("audio_raw")),
+            "audio_raw 不该进 zip: {names:?}"
+        );
+        assert!(
+            !names.iter().any(|n| n.starts_with("checkpoints")),
+            "checkpoints 不该进 zip: {names:?}"
+        );
+        assert!(
+            names.iter().any(|n| n == "bookpack.json"),
+            "书包本体要在: {names:?}"
+        );
+        assert!(
+            names.iter().any(|n| n == "audio/ch_001.opus"),
+            "成品音频要在: {names:?}"
+        );
+
+        let _ = fs::remove_dir_all(&src);
+        let _ = fs::remove_dir_all(zip_path.parent().unwrap());
     }
 
     #[test]

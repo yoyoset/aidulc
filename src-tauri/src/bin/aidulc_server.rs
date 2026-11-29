@@ -37,6 +37,16 @@ async fn main() {
     let cfg = services::config::Config::load(&data_dir);
     let out_dir = env_path("AIDULC_OUT", &data_dir.join("books").to_string_lossy());
     let _ = std::fs::create_dir_all(&out_dir);
+    let ffmpeg = env_path("AIDULC_FFMPEG", "ffmpeg");
+    let audio_aac = aidulc::application::audio_transcode_service::ffmpeg_available(&ffmpeg);
+    infrastructure::log::info(
+        "server",
+        &format!(
+            "AAC 转码: {} (ffmpeg={})",
+            if audio_aac { "可用" } else { "不可用" },
+            ffmpeg.display()
+        ),
+    );
 
     let reader_dir = env_path("AIDULC_READER_DIR", "./reader");
     let port: u16 = std::env::var("AIDULC_PORT")
@@ -67,7 +77,7 @@ async fn main() {
         cfg: PrepConfig {
             prep_path: PathBuf::new(),
             out_dir,
-            ffmpeg: PathBuf::new(),
+            ffmpeg,
         },
         svc: AppServices {
             cf_worker_url: Mutex::new(cfg.cf_worker_url.clone()),
@@ -78,6 +88,9 @@ async fn main() {
         trust_proxy,
         login_limiter: std::sync::Mutex::new(server::auth::RateLimiter::default()),
         pairings: std::sync::Mutex::new(server::auth::PairingStore::default()),
+        audio_aac,
+        transcode_sem: Arc::new(tokio::sync::Semaphore::new(1)),
+        transcode_inflight: std::sync::Mutex::new(std::collections::HashSet::new()),
     });
 
     // Rev.2 §3.5-2: 清扫上次异常退出留下的上传临时文件/staging/.trash

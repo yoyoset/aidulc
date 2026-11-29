@@ -83,8 +83,13 @@
     /**
      * 加载一章音频: 分块读 (2MB/块) → base64 → Blob → ObjectURL。
      * 竞态防护: 切章/离开时 _generation 变化, 旧读取循环立即中止。
+     *
+     * 2026-11-29 (Rev.2 §3.2-3'): Web 模式改为直接 `<audio src=/api/books/.../media/...>`
+     * 流式播放 (Range), 不再整章 base64; 不支持 Opus 的设备按三档选 AAC。
+     * @param {object} ch 章节 (含 audioFile)
+     * @param {object} opts { bookId, audioOpts: { canOggOpus, bundledAac, serverAac, pending } }
      */
-    async loadChapter(ch) {
+    async loadChapter(ch, opts) {
       this._generation++;
       const gen = this._generation;
       // R1-1 (2026-08-08): audioReady —— 供 _restoreState await, 位置恢复不再被
@@ -102,36 +107,60 @@
       this._blobUrl = null;
       if (oldBlob) URL.revokeObjectURL(oldBlob);
 
+      // 2026-11-29: 先按设备能力选格式 (三档), Web 模式拿媒体直出 URL
+      const prep = this._prepareAudio(ch, opts);
+      if (prep.error) { this._onStatus(prep.error); finishReady(); return; }
+      const mediaUrl = prep.mediaUrl;
+      if (prep.kind === 'server-aac') {
+        const probe = await this._probeAac(mediaUrl);
+        if (probe.retry) {
+          this._onStatus(probe.message);
+          setTimeout(() => {
+            if (gen === this._generation) this.loadChapter(ch, opts);
+          }, probe.wait);
+          finishReady();
+          return;
+        }
+        if (probe.error) { this._onStatus(probe.error); finishReady(); return; }
+        if (gen !== this._generation) { finishReady(); return; }
+      }
+
       const parts = [];
       let offset = 0;
       const CHUNK = 2 * 1024 * 1024; // 2MB/块
-      try {
-        for (;;) {
-          // Bug fix (审查确认): 切章后立即中止旧章节读取循环
+      if (!mediaUrl) {
+        try {
+          for (;;) {
+            // Bug fix (审查确认): 切章后立即中止旧章节读取循环
+            if (gen !== this._generation) { finishReady(); return; }
+            const r = await AiduLibraryService.readAudioRange(this.basePath, ch.audioFile, offset, CHUNK);
+            if (!r.ok) throw new Error(r.error);
+            // base64 → Uint8Array (修复: JSON 数字数组序列化开销大/截断 → blob 空, 无声音)
+            const b64 = r.data && r.data.data_b64;
+            if (!b64) throw new Error('音频数据为空');
+            const bin = atob(b64);
+            const bytes = new Uint8Array(bin.length);
+            for (let j = 0; j < bin.length; j++) bytes[j] = bin.charCodeAt(j);
+            parts.push(bytes);
+            offset += r.data.read;
+            if (r.data.end || r.data.read === 0) break;
+          }
+        } catch (e) {
           if (gen !== this._generation) { finishReady(); return; }
-          const r = await AiduLibraryService.readAudioRange(this.basePath, ch.audioFile, offset, CHUNK);
-          if (!r.ok) throw new Error(r.error);
-          // base64 → Uint8Array (修复: JSON 数字数组序列化开销大/截断 → blob 空, 无声音)
-          const b64 = r.data && r.data.data_b64;
-          if (!b64) throw new Error('音频数据为空');
-          const bin = atob(b64);
-          const bytes = new Uint8Array(bin.length);
-          for (let j = 0; j < bin.length; j++) bytes[j] = bin.charCodeAt(j);
-          parts.push(bytes);
-          offset += r.data.read;
-          if (r.data.end || r.data.read === 0) break;
+          this._onStatus('音频加载失败: ' + (e && e.message || e));
+          finishReady();
+          return;
         }
-      } catch (e) {
-        if (gen !== this._generation) { finishReady(); return; }
-        this._onStatus('音频加载失败: ' + (e && e.message || e));
-        finishReady();
-        return;
       }
       if (gen !== this._generation) { finishReady(); return; } // 旧章节结果丢弃
-      const blob = new Blob(parts, { type: 'audio/ogg; codecs=opus' });
-      this._blobUrl = URL.createObjectURL(blob);
+      if (mediaUrl) {
+        audio.src = mediaUrl;
+      } else {
+        const blob = new Blob(parts, { type: 'audio/ogg; codecs=opus' });
+        this._blobUrl = URL.createObjectURL(blob);
+        audio.src = this._blobUrl;
+      }
       this.audio = audio;  // 修复: blob 就绪后才设 this.audio (旧调用不覆盖)
-      audio.src = this._blobUrl;
       audio.playbackRate = this._speed; // 新建的 audio 元素默认 1.0, 补回当前语速
       audio.load();
       audio.addEventListener('loadedmetadata', finishReady, { once: true });
@@ -176,14 +205,74 @@
       audio.addEventListener('play', () => {
         this.playing = true;
         this._onPlayingChange(true);
+        if (global.AiduMediaSession) AiduMediaSession.setPlaybackState('playing');
         requestAnimationFrame(() => this._tick());
       });
       audio.addEventListener('pause', () => {
         this.playing = false;
         this._lastTickTs = null;
         this._onPlayingChange(false);
+        if (global.AiduMediaSession) AiduMediaSession.setPlaybackState('paused');
         this._onSaveProgress();
       });
+
+      // Rev.2 §3.2-3: 锁屏/耳机线控 —— 播放/暂停/上一句/下一句 (不支持则静默跳过)
+      if (global.AiduMediaSession) {
+        AiduMediaSession.setTrack(
+          {
+            title: (ch && ch.title) || '',
+            artist: 'aidulc',
+            album: (opts && opts.bookTitle) || '',
+          },
+          {
+            play: () => { if (this.audio) this.audio.play(); },
+            pause: () => { if (this.audio) this.audio.pause(); },
+            prev: () => this.stepSentence(-1),
+            next: () => this.stepSentence(1),
+          },
+        );
+      }
+    }
+
+    /** 三档选源: 返回 {kind, mediaUrl, error}。mediaUrl=null 表示走本地分块。 */
+    _prepareAudio(ch, opts) {
+      const audioPlan = (global.AiduAudioFormat && opts && opts.audioOpts)
+        ? global.AiduAudioFormat.plan(ch.audioFile, opts.audioOpts)
+        : { kind: 'opus', file: ch.audioFile, message: '' };
+      if (audioPlan.kind === 'unsupported') return { error: audioPlan.message };
+      const directUrl = (opts && opts.bookId && AiduLibraryService.audioUrl)
+        ? AiduLibraryService.audioUrl(
+          opts.bookId,
+          audioPlan.file,
+          audioPlan.kind === 'server-aac' ? 'aac' : null,
+        )
+        : null;
+      if (audioPlan.kind === 'opus') {
+        // Web: 直接 Range 流式播放 (R3); 桌面: null → 走本地分块 (base64 IPC)
+        return { kind: 'opus', mediaUrl: directUrl };
+      }
+      if (!directUrl) {
+        return { error: audioPlan.message || '这台设备无法播放本书音频' };
+      }
+      return { kind: audioPlan.kind, mediaUrl: directUrl };
+    }
+
+    /** 探测服务端 AAC 是否已就绪: 202/503 → 提示 + 自动重试 (不静默无声)。 */
+    async _probeAac(mediaUrl) {
+      try {
+        const probe = await fetch(mediaUrl, { headers: { Range: 'bytes=0-1' } });
+        if (probe.status === 202 || probe.status === 503) {
+          const body = await probe.json().catch(() => ({}));
+          return {
+            retry: true,
+            message: body.error || '朗读正在转换…',
+            wait: Math.min(10000, Number(body.retry_after_ms) || 1500),
+          };
+        }
+        return { retry: false };
+      } catch (e) {
+        return { retry: false, error: '音频加载失败: ' + (e && e.message || e) };
+      }
     }
 
     /** 从某个句子开始播放 (整章一条流, 定位到句音频区间起点)。锚点更新到该句。
@@ -340,6 +429,7 @@
         this.audio.pause(); this.audio.src = ''; this.audio = null;
       }
       if (this._blobUrl) { URL.revokeObjectURL(this._blobUrl); this._blobUrl = null; }
+      if (global.AiduMediaSession) AiduMediaSession.clear();
       this.playing = false;
     }
   }

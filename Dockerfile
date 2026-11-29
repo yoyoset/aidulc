@@ -19,7 +19,7 @@ RUN cargo build --release --no-default-features --features server --bin aidulc-s
 FROM debian:bookworm-slim AS runtime
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates libssl3 curl \
+    ca-certificates libssl3 curl ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

@@ -26,6 +26,15 @@
     readAudioRange(basePath, file, offset, length) {
       return AiduBridge.invoke('read_audio_range', { basePath, file, offset, length });
     },
+    /** Rev.2 §3.4-4 (2026-11-29): Web 模式直接用 HTTP Range 直出地址, 不再把整章
+     *  音频经 base64 塞进 IPC。桌面端返回 null (继续走本地分块读取)。 */
+    audioUrl(bookId, file, fmt) {
+      if (!bookId || !file) return null;
+      if (typeof window !== 'undefined' && window.__TAURI__) return null;
+      const parts = String(file).split('/').map(encodeURIComponent).join('/');
+      const suffix = fmt ? '?fmt=' + encodeURIComponent(fmt) : '';
+      return '/api/books/' + encodeURIComponent(bookId) + '/media/' + parts + suffix;
+    },
     // R4: 读原书插图 (base64)
     readImage(basePath, file) { return AiduBridge.bookpack.readImage(basePath, file); },
     writeCoverThumb(packDir, dataB64) { return AiduBridge.bookpack.writeCoverThumb(packDir, dataB64); },

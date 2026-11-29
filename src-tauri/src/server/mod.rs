@@ -1,6 +1,7 @@
 //! server/mod.rs —— Web 模式 HTTP/SSE 网关 (无 Tauri 依赖)
 
 pub mod acl;
+pub mod audio;
 pub mod auth;
 pub mod dispatch_dict;
 pub mod dispatch_read;
@@ -49,6 +50,11 @@ pub struct ServerState {
     pub trust_proxy: bool,
     pub login_limiter: std::sync::Mutex<auth::RateLimiter>,
     pub pairings: std::sync::Mutex<auth::PairingStore>,
+    /// ffmpeg 可用时才有 AAC 转码能力 (启动时探测一次)
+    pub audio_aac: bool,
+    /// 单并发转码 (Rev.2 §3.4-6: 低优先级, 不跟阅读抢资源)
+    pub transcode_sem: Arc<tokio::sync::Semaphore>,
+    pub transcode_inflight: std::sync::Mutex<std::collections::HashSet<String>>,
 }
 
 /// 带错误码的命令错误 (Rev.2 §五): invoke 面仍是 HTTP 200 + `ok:false` 以兼容前端,
@@ -107,7 +113,7 @@ pub fn runtime_capabilities(state: &ServerState, scope: Option<&str>) -> Value {
     crate::domain::runtime_profile::capabilities(
         crate::domain::runtime_profile::Mode::ReaderServer,
         scope,
-        &crate::domain::runtime_profile::Features::server(auth_required, false),
+        &crate::domain::runtime_profile::Features::server(auth_required, state.audio_aac),
         key_configured,
         cfg.online_lookup_enabled && key_configured,
         &cfg.online_model,

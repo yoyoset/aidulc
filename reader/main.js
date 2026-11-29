@@ -174,6 +174,8 @@
   // ---- 3. 路由安装 (所有 handler 都过模块守卫; 未启用 → 静默回默认落点) ----
   function registerGuarded(ctx, route, handler) {
     ctx.router.register(route, (container) => {
+      // 默认显示底部 Tab; 阅读器/专注复习会自己关掉 (Rev.2 §3.2-1)
+      if (ctx.shell.setTabbarVisible) ctx.shell.setTabbarVisible(true);
       const safe = AiduRuntimeModules.guardRoute(ctx.caps, route);
       if (safe !== route) { ctx.router.navigate(safe); return; }
       handler(container);
@@ -219,12 +221,14 @@
       // 进入专注模式 (隐藏顶栏与词表), Esc/下滑退出、进度保留。
       if (ctx.store.state.reviewFocus) {
         ctx.store.set({ reviewFocus: false });
+        shell.setTabbarVisible(false);
         shell.getNavEl() && shell.getNavEl().classList.add('focus-hidden');
         const rv = viewOf(ctx, 'review');
         rv.render(container);
         rv.onExit = () => {
           const nav = shell.getNavEl && shell.getNavEl();
           if (nav) nav.classList.remove('focus-hidden');
+          shell.setTabbarVisible(true);
           ctx.router.navigate('vocab');
         };
       } else {
@@ -279,6 +283,7 @@
   function installReaderRoute(ctx) {
     registerGuarded(ctx, 'reader', (container) => {
       ctx.shell.setActiveNav('reader');
+      ctx.shell.setTabbarVisible(false);
       const current = ctx.store.state.currentBook;
       if (!current) {
         ctx.router.navigate(ctx.defaultRoute);

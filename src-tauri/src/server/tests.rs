@@ -9,6 +9,10 @@ use axum::http::{header, HeaderMap, Method, Request, StatusCode};
 use tower::ServiceExt;
 
 fn temp_state(name: &str, auth: Option<&str>) -> Arc<ServerState> {
+    temp_state_with(name, auth, false)
+}
+
+fn temp_state_with(name: &str, auth: Option<&str>, audio_aac: bool) -> Arc<ServerState> {
     let root = std::env::temp_dir().join(format!(
         "aidulc_srv_{name}_{}_{}",
         std::process::id(),
@@ -42,6 +46,9 @@ fn temp_state(name: &str, auth: Option<&str>) -> Arc<ServerState> {
         trust_proxy: false,
         login_limiter: std::sync::Mutex::new(auth::RateLimiter::default()),
         pairings: std::sync::Mutex::new(auth::PairingStore::default()),
+        audio_aac,
+        transcode_sem: Arc::new(tokio::sync::Semaphore::new(1)),
+        transcode_inflight: std::sync::Mutex::new(std::collections::HashSet::new()),
     })
 }
 
@@ -499,4 +506,93 @@ async fn word_lookup_without_ai_is_explicit_error() {
         "文案不能提本地模型: {}",
         body["error"]
     );
+}
+
+fn insert_edition(state: &Arc<ServerState>, id: &str, pack: &std::path::Path) {
+    let now = crate::store::now_ms_for_store();
+    crate::store::editions_repo::EditionsRepo::new(&state.db)
+        .upsert(&crate::store::editions_repo::Edition {
+            id: id.into(),
+            source_id: "s".into(),
+            title: "AAC 测试".into(),
+            pack_dir: pack.to_string_lossy().to_string(),
+            profile_id: "default".into(),
+            status: "ready".into(),
+            chapter_count: 1,
+            failed_count: 0,
+            last_opened_at: None,
+            source_language: "en".into(),
+            target_language: "zh-CN".into(),
+            llm_id: None,
+            tts_id: None,
+            nlp_id: None,
+            created_at: now,
+            updated_at: now,
+        })
+        .unwrap();
+}
+
+#[tokio::test]
+async fn aac_unavailable_is_explicit_not_silent() {
+    let state = temp_state("aac_off", Some("boot-secret"));
+    let pack = state.cfg.out_dir.join("book-aac-off");
+    std::fs::create_dir_all(pack.join("audio")).unwrap();
+    std::fs::write(pack.join("audio/ch_001.opus"), b"x").unwrap();
+    insert_edition(&state, "e-aac-off", &pack);
+    let app = router(&state);
+    let (cookie, _) = admin_login(app.clone()).await;
+
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/books/e-aac-off/media/audio/ch_001.opus?fmt=aac")
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let body = axum::body::to_bytes(resp.into_body(), 64 * 1024)
+        .await
+        .unwrap();
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["error_code"], "AAC_UNAVAILABLE");
+}
+
+#[tokio::test]
+async fn aac_cache_is_served_with_range() {
+    let state = temp_state_with("aac_cache", Some("boot-secret"), true);
+    let pack = state.cfg.out_dir.join("book-aac");
+    std::fs::create_dir_all(pack.join("audio")).unwrap();
+    std::fs::write(pack.join("audio/ch_001.opus"), b"opus-source").unwrap();
+    insert_edition(&state, "e-aac", &pack);
+
+    // 预置转码缓存 (模拟已经转好) —— 状态只由文件存在性推导, 不写数据库
+    let cache = crate::application::audio_transcode_service::cache_path(
+        &state.paths.data_dir,
+        "e-aac",
+        "audio/ch_001.opus",
+    )
+    .unwrap();
+    std::fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    let bytes: Vec<u8> = (0..4096).map(|i| (i % 251) as u8).collect();
+    std::fs::write(&cache, &bytes).unwrap();
+
+    let app = router(&state);
+    let (cookie, _) = admin_login(app.clone()).await;
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/books/e-aac/media/audio/ch_001.opus?fmt=aac")
+        .header(header::COOKIE, &cookie)
+        .header(header::RANGE, "bytes=10-19")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        resp.headers().get(header::CONTENT_TYPE).unwrap(),
+        "audio/mp4"
+    );
+    let body = axum::body::to_bytes(resp.into_body(), 64 * 1024)
+        .await
+        .unwrap();
+    assert_eq!(body.as_ref(), &bytes[10..20]);
 }

@@ -88,6 +88,11 @@
       // SSE: 推书完成后书架**自动刷新**, 不要求用户手动刷新 (Rev.2 §3.2-2 DoD)
       if (global.AiduBridge && AiduBridge.listen) {
         this._offLibChanged = AiduBridge.listen('library-changed', () => this._load());
+        // 转码进度: 攒 1.5s 再刷新一次书架, 避免 28 章各刷一次
+        this._offTranscode = AiduBridge.listen('transcode-progress', () => {
+          clearTimeout(this._transcodeTimer);
+          this._transcodeTimer = setTimeout(() => this._load(), 1500);
+        });
       }
       this._load();
     }
@@ -130,7 +135,10 @@
         return card;
       }
       if (!compact) {
-        const meta = el('div', 'book-card-meta', Number(book.chapter_count || 0) + ' 章');
+        const metaBits = [Number(book.chapter_count || 0) + ' 章'];
+        // Rev.2 §3.2-3': 让用户知道 iPhone 兼容音频还在转, 而不是以为播放坏了
+        if (book.aac_status === 'pending') metaBits.push('iPhone 音频准备中');
+        const meta = el('div', 'book-card-meta', metaBits.join(' · '));
         card.appendChild(meta);
         const stats = el('div', 'book-card-stats');
         const p = progressText(book);
@@ -247,6 +255,11 @@
         this._offLibChanged();
         this._offLibChanged = null;
       }
+      if (this._offTranscode) {
+        this._offTranscode();
+        this._offTranscode = null;
+      }
+      clearTimeout(this._transcodeTimer);
       this._listEl = null;
       this._recentEl = null;
       this._wrap = null;

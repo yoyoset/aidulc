@@ -33,6 +33,18 @@
 - 测试用的 `bookpack.json` 不要写 BOM (PowerShell 5.1 `Set-Content -Encoding UTF8` 会带 BOM,
   serde_json 直接报 `expected value at line 1 column 1`)。用 `[IO.File]::WriteAllText`。
 
+## 朗读音频 (2026-11-29 Phase 2)
+
+- Web 模式播放**不再**把整章 base64 成 Blob: `player.js` 直接 `<audio src=/api/books/{id}/media/audio/...>`
+  (桌面仍走本地分块)。旧的 `read_audio_range` web 返回 `{data,total}` 与播放器期望的
+  `data_b64/read/end` 根本不匹配, 已一并绕过。
+- AAC 转码临时文件叫 `xxx.m4a.tmp`, ffmpeg **无法从扩展名推断容器**, 必须显式 `-f mp4`,
+  否则每章都报 `Unable to choose an output format` (实测踩过, 28 章全失败才发现)。
+- 转码缓存在 `data/transcode/<edition_id>/<chapter>.m4a`, 不在书包目录; 状态只由文件存在性
+  推导 (`bundled`/`ready`/`pending`), 不写数据库。删除 edition 时清缓存。
+- 三档选择在 `core/audio_format.js` (纯逻辑, 有 vitest); `canOggOpus` 由注入的探测结果决定,
+  测试不碰真实 Audio。AAC 前置延迟 (≈44 ms) 是否需要 `offset_ms` 补偿, 必须实机测, 现在没加。
+
 ## 验证入口
 
 - 桌面全量: `cargo test --release -p aidulc -- --test-threads=1` (405+ 条)

@@ -3,6 +3,7 @@
 pub mod app_state;
 
 pub mod application {
+    pub mod audio_transcode_service;
     #[cfg(feature = "desktop")]
     pub mod book_retry;
     pub mod book_transfer_service;

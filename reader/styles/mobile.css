@@ -1,0 +1,142 @@
+/**
+ * styles/mobile.css —— 移动端布局 (Rev.2 §3.2, 2026-11-29)
+ *
+ * 断点字面量的唯一定义处: `max-width: 767.98px`。JS 侧用 core/viewport.js 的同值常量,
+ * 不要在别处再写一个 768。
+ *
+ * 结构:
+ *   < 768px   顶部 48px 单行 + 底部 Tab (56px + safe-area); 阅读器/专注复习隐藏 Tab
+ *   >= 768px  完全沿用桌面布局 (本文件所有规则都在 media query 内)
+ */
+
+/* 底部 Tab 默认不显示 (桌面) */
+.app-tabbar { display: none; }
+
+@media (max-width: 767.98px) {
+  /* ---- 顶栏: 只留品牌/成员/同步, 导航移到 Tab ---- */
+  .app-nav {
+    height: 48px;
+    padding: 0 10px;
+    gap: var(--md-sys-space-2);
+  }
+  .app-brand { font-size: var(--md-sys-font-size-title-s); }
+  .app-nav-left { display: none; }
+  .app-nav-right .app-nav-icon:not(.nav-sync) { display: none; }
+  .app-nav-link { padding: 0 10px; }
+
+  /* ---- 底部 Tab: 书架 / 生词本 / 我的 (由 modules 决定) ---- */
+  .app-tabbar {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 300;
+    height: calc(56px + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+    background: color-mix(in srgb, var(--md-sys-color-surface) 94%, transparent);
+    backdrop-filter: blur(14px);
+    border-top: 1px solid var(--md-sys-color-outline-variant);
+  }
+  .app-tabbar.tabbar-hidden { display: none; }
+  .app-tabbar.tabbar-disabled { pointer-events: none; opacity: 0.5; }
+  .app-tabbar-item {
+    flex: 1;
+    border: none;
+    background: transparent;
+    color: var(--md-sys-color-on-surface-variant);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    font-family: var(--md-sys-font-sans);
+    font-size: var(--md-sys-font-size-label-s);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .app-tabbar-item .icon-msr { font-size: 22px; }
+  .app-tabbar-item.active { color: var(--md-sys-color-primary); font-weight: 600; }
+
+  /* ---- 内容区: 给固定 Tab 留出高度, 避免最后一行被挡住 ---- */
+  .app-view {
+    padding: var(--md-sys-space-3);
+    padding-bottom: calc(72px + env(safe-area-inset-bottom));
+    max-width: none;
+  }
+  body { min-height: 100dvh; }
+
+  /* ---- 阅读器: 窄屏只留 返回/标题/设置, 其余收进页面设置 ---- */
+  .rd-top {
+    height: 48px;
+    padding: 6px 10px;
+    gap: var(--md-sys-space-2);
+  }
+  .rd-title { font-size: var(--md-sys-font-size-title-s); }
+  .rd-today,
+  .rd-count,
+  .rd-bookmarks-btn,
+  .rd-notes-btn,
+  .rd-sync-btn { display: none; }
+  .reader-content { padding: 0 14px var(--md-sys-space-4); }
+  .rd-progress { left: 0; }
+  .rd-follow {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    transform: none;
+    border-radius: 0;
+    padding-bottom: calc(var(--md-sys-space-3) + env(safe-area-inset-bottom));
+    gap: var(--md-sys-space-2);
+    flex-wrap: wrap;
+  }
+  .rd-follow-params,
+  .rd-follow-fine { display: none; }
+  .rd-bench { width: 100%; }
+
+  /* ---- 查词面板: 窄屏改底部抽屉 (≤65vh), 不再从右滑出 340px ---- */
+  .dict-panel {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-height: 65vh;
+    border-left: none;
+    border-top: 1px solid var(--md-sys-color-outline-variant);
+    border-radius: var(--md-sys-radius-lg) var(--md-sys-radius-lg) 0 0;
+    transform: translateY(100%);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .dict-panel.open { transform: translateY(0); }
+
+  /* ---- 生词本: 词表行在窄屏换行, 不横向溢出 ---- */
+  .vocab-toolbar { flex-wrap: wrap; }
+  .vocab-row { flex-wrap: wrap; }
+  .vocab-row-head { flex-wrap: wrap; min-width: 0; }
+  .vocab-word { min-width: 0; }
+  .vocab-meaning { flex-basis: 100%; }
+  .vocab-context { white-space: normal; }
+
+  /* ---- 设置/管理中心: 横 tab 允许横向滚动, 不挤出屏幕 ---- */
+  .settings-tabs {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    -webkit-overflow-scrolling: touch;
+  }
+  .settings-tab { flex: 0 0 auto; }
+
+  /* ---- 书架/书库卡片: 单列, 封面不被压扁 ---- */
+  .book-list { grid-template-columns: 1fr; }
+  .bookshelf-head { gap: var(--md-sys-space-2); }
+  .bookshelf-search { min-width: 0; flex: 1; }
+}
+
+/* 横屏平板: 宽度可能 ≥768, 但仍是触控; 需要的是"别把按钮做得太小", 不改布局 */
+@media (hover: none) and (pointer: coarse) {
+  .app-tabbar-item,
+  .btn-small,
+  .app-nav-icon { min-height: 40px; }
+  .dict-panel { overscroll-behavior: contain; }
+}

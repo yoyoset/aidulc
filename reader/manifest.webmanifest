@@ -1,0 +1,19 @@
+{
+  "name": "aidulc 精读",
+  "short_name": "aidulc",
+  "description": "本地整本书英语精读与跟读",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f6f1e7",
+  "theme_color": "#b5654a",
+  "icons": [
+    {
+      "src": "assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

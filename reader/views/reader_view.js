@@ -169,6 +169,19 @@
 
     // ---------------- 打开/设置 ----------------
 
+    /** Rev.2 §3.2-3': 当前书的音频能力 (原生 Opus / 书包 AAC / 服务端转码)。 */
+    _audioOpts() {
+      const caps = typeof AiduRuntimeModules !== 'undefined' ? AiduRuntimeModules.getCapabilities() : null;
+      const book = this.store && this.store.state ? this.store.state.currentBook : null;
+      const status = book && book.aac_status;
+      return {
+        canOggOpus: global.AiduAudioFormat ? AiduAudioFormat.probeCanOggOpus() : true,
+        bundledAac: status === 'bundled',
+        serverAac: !!(caps && caps.features && caps.features.audio_aac) && status !== 'bundled',
+        pending: status === 'pending',
+      };
+    }
+
     async open(bookId) {
       this.bookId = bookId;
       this._generation++;
@@ -707,7 +720,11 @@
       this.player.speed = this.shadow.speed;
       this.player.anchorIndex = -1; // F11: 切章锚点归零, 防全局播放键串到旧章下标
       // R1/UX5 #7: 无音频的章节 (如在线版译本) 不进入加载流程, 避免对空 audioFile 报"音频加载失败"
-      if (ch.audioFile) this.player.loadChapter(ch);
+      if (ch.audioFile) this.player.loadChapter(ch, {
+        bookId: this.bookId,
+        bookTitle: (this.store && this.store.state && this.store.state.currentBook && this.store.state.currentBook.title) || '',
+        audioOpts: this._audioOpts(),
+      });
       else this.player.audio = null;
       if (this.globalStop) this.globalStop.setVisible(!!ch.audioFile);
       // 校准入口跟着"本章有没有音频"走 (在线版等无音频章节没有可校准的时间轴);

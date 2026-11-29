@@ -78,7 +78,8 @@ fn handle_library_list(state: &ServerState, args: &Value) -> Result<Value, Strin
         // 不再让前端为每张卡片单独做一次 load_bookpack。封面名/句数/音频时长都从
         // bookpack.json 头部解析 (read_bookpack_cover 只读文件头, 不整本读入)。
         if !e.pack_dir.is_empty() {
-            let bp = std::path::Path::new(&e.pack_dir).join("bookpack.json");
+            let pd = std::path::Path::new(&e.pack_dir);
+            let bp = pd.join("bookpack.json");
             if let Some(cover) = application::library_service::read_bookpack_cover(&bp) {
                 if let Some(obj) = v.as_object_mut() {
                     obj.insert("cover_file".into(), json!(cover));
@@ -90,6 +91,20 @@ fn handle_library_list(state: &ServerState, args: &Value) -> Result<Value, Strin
                 if let Some(obj) = v.as_object_mut() {
                     obj.insert("sentence_count".into(), json!(sentences));
                     obj.insert("audio_seconds".into(), json!(audio_seconds));
+                }
+            }
+            // Rev.2 §3.2-3': 书架卡片据此显示 "iPhone 兼容音频准备中" (bundled/ready/pending)
+            if pd.join("audio").is_dir() {
+                let st = application::audio_transcode_service::aac_status(
+                    &state.paths.data_dir,
+                    &e.id,
+                    pd,
+                );
+                // 没有 ffmpeg 时不谎报"准备中" —— 只有自带 AAC 的书才标 bundled
+                if st == "bundled" || state.audio_aac {
+                    if let Some(obj) = v.as_object_mut() {
+                        obj.insert("aac_status".into(), json!(st));
+                    }
                 }
             }
         }
@@ -112,7 +127,8 @@ fn handle_library_remove(state: &ServerState, args: &Value) -> Result<Value, Str
     let id = arg_str(args, "id", "");
     let delete_files = arg_bool(args, "deleteFiles", false);
     let editions = store::editions_repo::EditionsRepo::new(&state.db);
-    let packs = if editions.get(&id).is_some() {
+    let is_edition = editions.get(&id).is_some();
+    let packs = if is_edition {
         application::library_asset_service::delete_edition(&state.db, &id)?
     } else {
         application::library_asset_service::delete_source(&state.db, &id)?
@@ -122,6 +138,10 @@ fn handle_library_remove(state: &ServerState, args: &Value) -> Result<Value, Str
         if delete_files {
             let _ = std::fs::remove_dir_all(p);
         }
+    }
+    // 转码缓存是派生数据, 跟着 edition 一起清 (漏了也只是占空间, 不影响正确性)
+    if is_edition {
+        application::audio_transcode_service::remove_edition_cache(&state.paths.data_dir, &id);
     }
     state.emit("library-changed", json!({}));
     Ok(Value::Null)

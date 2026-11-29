@@ -6,6 +6,17 @@
 
 ## [Unreleased]
 
+### 新增: 模块化架构 Phase 2 —— 移动端适配与 iPhone 音频兼容 (2026-11-29)
+
+按计划 Phase 2 落地**代码部分**; 实机验收 (iPhone/Android 三视口) 仍待用户按 §八第 0 步实测。
+- **朗读三档兼容** (`core/audio_format.js` + 6 条单测): 原生 Opus → 书包自带 `audio_aac/` → 服务端 `?fmt=aac` 转码 → 都不行时明确提示 (含 iOS 18.4+ 出路), 绝不静默无声。
+- **Web 音频改 Range 直出** (`player.js` + `AiduLibraryService.audioUrl`): 旧实现把整章 base64 成 Blob (大音频吃内存); 现在直接 `<audio src=/api/books/{id}/media/...>` 流式播放, 桌面仍走本地分块。这也修好了 Web 模式音频读取返回 `{data,total}` 与播放器期望 `data_b64` 不匹配的断链。
+- **服务端 AAC 转码** (`application/audio_transcode_service.rs` + `server/audio.rs`): ffmpeg 48 kHz 单声道 48 kbps, 导入后单并发预转, 按需请求未命中回 `202 TRANSCODE_PENDING` 并插队; 缓存放数据目录 `transcode/<edition>/` (不进书包、不写数据库), 删除书包时清缓存; 书架清单返回 `aac_status: bundled|ready|pending` + SSE `transcode-progress`。
+- **移动端 Shell**: `styles/mobile.css` (断点字面量唯一处) + `core/viewport.js` (同值常量) + 底部 Tab (书架/生词本/我的, 阅读器隐藏), 窄屏顶栏 48px、查词面板改底部抽屉 (≤65vh)、生词本单列、书库单列。
+- **PWA**: `manifest.webmanifest` + `apple-mobile-web-app-*` meta + 图标; 按计划**不引入 Service Worker**。
+- **Media Session**: 锁屏/耳机线控播放/暂停/上一句/下一句, 不支持的环境静默跳过。
+- Docker 运行时加入 `ffmpeg` (镜像体积 +~100 MB, 待实测回填; 后续可换精简静态构建)。
+
 ### 安全: 模块化架构 Phase 1b —— 设备令牌/作用域/流式上传达标 (2026-11-29)
 
 按计划 Phase 1b (P0, 接入公网反代前必须完成)。核心变化: **浏览器 Cookie 不再存访问口令本身**, 而是可逐设备吊销的作用域令牌; 上传与媒体不再整包进内存。

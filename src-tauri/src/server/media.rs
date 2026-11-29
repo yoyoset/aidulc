@@ -2,16 +2,18 @@
 
 use axum::{
     body::Body,
-    extract::{Multipart, Path as AxumPath, State},
+    extract::{Multipart, Path as AxumPath, Query, State},
     http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
 
 use super::ServerState;
+use crate::application::audio_transcode_service as ats;
 
 const MAX_UPLOAD_BYTES: u64 = 1024 * 1024 * 1024; // 1 GB (与反代 client_max_body_size 一致)
 
@@ -51,6 +53,7 @@ fn safe_join(base: &Path, rel: &str) -> Result<PathBuf, StatusCode> {
 pub async fn serve_book_media(
     State(state): State<Arc<ServerState>>,
     AxumPath((edition_id, rel_path)): AxumPath<(String, String)>,
+    Query(query): Query<HashMap<String, String>>,
     headers: HeaderMap,
 ) -> Response {
     let editions = crate::store::editions_repo::EditionsRepo::new(&state.db);
@@ -58,11 +61,54 @@ pub async fn serve_book_media(
         return StatusCode::NOT_FOUND.into_response();
     };
     let pack_dir = PathBuf::from(&ed.pack_dir);
-    let target = match safe_join(&pack_dir, &rel_path) {
+    let source = match safe_join(&pack_dir, &rel_path) {
         Ok(p) => p,
         Err(code) => return code.into_response(),
     };
-    let ctype = guess_content_type(&target);
+
+    // Rev.2 §3.2-3' / §3.4-6: `?fmt=aac` 时服务 opus 的 AAC 缓存; 没转好就插队并回 202,
+    // 前端显示"朗读正在转换"后自动重试, 绝不静默无声。
+    let wants_aac = query.get("fmt").map(|v| v == "aac").unwrap_or(false);
+    let (target, ctype) = if wants_aac {
+        let Some(cache) = ats::cache_path(&state.paths.data_dir, &edition_id, &rel_path) else {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({
+                    "ok": false,
+                    "error": "只有 audio/*.opus 支持 fmt=aac",
+                    "error_code": "BAD_REQUEST",
+                })),
+            )
+                .into_response();
+        };
+        if cache.is_file() {
+            (cache, "audio/mp4")
+        } else if !state.audio_aac {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(serde_json::json!({
+                    "ok": false,
+                    "error": "服务端没有可用的 ffmpeg, 无法生成 iPhone 兼容音频",
+                    "error_code": "AAC_UNAVAILABLE",
+                })),
+            )
+                .into_response();
+        } else {
+            super::audio::spawn_file(state.clone(), &edition_id, source, cache);
+            return (
+                StatusCode::ACCEPTED,
+                Json(serde_json::json!({
+                    "ok": false,
+                    "error": "朗读正在转换, 请稍候",
+                    "error_code": "TRANSCODE_PENDING",
+                    "retry_after_ms": 1500,
+                })),
+            )
+                .into_response();
+        }
+    } else {
+        (source, guess_content_type(Path::new(&rel_path)))
+    };
 
     // Rev.2 §3.4-4 / R3: 不再手写 Range + `std::fs::read` 整段读入内存。
     // `Range: bytes=0-` 是浏览器播放音频的默认请求 —— 旧实现对 100 MB 音频会把
@@ -185,7 +231,18 @@ pub async fn import_book_zip(
     let _ = tokio::fs::remove_file(&tmp).await;
 
     match result {
-        Ok(val) => Json(serde_json::json!({ "ok": true, "data": val })).into_response(),
+        Ok(val) => {
+            // 导入完成后预转 AAC (Rev.2 §3.4-6): 低优先级单并发, 不阻塞本次响应
+            if state.audio_aac {
+                if let (Some(eid), Some(pd)) = (
+                    val.get("edition_id").and_then(|v| v.as_str()),
+                    val.get("pack_dir").and_then(|v| v.as_str()),
+                ) {
+                    super::audio::spawn_book(state.clone(), eid, Path::new(pd));
+                }
+            }
+            Json(serde_json::json!({ "ok": true, "data": val })).into_response()
+        }
         Err(e) => json_error(StatusCode::BAD_REQUEST, &e),
     }
 }
@@ -257,7 +314,9 @@ fn register_uploaded_zip(
 
     Ok(serde_json::json!({
         "cancelled": false,
+        // 展示用 id (文件名派生); 真正打开/媒体直出用的是 edition_id
         "id": new_id,
+        "edition_id": format!("synthetic-source-{new_id}"),
         "pack_dir": pack_dir.to_string_lossy(),
     }))
 }

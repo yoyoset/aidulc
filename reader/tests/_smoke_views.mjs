@@ -1262,6 +1262,55 @@ console.log('== 3a-3. 补封面入口 (2026-08-17): 必须真的点得到 ==');
   queryAll(globalThis.document.body, '.modal-overlay').forEach((o) => o.remove());
 }
 
+console.log('== 3a-5. 导出书包入口 (2026-11-29): 必须真的点得到 ==');
+{
+  // 背景: 用户实测「我的书」里 ⋯ 只有「删除译本」, 没有导出 —— `export: true` 只写在
+  // kind==='product' 分支, 而 main.js 只挂 LibraryView(store,'original'), 那个分支
+  // 永远到不了 (与 2026-08-17 补封面同一个坑)。这条测试锁定"在真正挂着的视图里点得到"。
+  const lv = new globalThis.LibraryView(store, 'original');
+  const listEl = makeElement('div');
+  const book = {
+    id: 'src2', title: 'Number the Stars', kind: 'original', status: 'done',
+    editions: [{ id: 'ed2', title: 'Number the Stars 译本', pack_dir: 'C:/p/ed2', status: 'ready' }],
+  };
+  lv._profiles = [{ id: 'default', name: '成人自读' }];
+  lv._expanded.add('src2');   // 译本列表默认折叠, 先展开
+  lv._renderBooks(listEl, [book], makeElement('input'));
+
+  const child = queryAll(listEl, '.edition-card')[0];
+  const childDots = child && queryAll(child, 'button').find((b) => b.textContent === '⋯');
+  check('导出: 译本子卡上有 ⋯ 按钮', !!childDots);
+  childDots.onclick();
+  let menu = queryAll(globalThis.document.body, '.vocab-menu').at(-1);
+  const labels = queryAll(menu, 'button').map((b) => b.textContent);
+  check('导出: 译本 ⋯ 菜单里有「导出 (zip)」', labels.includes('导出 (zip)'), JSON.stringify(labels));
+  check('导出: 仍然保留「删除译本」', labels.includes('删除译本'), JSON.stringify(labels));
+
+  // 点它必须打的是**译本** id (原书按 v8 资产模型没有 pack_dir)
+  const seen = [];
+  const origExport = globalThis.AiduLibraryService.exportBook;
+  globalThis.AiduLibraryService.exportBook = async (id) => { seen.push(id); return { ok: true, data: { path: 'F:/x.zip' } }; };
+  queryAll(menu, 'button').find((b) => b.textContent === '导出 (zip)').onclick();
+  await new Promise((r) => setTimeout(r, 10));
+  check('导出: 点了传的是译本 id 不是原书 id', seen.length === 1 && seen[0] === 'ed2', JSON.stringify(seen));
+  globalThis.AiduLibraryService.exportBook = origExport;
+  queryAll(globalThis.document.body, '.modal-overlay').forEach((o) => o.remove());
+
+  // 服务端形态 (native_file_dialog=false): book_export 要走 rfd 原生对话框, 服务端没有这条命令,
+  // 所以不给入口 —— 点了只会换来"不支持的命令"。
+  const listEl2 = makeElement('div');
+  globalThis.AiduRuntimeModules = { cachedFeature: (name) => !(name === 'native_file_dialog') };
+  lv._renderBooks(listEl2, [book], makeElement('input'));
+  const child2 = queryAll(listEl2, '.edition-card')[0];
+  queryAll(child2, 'button').find((b) => b.textContent === '⋯').onclick();
+  menu = queryAll(globalThis.document.body, '.vocab-menu').at(-1);
+  check('导出: 服务端形态 (native_file_dialog=false) 不显示导出入口',
+    !queryAll(menu, 'button').map((b) => b.textContent).includes('导出 (zip)'),
+    JSON.stringify(queryAll(menu, 'button').map((b) => b.textContent)));
+  delete globalThis.AiduRuntimeModules;
+  queryAll(globalThis.document.body, '.modal-overlay').forEach((o) => o.remove());
+}
+
 console.log('== 3a-2. STDIMPORT/AUTOSTANDARDIZE (2026-08-17/19): 导入前统一标准体检 —— 不标准的书照常导入 + 后台转换 ==');
 {
   const lv = new globalThis.LibraryView(store, 'original');
@@ -3277,6 +3326,18 @@ console.log('== 22. Rev.2 (2026-11-29): 纯净书架 / 「我的」管理中心 
   dp2._setError('查不到');
   const dp2Labels = queryAll(dp2.body, 'button').map((b) => b.textContent);
   check('查词(桌面): 仍然给"重置本地模型"', dp2Labels.includes('重置本地模型并重试'), dp2Labels.join(','));
+
+  // ---- 移动端底部 Tab (Rev.2 §3.2-1) ----
+  load('views/shell_view.js');
+  const tabApp = makeElement('div');
+  const tabShell = new globalThis.ShellView(tabApp);
+  tabShell.setModules(serverCaps.modules);
+  tabShell.setRouter({ navigate: () => {} });
+  tabShell.render();
+  const tabbarLabels = queryAll(tabApp, '.app-tabbar-label').map((b) => b.textContent);
+  check('底部 Tab: 服务端是 书架/生词本/我的', tabbarLabels.join(',') === '书架,生词本,我的', tabbarLabels.join(','));
+  tabShell.setTabbarVisible(false);
+  check('底部 Tab: 阅读器可隐藏', queryAll(tabApp, '.app-tabbar')[0].classList.contains('tabbar-hidden'));
 }
 
 console.log(failures === 0 ? '\n全部通过' : `\n${failures} 项失败`);

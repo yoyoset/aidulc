@@ -42,6 +42,8 @@
       // 2026-11-29 (Rev.2 §3.1): 后端声明的模块清单 (null = 未注入, 按桌面全量处理,
       // 兼容冒烟测试与旧调用方)。
       this.modules = null;
+      this.tabbarEl = null;
+      this.tabbarVisible = true;
     }
 
     /** 注入后端 modules; 未注入时保持桌面全量导航 (老行为)。 */
@@ -293,8 +295,45 @@
       // 路由容器
       this.viewContainer = el('div', 'app-view');
 
-      this.app.append(this.navEl, this.errorEl, this.viewContainer);
+      // 2026-11-29 (Rev.2 §3.2-1): 移动端底部 Tab 栏 (<768px 由 mobile.css 显示)。
+      // 桌面端保留顶部横向导航, 两者共用 modules 推导出的入口。
+      this.tabbarEl = this._buildTabbar();
+      this.app.append(this.navEl, this.errorEl, this.viewContainer, this.tabbarEl);
       this._applyNavEnabled();
+      this._bindViewport();
+    }
+
+    _buildTabbar() {
+      const bar = el('nav', 'app-tabbar');
+      const tabs = [];
+      if (this._hasModule('bookshelf')) tabs.push(['bookshelf', '书架', 'menu_book']);
+      else if (this._hasModule('library')) tabs.push(['library', '我的书', 'menu_book']);
+      if (this._hasModule('vocab')) tabs.push(['vocab', '生词本', 'style']);
+      if (this._hasModule('admin')) tabs.push(['admin', '我的', 'person']);
+      else if (this._hasModule('settings')) tabs.push(['settings', '设置', 'settings']);
+      tabs.forEach(([route, label, iconName]) => {
+        const b = el('button', 'app-tabbar-item');
+        b.dataset.route = route;
+        const i = el('span', 'icon-msr', iconName);
+        i.setAttribute('aria-hidden', 'true');
+        b.append(i, el('span', 'app-tabbar-label', label));
+        b.onclick = () => this.router && this.router.navigate(route);
+        bar.appendChild(b);
+      });
+      return bar;
+    }
+
+    /** 阅读器/专注模式隐藏底部 Tab (Rev.2 §3.2-1)。 */
+    setTabbarVisible(visible) {
+      this.tabbarVisible = visible !== false;
+      if (this.tabbarEl) this.tabbarEl.classList.toggle('tabbar-hidden', !this.tabbarVisible);
+    }
+
+    _bindViewport() {
+      if (!global.AiduViewport || this._offViewport) return;
+      const apply = (mobile) => document.body.classList.toggle('viewport-mobile', !!mobile);
+      apply(AiduViewport.isMobile());
+      this._offViewport = AiduViewport.onChange(apply);
     }
 
     /** P1-4 (2026-11-09): 向导显示时禁用整个侧栏 (按钮 + 成员下拉),
@@ -310,6 +349,8 @@
       this.navEl.classList.toggle('nav-disabled', !enabled);
       this.navEl.querySelectorAll('button').forEach((b) => { b.disabled = !enabled; });
       this.navEl.querySelectorAll('select').forEach((s) => { s.disabled = !enabled; });
+      // 向导/全屏流程中底部 Tab 也不该能点走 (用独立 class, 不覆盖 setTabbarVisible 的状态)
+      if (this.tabbarEl) this.tabbarEl.classList.toggle('tabbar-disabled', !enabled);
     }
 
     showError(msg) {
@@ -334,6 +375,11 @@
       this.navEl.querySelectorAll('.app-nav-link, .app-nav-icon').forEach(b => {
         b.classList.toggle('active', b.dataset.route === route);
       });
+      if (this.tabbarEl) {
+        this.tabbarEl.querySelectorAll('.app-tabbar-item').forEach((b) => {
+          b.classList.toggle('active', b.dataset.route === route);
+        });
+      }
     }
   }
 

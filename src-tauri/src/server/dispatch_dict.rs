@@ -1,23 +1,27 @@
 //! server/dispatch_dict.rs —— 查词与词典资产命令转发
+//!
+//! 2.0 (v41): 查词必须带语种 —— 个人词典/生词本按 lang 隔离, 英语 ECDICT 基底只服务
+//! 英语 (G6)。身份来自会话, 不再读请求里的 userId。
 
 use serde_json::{json, Value};
 
-use super::{arg_bool, arg_opt_str, arg_str, CmdError, CmdResult, ServerState};
+use super::auth::Ctx;
+use super::{arg_bool, arg_str, CmdError, CmdResult, ServerState};
 use crate::{application, infrastructure, services, store};
 
-pub fn try_dispatch(state: &ServerState, cmd: &str, args: &Value) -> Option<CmdResult> {
+pub fn try_dispatch(state: &ServerState, cmd: &str, args: &Value, ctx: &Ctx) -> Option<CmdResult> {
     match cmd {
-        "word_lookup" => Some(handle_word_lookup(state, args)),
+        "word_lookup" => Some(handle_word_lookup(state, args, ctx)),
         "word_lookup_online" => {
-            Some(handle_word_lookup_online(state, args).map_err(CmdError::from))
+            Some(handle_word_lookup_online(state, args, ctx).map_err(CmdError::from))
         }
         "word_lookup_online_confirm" => {
-            Some(handle_word_lookup_online_confirm(state, args).map_err(CmdError::from))
+            Some(handle_word_lookup_online_confirm(state, args, ctx).map_err(CmdError::from))
         }
         "dict_daemon_reset" => Some(Ok(Value::Null)),
-        "dict_list" => Some(handle_dict_list(state, args).map_err(CmdError::from)),
-        "dict_search" => Some(handle_dict_search(state, args).map_err(CmdError::from)),
-        "dict_remove" => Some(handle_dict_remove(state, args).map_err(CmdError::from)),
+        "dict_list" => Some(handle_dict_list(state, args, ctx).map_err(CmdError::from)),
+        "dict_search" => Some(handle_dict_search(state, args, ctx).map_err(CmdError::from)),
+        "dict_remove" => Some(handle_dict_remove(state, args, ctx).map_err(CmdError::from)),
         "dict_base_stats" => Some(handle_dict_base_stats(state).map_err(CmdError::from)),
         "dict_base_sources_list" => {
             Some(handle_dict_base_sources_list(state).map_err(CmdError::from))
@@ -29,22 +33,25 @@ pub fn try_dispatch(state: &ServerState, cmd: &str, args: &Value) -> Option<CmdR
     }
 }
 
-pub(crate) fn handle_word_lookup(state: &ServerState, args: &Value) -> CmdResult {
+pub(crate) fn handle_word_lookup(state: &ServerState, args: &Value, ctx: &Ctx) -> CmdResult {
     let key = arg_str(args, "word", "").trim().to_lowercase();
     if key.is_empty() {
         return Err(CmdError::from("空词"));
     }
-    let user_id = arg_opt_str(args, "userId").unwrap_or_else(|| "me".into());
-    let profile_id = arg_opt_str(args, "profileId").unwrap_or_else(|| "default".into());
+    let user_id = ctx.user_id.as_str();
+    let profile_id = "default";
     let force_llm = arg_bool(args, "forceLlm", false);
 
-    if let Some(local) =
-        application::dictionary_service::lookup_local(&state.db, &user_id, &profile_id, &key)?
-    {
+    if let Some(local) = application::dictionary_service::lookup_local(
+        &state.db, user_id, profile_id, &key, &ctx.lang,
+    )? {
         return serde_json::to_value(local).map_err(|e| CmdError::from(e.to_string()));
     }
-    if !force_llm {
-        if let Some(base) = application::dictionary_service::lookup_base(&state.db, &user_id, &key)
+    // 全局基底 (ECDICT 种子等) 目前只有英语内容 —— 非英语查词必须跳过它, 否则
+    // 法语 pain 会拿到英语的"疼痛"释义 (G6 的直接病灶)。
+    if !force_llm && ctx.lang == "en" {
+        if let Some(base) =
+            application::dictionary_service::lookup_base(&state.db, user_id, &key, &ctx.lang)
         {
             return serde_json::to_value(base).map_err(|e| CmdError::from(e.to_string()));
         }
@@ -52,9 +59,8 @@ pub(crate) fn handle_word_lookup(state: &ServerState, args: &Value) -> CmdResult
 
     let cfg = services::config::Config::load(&state.paths.data_dir);
     let api_key = services::credentials::get_online_key().unwrap_or_default();
-    // Rev.2 §3.4-2: 服务端没有本地模型可退, 未配置在线引擎时必须是**明确错误**
-    // (带错误码), 而不是塞一条"请配置 API Key"的假释义当成功返回 —— 后者会让
-    // 用户以为查到了、还把占位文本收进生词本。
+    // 服务端没有本地模型可退, 未配置在线引擎时必须是**明确错误** (带错误码),
+    // 而不是塞一条"请配置 API Key"的假释义当成功返回。
     if !cfg.online_lookup_enabled || cfg.online_endpoint.is_empty() || api_key.is_empty() {
         return Err(CmdError::coded(
             "AI_NOT_CONFIGURED",
@@ -73,14 +79,17 @@ pub(crate) fn handle_word_lookup(state: &ServerState, args: &Value) -> CmdResult
         model,
         &key,
         &context,
+        &ctx.lang,
+        &ctx.target_lang,
     ) {
         Ok(tuple) => {
             let _ = application::dictionary_service::persist_online(
                 &state.db,
-                &user_id,
-                &profile_id,
+                user_id,
+                profile_id,
                 &key,
                 tuple.clone(),
+                &ctx.lang,
             );
             let res = application::dictionary_service::unsaved_llm_lookup(&key, tuple);
             serde_json::to_value(res).map_err(|e| CmdError::from(e.to_string()))
@@ -92,7 +101,11 @@ pub(crate) fn handle_word_lookup(state: &ServerState, args: &Value) -> CmdResult
     }
 }
 
-fn handle_word_lookup_online(state: &ServerState, args: &Value) -> Result<Value, String> {
+fn handle_word_lookup_online(
+    state: &ServerState,
+    args: &Value,
+    ctx: &Ctx,
+) -> Result<Value, String> {
     let cfg = services::config::Config::load(&state.paths.data_dir);
     if !cfg.online_lookup_enabled {
         return Err("在线查词未开启: 请先在 设置 → 在线引擎 勾选并保存".into());
@@ -106,24 +119,29 @@ fn handle_word_lookup_online(state: &ServerState, args: &Value) -> Result<Value,
         &cfg.online_model,
         &word,
         &context,
+        &ctx.lang,
+        &ctx.target_lang,
     )?;
     let res =
         application::dictionary_service::unsaved_llm_lookup(&word.trim().to_lowercase(), tuple);
     serde_json::to_value(res).map_err(|e| e.to_string())
 }
 
-fn handle_word_lookup_online_confirm(state: &ServerState, args: &Value) -> Result<Value, String> {
+fn handle_word_lookup_online_confirm(
+    state: &ServerState,
+    args: &Value,
+    ctx: &Ctx,
+) -> Result<Value, String> {
     let word = arg_str(args, "word", "").trim().to_lowercase();
-    let user_id = arg_opt_str(args, "userId").unwrap_or_else(|| "me".into());
-    let profile_id = arg_opt_str(args, "profileId").unwrap_or_else(|| "default".into());
     let entry_val = args.get("entry").ok_or("缺少 entry")?;
     let tuple = parse_lookup_tuple(entry_val);
     application::dictionary_service::persist_online(
         &state.db,
-        &user_id,
-        &profile_id,
+        &ctx.user_id,
+        "default",
         &word,
         tuple,
+        &ctx.lang,
     )?;
     Ok(json!({ "saved": true }))
 }
@@ -151,26 +169,29 @@ fn parse_lookup_tuple(v: &Value) -> application::dictionary_service::LookupTuple
     )
 }
 
-fn handle_dict_list(state: &ServerState, args: &Value) -> Result<Value, String> {
-    let user_id = arg_opt_str(args, "userId").unwrap_or_else(|| "me".into());
-    let profile_id = arg_opt_str(args, "profileId").unwrap_or_else(|| "default".into());
-    let list = store::dict_repo::DictRepo::new(&state.db).list_by_profile(&user_id, &profile_id);
+fn handle_dict_list(state: &ServerState, args: &Value, ctx: &Ctx) -> Result<Value, String> {
+    let profile_id = arg_str(args, "profileId", "default");
+    let list = store::dict_repo::DictRepo::new(&state.db)
+        .in_lang(&ctx.lang)
+        .list_by_profile(&ctx.user_id, &profile_id);
     serde_json::to_value(list).map_err(|e| e.to_string())
 }
 
-fn handle_dict_search(state: &ServerState, args: &Value) -> Result<Value, String> {
-    let user_id = arg_opt_str(args, "userId").unwrap_or_else(|| "me".into());
-    let profile_id = arg_opt_str(args, "profileId").unwrap_or_else(|| "default".into());
+fn handle_dict_search(state: &ServerState, args: &Value, ctx: &Ctx) -> Result<Value, String> {
+    let profile_id = arg_str(args, "profileId", "default");
     let query = arg_str(args, "q", "");
-    let list = store::dict_repo::DictRepo::new(&state.db).search(&user_id, &profile_id, &query);
+    let list = store::dict_repo::DictRepo::new(&state.db)
+        .in_lang(&ctx.lang)
+        .search(&ctx.user_id, &profile_id, &query);
     serde_json::to_value(list).map_err(|e| e.to_string())
 }
 
-fn handle_dict_remove(state: &ServerState, args: &Value) -> Result<Value, String> {
-    let user_id = arg_opt_str(args, "userId").unwrap_or_else(|| "me".into());
-    let profile_id = arg_opt_str(args, "profileId").unwrap_or_else(|| "default".into());
+fn handle_dict_remove(state: &ServerState, args: &Value, ctx: &Ctx) -> Result<Value, String> {
+    let profile_id = arg_str(args, "profileId", "default");
     let word = arg_str(args, "word", "");
-    store::dict_repo::DictRepo::new(&state.db).remove(&word, &user_id, &profile_id)?;
+    store::dict_repo::DictRepo::new(&state.db)
+        .in_lang(&ctx.lang)
+        .remove(&word, &ctx.user_id, &profile_id)?;
     Ok(Value::Null)
 }
 

@@ -13,6 +13,55 @@ fn env_path(key: &str, default: &str) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(default))
 }
 
+/// 运维子命令 (G14): `aidulc-server reset-admin <new_password>` —— 忘记管理员口令时
+/// 在容器内本地重置, 不需要删库。不是已知子命令时返回 false (继续启动 HTTP 服务)。
+fn run_cli(db: &store::Db, args: &[String]) -> bool {
+    match args.first().map(|s| s.as_str()) {
+        Some("reset-admin") => {
+            let Some(pw) = args.get(1).map(|s| s.trim().to_string()) else {
+                eprintln!("用法: aidulc-server reset-admin <new_password>");
+                return true;
+            };
+            if pw.chars().count() < 6 {
+                eprintln!("口令至少 6 位");
+                return true;
+            }
+            let repo = store::users_repo::UsersRepo::new(db);
+            let now = store::now_ms_for_store();
+            let mut user = match repo.first_admin().or_else(|| repo.get("me")) {
+                Some(u) => u,
+                None => store::users_repo::UsersRepo::new_member("me", "admin", "admin", now),
+            };
+            user.role = "admin".into();
+            if user.username.trim().is_empty() {
+                user.username = "admin".into();
+            }
+            user.password_hash = aidulc::domain::auth_hash::hash_secret(&pw);
+            user.pin_less = false;
+            user.updated_at = now;
+            match repo.upsert(&user) {
+                Ok(()) => {
+                    let _ = store::sessions_repo::SessionsRepo::new(db)
+                        .revoke_all_for_user(&user.id, now);
+                    println!(
+                        "已重置管理员口令: 账户 id={} 登录名={} (旧设备会话已全部吊销)",
+                        user.id, user.username
+                    );
+                }
+                Err(e) => eprintln!("重置失败: {e}"),
+            }
+            true
+        }
+        Some("--help") | Some("-h") | Some("help") => {
+            println!("aidulc-server —— Aidulc 主控服务端");
+            println!("  (无参数)                     启动 HTTP 服务");
+            println!("  reset-admin <new_password>   重置首个管理员的口令并吊销其设备会话");
+            true
+        }
+        _ => false,
+    }
+}
+
 #[tokio::main]
 async fn main() {
     let data_dir = env_path("AIDULC_DATA_DIR", "/data");
@@ -24,6 +73,12 @@ async fn main() {
 
     let db_path = env_path("AIDULC_DB", &data_dir.join("data.db").to_string_lossy());
     let db = store::Db::open(&db_path.to_string_lossy()).expect("打开 SQLite 失败");
+
+    // 运维子命令只碰数据库, 不启动网络服务。
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    if run_cli(&db, &argv) {
+        return;
+    }
 
     {
         let conn = db.conn.lock().unwrap();
@@ -93,6 +148,18 @@ async fn main() {
         transcode_sem: Arc::new(tokio::sync::Semaphore::new(1)),
         transcode_inflight: std::sync::Mutex::new(std::collections::HashSet::new()),
     });
+
+    // Rev.2 §3.4-6: 已存在的书包也要补转 AAC (导入时预转只覆盖新导入; 13 上存量书
+    // 在升级到带 ffmpeg 的镜像后需要一次补转, 否则 iPhone 会一直显示"准备中")。
+    if state.audio_aac {
+        let editions = store::editions_repo::EditionsRepo::new(&state.db).list();
+        for e in editions {
+            let pack = std::path::PathBuf::from(&e.pack_dir);
+            if pack.join("audio").is_dir() {
+                server::audio::spawn_book(state.clone(), &e.id, &pack);
+            }
+        }
+    }
 
     // Rev.2 §3.5-2: 清扫上次异常退出留下的上传临时文件/staging/.trash
     server::sweep_upload_artifacts(&state.paths.data_dir, &state.cfg.out_dir);

@@ -7,11 +7,35 @@ use rusqlite::params;
 
 pub struct DictRepo<'a> {
     db: &'a Db,
+    /// v41: 语种视图。默认 'en'; 多语种用 `in_lang()` 派生 (既有调用点无需改签名)。
+    lang: String,
 }
 
 impl<'a> DictRepo<'a> {
     pub fn new(db: &'a Db) -> Self {
-        Self { db }
+        Self {
+            db,
+            lang: "en".to_string(),
+        }
+    }
+
+    /// 同一张 db 上的语种视图。
+    pub fn in_lang(&self, lang: &str) -> Self {
+        Self {
+            db: self.db,
+            lang: crate::store::vocab_repo::normalize_lang(lang),
+        }
+    }
+
+    /// key = {user}:{profile}:{lang}:{lemma} (v41 起含语种; 与 vocab_repo 同一约定)。
+    fn full_key(&self, user_id: &str, profile_id: &str, key: &str) -> String {
+        format!(
+            "{}:{}:{}:{}",
+            user_id,
+            profile_id,
+            self.lang,
+            key.to_lowercase()
+        )
     }
 
     pub fn upsert(
@@ -32,13 +56,13 @@ impl<'a> DictRepo<'a> {
             .and_then(|w| w.as_str())
             .unwrap_or(key)
             .to_lowercase();
-        let full_key = format!("{}:{}:{}", user_id, profile_id, key.to_lowercase());
+        let full_key = self.full_key(user_id, profile_id, key);
         conn.execute(
-            "INSERT INTO dictionary (key, word, lemma, pos, payload, profile_id, user_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            "INSERT INTO dictionary (key, word, lemma, pos, payload, profile_id, user_id, lang)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              ON CONFLICT(key) DO UPDATE SET
                 word = excluded.word, lemma = excluded.lemma, pos = excluded.pos,
-                payload = excluded.payload",
+                payload = excluded.payload, lang = excluded.lang",
             params![
                 full_key,
                 word,
@@ -46,7 +70,8 @@ impl<'a> DictRepo<'a> {
                 payload.get("pos").and_then(|p| p.as_str()).unwrap_or(""),
                 serde_json::to_string(payload).unwrap_or_else(|_| "{}".to_string()),
                 profile_id,
-                user_id
+                user_id,
+                self.lang
             ],
         )
         .map_err(|e| format!("写词典失败: {e}"))?;
@@ -54,7 +79,7 @@ impl<'a> DictRepo<'a> {
     }
 
     pub fn get(&self, key: &str, user_id: &str, profile_id: &str) -> Option<serde_json::Value> {
-        let full_key = format!("{}:{}:{}", user_id, profile_id, key.to_lowercase());
+        let full_key = self.full_key(user_id, profile_id, key);
         let conn = self.db.conn.lock_or_recover();
         conn.query_row(
             "SELECT payload FROM dictionary WHERE key = ?1",
@@ -75,9 +100,9 @@ impl<'a> DictRepo<'a> {
     ) -> Vec<(String, serde_json::Value)> {
         let conn = self.db.conn.lock_or_recover();
         let mut stmt = conn
-            .prepare("SELECT lemma, payload FROM dictionary WHERE user_id = ?1 AND profile_id = ?2 ORDER BY lemma")
+            .prepare("SELECT lemma, payload FROM dictionary WHERE user_id = ?1 AND profile_id = ?2 AND lang = ?3 ORDER BY lemma")
             .unwrap();
-        stmt.query_map(params![user_id, profile_id], |r| {
+        stmt.query_map(params![user_id, profile_id, self.lang], |r| {
             let lemma: String = r.get(0)?;
             let payload: String = r.get(1)?;
             Ok((
@@ -100,9 +125,9 @@ impl<'a> DictRepo<'a> {
         let conn = self.db.conn.lock_or_recover();
         let like = format!("%{}%", q.to_lowercase());
         let mut stmt = conn
-            .prepare("SELECT lemma, payload FROM dictionary WHERE user_id = ?1 AND profile_id = ?2 AND lemma LIKE ?3 ORDER BY lemma")
+            .prepare("SELECT lemma, payload FROM dictionary WHERE user_id = ?1 AND profile_id = ?2 AND lang = ?3 AND lemma LIKE ?4 ORDER BY lemma")
             .unwrap();
-        stmt.query_map(params![user_id, profile_id, like], |r| {
+        stmt.query_map(params![user_id, profile_id, self.lang, like], |r| {
             let lemma: String = r.get(0)?;
             let payload: String = r.get(1)?;
             Ok((
@@ -117,7 +142,7 @@ impl<'a> DictRepo<'a> {
 
     /// I-A: 删除条目
     pub fn remove(&self, key: &str, user_id: &str, profile_id: &str) -> Result<(), String> {
-        let full_key = format!("{}:{}:{}", user_id, profile_id, key.to_lowercase());
+        let full_key = self.full_key(user_id, profile_id, key);
         let conn = self.db.conn.lock_or_recover();
         conn.execute("DELETE FROM dictionary WHERE key = ?1", [&full_key])
             .map_err(|e| format!("删词典条目失败: {e}"))?;

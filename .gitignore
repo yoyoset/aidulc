@@ -51,8 +51,6 @@ cloud/mobile/.last-deployed-version
 cloud/worker/.wrangler/
 cloud/mobile/.wrangler/
 
-# graft's local graph cache — regenerable, not committed (run `graft build`).
-graft/
 
 # 测试临时产物 (test_epub_health_classify 造 fixture 时留下的)
 prep/tests/_tmp_health_test/

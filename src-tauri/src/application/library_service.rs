@@ -199,6 +199,9 @@ pub fn register_book(
         updated_at: now,
         origin_id: None,
         content_sha256: None,
+        tags: Vec::new(),
+        author: String::new(),
+        pack_size_bytes: 0,
     };
     if repo.upsert(&edition).is_err() {
         return None;

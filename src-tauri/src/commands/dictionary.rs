@@ -34,7 +34,8 @@ pub async fn word_lookup(
     }
 
     // 1. 本地命中(个人缓存, 含语境例句) → 直接返回 (纯 DB 读, 快)
-    if let Some(local) = dictionary_service::lookup_local(db.inner(), &user_id, &profile_id, &key)?
+    if let Some(local) =
+        dictionary_service::lookup_local(db.inner(), &user_id, &profile_id, &key, "en")?
     {
         crate::infrastructure::log::info("cmd", "exit: word_lookup (local hit)");
         return serde_json::to_value(local).map_err(|e| e.to_string());
@@ -43,7 +44,7 @@ pub async fn word_lookup(
     // 2. 全局词典基底命中(种子+积累, 无语境例句) → 除非用户主动要"结合这句话
     // 再讲一下"(force_llm), 否则直接返回, 瞬时且完全不碰 GPU。
     if !force_llm {
-        if let Some(base) = dictionary_service::lookup_base(db.inner(), &user_id, &key) {
+        if let Some(base) = dictionary_service::lookup_base(db.inner(), &user_id, &key, "en") {
             crate::infrastructure::log::info("cmd", "exit: word_lookup (base hit)");
             return serde_json::to_value(base).map_err(|e| e.to_string());
         }
@@ -87,7 +88,7 @@ pub async fn word_lookup(
     // 写进个人缓存或共享基底, 否则第一次失败就会把失败原因永久缓存成"词义"。
     let (succeeded, tuple) = daemon_result;
     let result = if succeeded {
-        dictionary_service::persist_llm(db.inner(), &user_id, &profile_id, &key, tuple)?
+        dictionary_service::persist_llm(db.inner(), &user_id, &profile_id, &key, tuple, "en")?
     } else {
         dictionary_service::unsaved_llm_lookup(&key, tuple)
     };
@@ -174,6 +175,8 @@ pub async fn word_lookup_online(
             &cfg.online_model,
             &w,
             &ctx,
+            "en",
+            "zh-CN",
         )
     })
     .await
@@ -222,6 +225,7 @@ pub fn word_lookup_online_confirm(
             req.usage,
             req.phrases,
         ),
+        "en",
     )
 }
 

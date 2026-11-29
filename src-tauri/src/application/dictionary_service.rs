@@ -67,29 +67,32 @@ pub fn lookup(
     word: &str,
     context: &str,
     lookup_llm: &LookupFn,
+    lang: &str,
 ) -> Result<WordLookup, String> {
     let key = word.trim().to_lowercase();
     if key.is_empty() {
         return Err("空词".into());
     }
     // 1. 本地命中
-    if let Some(r) = lookup_local(db, user_id, profile_id, &key)? {
+    if let Some(r) = lookup_local(db, user_id, profile_id, &key, lang)? {
         return Ok(r);
     }
     // 2. LLM 补全 + 沉淀词典 (不自动进生词本)
     let tuple = lookup_llm(&key, context)?;
-    persist_llm(db, user_id, profile_id, &key, tuple)
+    persist_llm(db, user_id, profile_id, &key, tuple, lang)
 }
 
 /// K2 (2026-08-11): 只做本地词典命中查询 (纯 DB 读, 快), 未命中返回 None。
 /// 从 lookup 拆出, 让异步命令可以把"慢的 LLM 调用"单独丢进 spawn_blocking。
+/// v41: `lang` 决定查哪个语种的个人词典/生词本 (英语书查 pain 不会再串到法语)。
 pub fn lookup_local(
     db: &Db,
     user_id: &str,
     profile_id: &str,
     key: &str,
+    lang: &str,
 ) -> Result<Option<WordLookup>, String> {
-    let repo = DictRepo::new(db);
+    let repo = DictRepo::new(db).in_lang(lang);
     if let Some(payload) = repo.get(key, user_id, profile_id) {
         let meanings = payload
             .get("meanings")
@@ -108,7 +111,7 @@ pub fn lookup_local(
             });
         // K21 (2026-08-14): 查生词本要看固定的 VOCAB_PROFILE_ID, 不是当前阅读档案的 profile_id
         // (否则同一个词, 用不同档案读的书查词时会显示"未加入生词本", 其实已经存过)。
-        let vocab_repo = VocabRepo::new(db);
+        let vocab_repo = VocabRepo::new(db).in_lang(lang);
         let in_vocab = vocab_repo
             .get(user_id, crate::domain::vocab::VOCAB_PROFILE_ID, key)
             .is_some();
@@ -172,9 +175,9 @@ pub fn lookup_local(
 /// 稳定字段, 不分 user/profile)。只有 pos/phonetic/meanings/phrases——例句/用法
 /// 这些语境相关字段这一层天然给不出, 前端看到 `source==='base'` 该显示"结合这句
 /// 话再讲一下"这个手动按钮(见 dictionary_panel.js), 而不是当作查词已经完整。
-pub fn lookup_base(db: &Db, user_id: &str, key: &str) -> Option<WordLookup> {
+pub fn lookup_base(db: &Db, user_id: &str, key: &str, lang: &str) -> Option<WordLookup> {
     let entry = DictBaseRepo::new(db).get(key)?;
-    let vocab_repo = VocabRepo::new(db);
+    let vocab_repo = VocabRepo::new(db).in_lang(lang);
     let in_vocab = vocab_repo
         .get(user_id, crate::domain::vocab::VOCAB_PROFILE_ID, key)
         .is_some();
@@ -204,6 +207,7 @@ pub fn persist_llm(
     profile_id: &str,
     key: &str,
     tuple: LookupTuple,
+    lang: &str,
 ) -> Result<WordLookup, String> {
     let (pos, phonetic, meanings, examples, example_zh, usage, phrases) = tuple.clone();
     let payload = serde_json::json!({
@@ -214,7 +218,7 @@ pub fn persist_llm(
         "createdAt": crate::store::now_ms_for_store(),
         "updatedAt": crate::store::now_ms_for_store(),
     });
-    let repo = DictRepo::new(db);
+    let repo = DictRepo::new(db).in_lang(lang);
     let _ = repo.upsert(key, &payload, user_id, profile_id); // 沉淀失败不阻断 (词典是缓存性质)
                                                              // 2026-08-21: 稳定字段(跟哪句话无关的"这个词是什么意思")并入全局基底——
                                                              // 这就是"查词也能填充基底"。例句/用法留在上面的个人缓存里, 不进基底
@@ -267,6 +271,7 @@ pub fn persist_online(
     profile_id: &str,
     key: &str,
     (pos, phonetic, meanings, examples, example_zh, usage, phrases): LookupTuple,
+    lang: &str,
 ) -> Result<(), String> {
     let payload = serde_json::json!({
         "word": key, "lemma": key, "pos": pos, "phonetic": phonetic,
@@ -276,7 +281,9 @@ pub fn persist_online(
         "createdAt": crate::store::now_ms_for_store(),
         "updatedAt": crate::store::now_ms_for_store(),
     });
-    DictRepo::new(db).upsert(key, &payload, user_id, profile_id)
+    DictRepo::new(db)
+        .in_lang(lang)
+        .upsert(key, &payload, user_id, profile_id)
 }
 
 /// V4 (2026-08-09): 来源定位 (从哪本书哪章哪句划出来的)。打包成结构体避免
@@ -299,8 +306,9 @@ pub fn add_to_vocab(
     word: &str,
     context: Option<String>,
     source: SourceLocation,
+    lang: &str,
 ) -> Result<serde_json::Value, String> {
-    let repo = DictRepo::new(db);
+    let repo = DictRepo::new(db).in_lang(lang);
     let key = word.trim().to_lowercase();
     // 2026-08-21: 个人缓存没有时退回查全局基底(ECDICT 种子/别的 profile 积累的
     // 结果)取 pos/phonetic/meanings, 避免"基底明明查得到、生词本却是空白"这种
@@ -321,10 +329,12 @@ pub fn add_to_vocab(
     // 一律用固定的 VOCAB_PROFILE_ID, 换书换档案不会让已存的生词"看不见"。dictionary 表
     // (上面 payload)缓存的是释义文本, 不同档案讲解深浅确实该分开存, 继续用 profile_id。
     let old_context = VocabRepo::new(db)
+        .in_lang(lang)
         .get(user_id, crate::domain::vocab::VOCAB_PROFILE_ID, &key)
         .map(|e| e.context)
         .unwrap_or_default();
     let entry = crate::domain::vocab::VocabEntry {
+        lang: crate::store::vocab_repo::normalize_lang(lang),
         word: payload
             .get("word")
             .and_then(|w| w.as_str())
@@ -376,7 +386,7 @@ pub fn add_to_vocab(
         chapter_index: source.chapter_index,
         sentence_index: source.sentence_index,
     };
-    let vocab = VocabRepo::new(db);
+    let vocab = VocabRepo::new(db).in_lang(lang);
     vocab.upsert_content(entry, user_id, crate::domain::vocab::VOCAB_PROFILE_ID)?;
     // H5 (2026-08-11): 入库侧词频门槛 —— **默认不拦、只提示**。词在档案对应阈值内
     // (成人 top3000 / 儿童 top2000) → common_word: true, 前端 toast 提示"这词很常见, 确定
@@ -444,7 +454,7 @@ mod tests {
             "default",
         )
         .unwrap();
-        let r = lookup(&db, "me", "default", "Bank", "ctx", &fake_llm).unwrap();
+        let r = lookup(&db, "me", "default", "Bank", "ctx", &fake_llm, "en").unwrap();
         assert_eq!(r.source, "local");
         assert_eq!(r.meanings, vec!["银行"]);
         assert!(!r.in_vocab);
@@ -453,7 +463,7 @@ mod tests {
     #[test]
     fn llm_fallback_populates_and_persists() {
         let db = temp_db();
-        let r = lookup(&db, "me", "default", "zebra", "ctx", &fake_llm).unwrap();
+        let r = lookup(&db, "me", "default", "zebra", "ctx", &fake_llm, "en").unwrap();
         assert_eq!(r.source, "llm");
         assert_eq!(r.pos, "NOUN");
         // 已沉淀
@@ -464,7 +474,7 @@ mod tests {
     #[test]
     fn llm_fallback_never_auto_adds_vocab() {
         let db = temp_db();
-        lookup(&db, "me", "default", "zebra", "ctx", &fake_llm).unwrap();
+        lookup(&db, "me", "default", "zebra", "ctx", &fake_llm, "en").unwrap();
         let vocab = VocabRepo::new(&db);
         assert!(
             vocab.get("me", "default", "zebra").is_none(),
@@ -475,7 +485,7 @@ mod tests {
     #[test]
     fn add_to_vocab_explicit() {
         let db = temp_db();
-        let r = lookup(&db, "me", "default", "zebra", "ctx", &fake_llm).unwrap();
+        let r = lookup(&db, "me", "default", "zebra", "ctx", &fake_llm, "en").unwrap();
         assert!(!r.in_vocab);
         add_to_vocab(
             &db,
@@ -484,6 +494,7 @@ mod tests {
             "zebra",
             None,
             SourceLocation::default(),
+            "en",
         )
         .unwrap();
         let vocab = VocabRepo::new(&db);
@@ -504,6 +515,7 @@ mod tests {
             "gutter",
             Some("She watched the water in the gutters.".into()),
             SourceLocation::default(),
+            "en",
         )
         .unwrap();
         let vocab = VocabRepo::new(&db);
@@ -517,6 +529,7 @@ mod tests {
             "gutter",
             None,
             SourceLocation::default(),
+            "en",
         )
         .unwrap();
         let got2 = vocab.get("me", "default", "gutter").expect("词应在");
@@ -541,6 +554,7 @@ mod tests {
                 chapter_index: Some(3),
                 sentence_index: Some(12),
             },
+            "en",
         )
         .unwrap();
         let vocab = VocabRepo::new(&db);
@@ -561,6 +575,7 @@ mod tests {
             "plain",
             None,
             SourceLocation::default(),
+            "en",
         )
         .unwrap();
         let got = VocabRepo::new(&db)
@@ -582,6 +597,7 @@ mod tests {
             "gutter",
             None,
             SourceLocation::default(),
+            "en",
         )
         .unwrap();
         add_to_vocab(
@@ -591,6 +607,7 @@ mod tests {
             "gutter",
             None,
             SourceLocation::default(),
+            "en",
         )
         .unwrap();
         let vocab = VocabRepo::new(&db);
@@ -612,7 +629,7 @@ mod tests {
                 &["zebra crossing".to_string()],
             )
             .unwrap();
-        let r = lookup_base(&db, "me", "zebra").expect("应命中基底");
+        let r = lookup_base(&db, "me", "zebra", "en").expect("应命中基底");
         assert_eq!(r.source, "base");
         assert_eq!(r.meanings, vec!["斑马"]);
         assert_eq!(r.phrases, vec!["zebra crossing"]);
@@ -660,14 +677,14 @@ mod tests {
     #[test]
     fn lookup_base_miss_returns_none() {
         let db = temp_db();
-        assert!(lookup_base(&db, "me", "nonexistentword123").is_none());
+        assert!(lookup_base(&db, "me", "nonexistentword123", "en").is_none());
     }
 
     #[test]
     fn persist_llm_also_fills_dict_base() {
         // 2026-08-21 核心诉求: 查词要能填充基底, 不止写个人缓存。
         let db = temp_db();
-        lookup(&db, "me", "default", "zebra", "ctx", &fake_llm).unwrap();
+        lookup(&db, "me", "default", "zebra", "ctx", &fake_llm, "en").unwrap();
         let base = DictBaseRepo::new(&db).get("zebra").expect("应写入基底");
         assert_eq!(base.source, "llm");
         assert_eq!(base.pos, "NOUN");
@@ -692,6 +709,7 @@ mod tests {
                 "用法".into(),
                 vec!["搭配".into()],
             ),
+            "en",
         )
         .unwrap();
         let cached = DictRepo::new(&db).get("zebra", "me", "default").unwrap();
@@ -721,6 +739,7 @@ mod tests {
             "gutter",
             Some("ctx".into()),
             SourceLocation::default(),
+            "en",
         )
         .unwrap();
         let got = VocabRepo::new(&db).get("me", "default", "gutter").unwrap();
@@ -731,6 +750,6 @@ mod tests {
     #[test]
     fn empty_word_rejected() {
         let db = temp_db();
-        assert!(lookup(&db, "me", "default", "  ", "ctx", &fake_llm).is_err());
+        assert!(lookup(&db, "me", "default", "  ", "ctx", &fake_llm, "en").is_err());
     }
 }

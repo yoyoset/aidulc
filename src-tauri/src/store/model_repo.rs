@@ -289,6 +289,9 @@ mod tests {
             updated_at: 1,
             origin_id: None,
             content_sha256: None,
+            tags: Vec::new(),
+            author: String::new(),
+            pack_size_bytes: 0,
         };
         EditionsRepo::new(db).upsert(&edition).unwrap();
     }

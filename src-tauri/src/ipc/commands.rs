@@ -59,12 +59,11 @@ pub fn users_create(db: State<Db>, name: String) -> Result<serde_json::Value, St
             .map(|d| d.subsec_nanos() as u64)
             .unwrap_or(0)
     );
-    let user = crate::store::users_repo::User {
-        id,
-        name,
-        created_at: now,
-        updated_at: now,
-    };
+    let user = crate::store::users_repo::UsersRepo::from_json_value(
+        &id,
+        &serde_json::json!({ "username": id, "name": name }),
+        now,
+    );
     let repo = crate::store::users_repo::UsersRepo::new(db.inner());
     repo.upsert(&user)?;
     serde_json::to_value(&user).map_err(|e| e.to_string())
@@ -225,7 +224,11 @@ pub fn transfer_export(
     db: State<Db>,
     scope: Option<Vec<String>>,
 ) -> Result<serde_json::Value, String> {
-    crate::application::transfer_service::export_aidu_data_scoped(db.inner(), scope.as_deref())
+    crate::application::transfer_service::export_aidu_data_scoped(
+        db.inner(),
+        crate::store::users_repo::DEFAULT_USER_ID,
+        scope.as_deref(),
+    )
 }
 
 #[tauri::command]
@@ -233,5 +236,10 @@ pub fn transfer_import(
     db: State<Db>,
     backup: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    crate::application::transfer_service::import_aidu_data(db.inner(), &backup)
+    // 桌面端仍是单用户本机库: 导入落到默认账户。
+    crate::application::transfer_service::import_aidu_data(
+        db.inner(),
+        &backup,
+        crate::store::users_repo::DEFAULT_USER_ID,
+    )
 }

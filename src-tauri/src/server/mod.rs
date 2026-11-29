@@ -9,8 +9,12 @@ pub mod dispatch_sync;
 pub mod dispatch_system;
 pub mod dispatch_vocab;
 pub mod media;
+pub mod v1_admin;
 pub mod v1_books;
+pub mod v1_catalog;
 pub mod v1_data;
+pub mod v1_study;
+pub mod v1_sync;
 
 use axum::{
     extract::{DefaultBodyLimit, Extension, Path as AxumPath, State},
@@ -152,10 +156,9 @@ pub fn sweep_upload_artifacts(data_dir: &std::path::Path, out_dir: &std::path::P
 
 pub fn build_router(state: Arc<ServerState>, reader_dir: PathBuf) -> Router {
     let api_routes = Router::new()
+        .merge(auth::router())
         .route("/api/health", get(handle_health))
         .route("/api/capabilities", get(handle_capabilities))
-        .route("/api/auth/login", post(auth::handle_login))
-        .route("/api/auth/logout", post(auth::handle_logout))
         .route("/api/events", get(handle_events))
         .route("/api/invoke/:cmd", post(handle_invoke))
         .route(
@@ -171,6 +174,43 @@ pub fn build_router(state: Arc<ServerState>, reader_dir: PathBuf) -> Router {
             "/api/transfer/import",
             post(media::import_transfer).layer(DefaultBodyLimit::max(64 * 1024 * 1024)),
         )
+        // ---- Aidulc 2.0 主控网关 (/api/v1) ----
+        // 书单 (按账户 languages/allowed_tags 过滤) + 整书离线包清单
+        .route("/api/v1/catalog", get(v1_catalog::get_catalog))
+        .route("/api/v1/books/:id/bundle", get(v1_catalog::get_bundle))
+        // 多设备增量同步 (拉取 / Outbox 回传)
+        .route("/api/v1/sync", get(v1_sync::pull).post(v1_sync::push))
+        // 多语种查词 (个人词典 → 同语种基底 → 在线 AI 代调)
+        .route("/api/v1/dict/lookup", post(v1_study::lookup))
+        // 阅读中一键 AI 精析 (俚语/语法/母语用法)
+        .route(
+            "/api/v1/study/analyze",
+            post(v1_study::analyze).layer(DefaultBodyLimit::max(1024 * 1024)),
+        )
+        // 制片端查重摘要 (只含书名/语种/标签/sha256, 不含任何个人数据)
+        .route("/api/v1/books/manifest", get(v1_books::manifest))
+        // 管理面板 (#/dashboard)
+        .route(
+            "/api/v1/admin/users",
+            get(v1_admin::list_users).post(v1_admin::create_user),
+        )
+        .route(
+            "/api/v1/admin/users/:id",
+            axum::routing::patch(v1_admin::update_user).delete(v1_admin::delete_user),
+        )
+        .route(
+            "/api/v1/admin/keys",
+            get(v1_admin::list_keys).post(v1_admin::create_key),
+        )
+        .route(
+            "/api/v1/admin/keys/:id",
+            axum::routing::delete(v1_admin::revoke_key),
+        )
+        .route(
+            "/api/v1/admin/books/:id",
+            axum::routing::patch(v1_admin::update_book),
+        )
+        .route("/api/v1/admin/backup", get(v1_admin::backup))
         // Rev.2 §3.5 / §五: 外部客户端稳定契约 (备料台推书 / App 读清单)
         .route("/api/v1/books", get(v1_books::list_books))
         .route(
@@ -179,7 +219,7 @@ pub fn build_router(state: Arc<ServerState>, reader_dir: PathBuf) -> Router {
                 .delete(v1_books::delete_book)
                 .layer(DefaultBodyLimit::max(1024 * 1024 * 1024)),
         )
-        // Phase 4: 外部客户端阅读数据 / 查词 / AI 代调
+        // Phase 4: 外部客户端阅读数据 / 生词 / AI 代调
         .route(
             "/api/v1/reading/:id",
             get(v1_data::get_reading).put(v1_data::put_reading),
@@ -188,7 +228,6 @@ pub fn build_router(state: Arc<ServerState>, reader_dir: PathBuf) -> Router {
             "/api/v1/vocab",
             get(v1_data::get_vocab).post(v1_data::post_vocab),
         )
-        .route("/api/v1/dict/lookup", post(v1_data::lookup_dict))
         .route(
             "/api/v1/ai/chat",
             post(v1_data::ai_chat).layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
@@ -257,13 +296,26 @@ async fn handle_invoke(
             })),
         );
     }
+    // 2.0: 个人数据命令必须绑定真实账户 (Ingest Key 不能读别人的进度/生词)。
+    if acl::required(&cmd) == acl::Access::Reader && principal.user_id.is_none() {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "ok": false,
+                "error": "推书密钥不能读写个人阅读数据",
+                "error_code": "FORBIDDEN",
+            })),
+        );
+    }
     let args = body.map(|b| b.0).unwrap_or_else(|| json!({}));
+    // 身份与语种只从会话/账户来 —— 请求参数里的 userId 被彻底忽略 (G2)。
+    let ctx = auth::Ctx::for_principal(&state, &principal, &args);
     let state_clone = state.clone();
     let cmd_clone = cmd.clone();
     let scope = principal.scope.as_str();
 
     let res = tokio::task::spawn_blocking(move || {
-        dispatch_command(&state_clone, &cmd_clone, &args, scope)
+        dispatch_command(&state_clone, &cmd_clone, &args, &ctx, scope)
     })
     .await
     .unwrap_or_else(|e| Err(CmdError::from(format!("命令执行异常: {e}"))));
@@ -284,21 +336,22 @@ fn dispatch_command(
     state: &ServerState,
     cmd: &str,
     args: &Value,
+    ctx: &auth::Ctx,
     scope: &'static str,
 ) -> CmdResult {
-    if let Some(r) = dispatch_read::try_dispatch(state, cmd, args) {
+    if let Some(r) = dispatch_read::try_dispatch(state, cmd, args, ctx) {
         return r.map_err(CmdError::from);
     }
-    if let Some(r) = dispatch_dict::try_dispatch(state, cmd, args) {
+    if let Some(r) = dispatch_dict::try_dispatch(state, cmd, args, ctx) {
         return r;
     }
-    if let Some(r) = dispatch_vocab::try_dispatch(state, cmd, args) {
+    if let Some(r) = dispatch_vocab::try_dispatch(state, cmd, args, ctx) {
         return r.map_err(CmdError::from);
     }
-    if let Some(r) = dispatch_system::try_dispatch(state, cmd, args) {
+    if let Some(r) = dispatch_system::try_dispatch(state, cmd, args, ctx) {
         return r.map_err(CmdError::from);
     }
-    if let Some(r) = dispatch_sync::try_dispatch(state, cmd, args) {
+    if let Some(r) = dispatch_sync::try_dispatch(state, cmd, args, ctx) {
         return r.map_err(CmdError::from);
     }
     match cmd {
@@ -317,7 +370,13 @@ fn dispatch_command(
             let scope_str = arg_str(args, "scope", "reader");
             let scope = acl::Scope::parse(&scope_str)
                 .ok_or_else(|| CmdError::from("未知作用域 (只支持 reader / push)"))?;
-            auth::api_pairing_create(state, &arg_str(args, "name", ""), scope)
+            let user_id = arg_str(args, "userId", "");
+            let user_id = if user_id.is_empty() {
+                ctx.user_id.clone()
+            } else {
+                user_id
+            };
+            auth::api_pairing_create(state, &arg_str(args, "name", ""), scope, &user_id)
                 .map_err(CmdError::from)
         }
         "app_version" => Ok(json!(env!("CARGO_PKG_VERSION"))),

@@ -24,11 +24,8 @@ pub fn cleanup_orphans(db: &store::Db) -> Result<(), String> {
             [],
         )
         .map_err(|e| e.to_string())?;
-        conn.execute(
-            "DELETE FROM highlights WHERE book_key NOT IN (SELECT id FROM editions)",
-            [],
-        )
-        .map_err(|e| e.to_string())?;
+        // 2.0 (G12): highlights 是跨书学习笔记库, 不属于"可清理的孤儿数据" ——
+        // 原书没了笔记也要留着 (卡片自带书名/原句/译文快照)。
         conn.execute(
             "DELETE FROM timing_offsets WHERE edition_id NOT IN (SELECT id FROM editions)",
             [],
@@ -149,8 +146,11 @@ pub fn delete_edition(db: &store::Db, edition_id: &str) -> Result<Vec<String>, S
             .map_err(|e| e.to_string())?;
         conn.execute("DELETE FROM reading_daily WHERE book_key=?1", [edition_id])
             .map_err(|e| e.to_string())?;
-        conn.execute("DELETE FROM highlights WHERE book_key=?1", [edition_id])
-            .map_err(|e| e.to_string())?;
+        // G12 (2026-11-29, 2.0): **绝不**级联删 highlights —— 摘录在 v41 起是跨书学习
+        // 笔记库, 笔记里冗余保存了 book_title/selected_text/translation 快照, 原书删除后
+        // 卡片依然完整可用。旧行为是"管理员撤下一本旧书, 全家整理进学习中心的金句/
+        // 短语/语法笔记瞬间清空", 属灾难级误删 (有单测锁定现在的行为)。
+        // vocab 本来就与书无关 (没有 book_key 列), 也不会被删。
         // 2026-08-31: 时间轴校准锚点跟着成品走, 删成品必须一起删 —— 否则删书重导后
         // 旧锚点会被新 edition_id 之外的孤儿行永久堆在库里 (无限成长)。
         conn.execute(
@@ -384,6 +384,9 @@ mod tests {
                 updated_at: 1,
                 origin_id: None,
                 content_sha256: None,
+                tags: Vec::new(),
+                author: String::new(),
+                pack_size_bytes: 0,
             })
             .unwrap();
         let c = db.conn.lock().unwrap();
@@ -401,7 +404,6 @@ mod tests {
         for (t, key) in [
             ("reading_state", "book_key"),
             ("reading_daily", "book_key"),
-            ("highlights", "book_key"),
             ("jobs", "edition_id"),
         ] {
             assert_eq!(
@@ -414,6 +416,17 @@ mod tests {
                 0
             );
         }
+        // G12: 删书绝不级联删学习笔记 (笔记是跨书资产, 卡片自带原句/译文快照)。
+        assert_eq!(
+            c.query_row(
+                "SELECT count(*) FROM highlights WHERE book_key='e'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            1,
+            "删成品后学习笔记必须保留"
+        );
     }
 
     #[test]
@@ -512,6 +525,9 @@ mod tests {
                 updated_at: 1,
                 origin_id: None,
                 content_sha256: None,
+                tags: Vec::new(),
+                author: String::new(),
+                pack_size_bytes: 0,
             })
             .unwrap();
         }

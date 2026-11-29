@@ -16,6 +16,19 @@ use rusqlite::params;
 
 pub struct VocabRepo<'a> {
     db: &'a Db,
+    /// v41: 语种。默认 "en" (存量数据全是英语), 多语种路径用 `in_lang()` 派生。
+    lang: String,
+}
+
+/// 语种代码归一: 空/未知一律回落到 'en' (存量数据语义), 全小写 (en-US → en-us 只会
+/// 出现在 UI 层, 存储层统一用小写短码)。
+pub fn normalize_lang(lang: &str) -> String {
+    let l = lang.trim().to_lowercase();
+    if l.is_empty() {
+        "en".to_string()
+    } else {
+        l
+    }
 }
 
 /// SRS 字段 (content upsert 时保留旧值)
@@ -31,13 +44,36 @@ const SRS_FIELDS: [&str; 7] = [
 
 impl<'a> VocabRepo<'a> {
     pub fn new(db: &'a Db) -> Self {
-        Self { db }
+        Self {
+            db,
+            lang: "en".to_string(),
+        }
     }
 
-    /// V1 (2026-08-09): key = {user}:{profile}:{lemma}。user 维度加入后, 同 profile
-    /// 不同用户的词不再撞主键 (迁移 v20 已把存量 key 重写成 me:profile:lemma)。
-    fn full_key(user_id: &str, profile_id: &str, lemma: &str) -> String {
-        format!("{}:{}:{}", user_id, profile_id, lemma.to_lowercase())
+    /// 同一张 db 上的语种视图。所有既有调用点 (英语) 不需要改签名。
+    pub fn in_lang(&self, lang: &str) -> Self {
+        Self {
+            db: self.db,
+            lang: normalize_lang(lang),
+        }
+    }
+
+    pub fn lang(&self) -> &str {
+        &self.lang
+    }
+
+    /// v41: key = {user}:{profile}:{lang}:{lemma}。语种段是新增的隔离维度 ——
+    /// 法语 chat (猫) 与英语 chat (聊天) 因此不会再撞主键覆盖 (G5)。
+    /// profile 段保留: 存量 profile 分区若直接丢弃会撞主键; 应用层已统一用
+    /// VOCAB_PROFILE_ID 读写, 实际形态就是 me:default:en:word。
+    fn full_key(&self, user_id: &str, profile_id: &str, lemma: &str) -> String {
+        format!(
+            "{}:{}:{}:{}",
+            user_id,
+            profile_id,
+            self.lang,
+            lemma.to_lowercase()
+        )
     }
 
     /// content upsert: 保留旧 SRS (M1 语义, 与 aidu vocabService.updateEntry 对齐)
@@ -50,7 +86,10 @@ impl<'a> VocabRepo<'a> {
         let Some(norm) = normalize_vocab_entry(e) else {
             return Err("条目缺 word 和 lemma".into());
         };
-        let key = Self::full_key(user_id, profile_id, &norm.lemma);
+        let mut norm = norm;
+        // 语种以"当前视图"为准, 保证 payload 与 lang 列/主键一致。
+        norm.lang = self.lang.clone();
+        let key = self.full_key(user_id, profile_id, &norm.lemma);
         let now = crate::store::now_ms_for_store();
         let conn = self.db.conn.lock_or_recover();
 
@@ -79,8 +118,8 @@ impl<'a> VocabRepo<'a> {
         conn.execute(
             "INSERT INTO vocab (key, word, lemma, pos, meaning, sense_id, phonetic, context, level,
                                 collocations, stage, interval_days, ease_factor, next_review, reviews,
-                                added_at, updated_at, profile_id, user_id, payload)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
+                                added_at, updated_at, profile_id, user_id, payload, lang)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
              ON CONFLICT(key) DO UPDATE SET
                 word = excluded.word, pos = excluded.pos, meaning = excluded.meaning,
                 sense_id = excluded.sense_id, phonetic = excluded.phonetic, context = excluded.context,
@@ -111,6 +150,7 @@ impl<'a> VocabRepo<'a> {
                 profile_id,
                 user_id,
                 serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string()),
+                self.lang,
             ],
         )
         .map_err(|e| format!("写入 vocab 失败: {e}"))?;
@@ -128,15 +168,18 @@ impl<'a> VocabRepo<'a> {
         let Some(norm) = normalize_vocab_entry(e) else {
             return Err("条目缺 word 和 lemma".into());
         };
-        let key = Self::full_key(user_id, profile_id, &norm.lemma);
+        let mut norm = norm;
+        // 语种以"当前视图"为准, 保证 payload 与 lang 列/主键一致。
+        norm.lang = self.lang.clone();
+        let key = self.full_key(user_id, profile_id, &norm.lemma);
         let now = crate::store::now_ms_for_store();
         let payload = serde_json::to_value(&norm).unwrap_or(serde_json::Value::Null);
         let conn = self.db.conn.lock_or_recover();
         conn.execute(
             "INSERT INTO vocab (key, word, lemma, pos, meaning, sense_id, phonetic, context, level,
                                 collocations, stage, interval_days, ease_factor, next_review, reviews,
-                                added_at, updated_at, profile_id, user_id, payload)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
+                                added_at, updated_at, profile_id, user_id, payload, lang)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
              ON CONFLICT(key) DO UPDATE SET
                 word = excluded.word, lemma = excluded.lemma, pos = excluded.pos,
                 meaning = excluded.meaning, sense_id = excluded.sense_id,
@@ -153,6 +196,7 @@ impl<'a> VocabRepo<'a> {
                 norm.stage, norm.interval, norm.ease_factor, norm.next_review, norm.reviews,
                 norm.added_at, now, profile_id, user_id,
                 serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string()),
+                self.lang,
             ],
         )
         .map_err(|e| format!("写入 vocab 失败: {e}"))?;
@@ -162,7 +206,7 @@ impl<'a> VocabRepo<'a> {
 
     /// 读 canonical payload (无损)
     pub fn get(&self, user_id: &str, profile_id: &str, lemma: &str) -> Option<VocabEntry> {
-        let key = Self::full_key(user_id, profile_id, lemma);
+        let key = self.full_key(user_id, profile_id, lemma);
         let conn = self.db.conn.lock_or_recover();
         let payload: Option<String> = conn
             .query_row("SELECT payload FROM vocab WHERE key = ?1", [&key], |r| {
@@ -176,10 +220,10 @@ impl<'a> VocabRepo<'a> {
     pub fn list(&self, user_id: &str, profile_id: &str) -> Vec<VocabEntry> {
         let conn = self.db.conn.lock_or_recover();
         let mut stmt = conn
-            .prepare("SELECT payload FROM vocab WHERE user_id = ?1 AND profile_id = ?2 ORDER BY added_at DESC")
+            .prepare("SELECT payload FROM vocab WHERE user_id = ?1 AND profile_id = ?2 AND lang = ?3 ORDER BY added_at DESC")
             .unwrap();
         let payloads: Vec<String> = stmt
-            .query_map(params![user_id, profile_id], |r| r.get(0))
+            .query_map(params![user_id, profile_id, self.lang], |r| r.get(0))
             .unwrap()
             .filter_map(|r| r.ok())
             .collect();
@@ -207,7 +251,7 @@ impl<'a> VocabRepo<'a> {
 
     /// I-B: 删除生词 (仅本 user)
     pub fn remove(&self, user_id: &str, profile_id: &str, lemma: &str) -> Result<(), String> {
-        let key = Self::full_key(user_id, profile_id, lemma);
+        let key = self.full_key(user_id, profile_id, lemma);
         let conn = self.db.conn.lock_or_recover();
         conn.execute("DELETE FROM vocab WHERE key = ?1", [&key])
             .map_err(|e| format!("删生词失败: {e}"))?;
@@ -228,12 +272,12 @@ impl<'a> VocabRepo<'a> {
             .map_err(|e| format!("删除事务开始失败: {e}"))?;
         let result = (|| -> Result<usize, String> {
             let mut stmt = conn
-                .prepare("DELETE FROM vocab WHERE user_id = ?1 AND profile_id = ?2 AND lemma = ?3")
+                .prepare("DELETE FROM vocab WHERE user_id = ?1 AND profile_id = ?2 AND lang = ?3 AND lemma = ?4")
                 .map_err(|e| e.to_string())?;
             let mut n = 0usize;
             for lemma in lemmas {
                 n += stmt
-                    .execute(params![user_id, profile_id, lemma])
+                    .execute(params![user_id, profile_id, self.lang, lemma])
                     .map_err(|e| format!("删除 {lemma} 失败: {e}"))?;
             }
             Ok(n)
@@ -270,13 +314,13 @@ impl<'a> VocabRepo<'a> {
                 .prepare(
                     "UPDATE vocab SET next_review = ?1, updated_at = ?2,
                      payload = json_set(payload, '$.nextReview', ?1, '$.updatedAt', ?2)
-                     WHERE user_id = ?3 AND profile_id = ?4 AND lemma = ?5",
+                     WHERE user_id = ?3 AND profile_id = ?4 AND lang = ?5 AND lemma = ?6",
                 )
                 .map_err(|e| e.to_string())?;
             let mut n = 0usize;
             for (lemma, ts) in plan {
                 n += stmt
-                    .execute(params![ts, now, user_id, profile_id, lemma])
+                    .execute(params![ts, now, user_id, profile_id, self.lang, lemma])
                     .map_err(|e| format!("打散 {lemma} 失败: {e}"))?;
             }
             Ok(n)
@@ -313,6 +357,31 @@ impl<'a> VocabRepo<'a> {
             .collect()
     }
 
+    /// v41 多端同步: 该账户自 `since` (ms) 以来变化的全部词汇 (跨 profile/语种)。
+    /// 增量游标用 `updated_at` (payload 里的 updatedAt 同源), 取 `>=` 避免同毫秒漏项,
+    /// 重复项由客户端按 updated_at 幂等覆盖。
+    pub fn changed_since(&self, user_id: &str, since: i64, limit: usize) -> Vec<VocabEntry> {
+        let conn = self.db.conn.lock_or_recover();
+        let mut stmt = conn
+            .prepare(
+                "SELECT payload FROM vocab WHERE user_id = ?1
+                    AND COALESCE(json_extract(payload,'$.updatedAt'), updated_at) >= ?2
+                 ORDER BY updated_at LIMIT ?3",
+            )
+            .unwrap();
+        let payloads: Vec<String> = stmt
+            .query_map(params![user_id, since, limit as i64], |r| r.get(0))
+            .unwrap()
+            .filter_map(|r| r.ok())
+            .collect();
+        drop(stmt);
+        drop(conn);
+        payloads
+            .iter()
+            .filter_map(|p| serde_json::from_str::<VocabEntry>(p).ok())
+            .collect()
+    }
+
     /// V6: 该 user 任意 profile 下查某 lemma, 返回 (profile_id, entry)。
     /// 拉取合并时据此把远端更新写回**原 profile**, 不产生 user:profile:lemma 分裂
     /// (P0 修复, 2026-08-10): 此前只回 entry、丢失 profile, 远端赢时写死 "default"
@@ -321,8 +390,8 @@ impl<'a> VocabRepo<'a> {
         let conn = self.db.conn.lock_or_recover();
         let row: Option<(String, String)> = conn
             .query_row(
-                "SELECT profile_id, payload FROM vocab WHERE user_id = ?1 AND lemma = ?2 LIMIT 1",
-                [user_id, lemma],
+                "SELECT profile_id, payload FROM vocab WHERE user_id = ?1 AND lemma = ?2 AND lang = ?3 LIMIT 1",
+                params![user_id, lemma, self.lang],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .ok();
@@ -349,6 +418,7 @@ mod tests {
 
     fn entry(word: &str) -> VocabEntry {
         VocabEntry {
+            lang: "en".into(),
             word: word.into(),
             lemma: word.to_lowercase(),
             pos: "NOUN".into(),

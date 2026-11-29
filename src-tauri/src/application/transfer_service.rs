@@ -16,7 +16,7 @@ use crate::store::Db;
 use rusqlite::params;
 
 /// 导出为 AIDU v3 兼容 JSON (所有 profile 的 vocab + dictionary)
-pub fn export_aidu_data(db: &Db) -> Result<serde_json::Value, String> {
+pub fn export_aidu_data(db: &Db, user_id: &str) -> Result<serde_json::Value, String> {
     // 收集所有 profile (从 vocab 表 distinct)
     let profiles: Vec<String> = {
         let conn = db.conn.lock_or_recover();
@@ -37,9 +37,9 @@ pub fn export_aidu_data(db: &Db) -> Result<serde_json::Value, String> {
     let mut dictionaries = serde_json::Map::new();
     for profile in &profiles {
         let repo = VocabRepo::new(db);
-        // V1 (2026-08-09): 导出按默认 user 合并 (旧数据迁移后全归 'me').
-        // V6 接线后按需区分 user —— .aidu-data 格式只有 profile 维度, 多人导出需扩展.
-        let entries = repo.list(crate::store::users_repo::DEFAULT_USER_ID, profile);
+        // 2.0 (v41): 只导出当前账户的数据 —— 以前固定 'me', 给非 'me' 账号导出会把
+        // 空数据/别人的数据灌进来 (G2)。
+        let entries = repo.list(user_id, profile);
         let mut vocab_map = serde_json::Map::new();
         for e in &entries {
             let key = e.lemma.to_lowercase();
@@ -53,7 +53,7 @@ pub fn export_aidu_data(db: &Db) -> Result<serde_json::Value, String> {
             serde_json::Value::Object(vocab_map),
         );
 
-        let dmap = list_dictionary_payloads(db, profile);
+        let dmap = list_dictionary_payloads(db, profile, user_id);
         dictionaries.insert(
             format!("dictionary_{profile}"),
             serde_json::Value::Object(dmap),
@@ -82,7 +82,7 @@ pub fn export_aidu_data(db: &Db) -> Result<serde_json::Value, String> {
     let mut bookmarks_data = serde_json::Map::new();
     let mut reading_state_data = serde_json::Map::new();
     {
-        let uid = crate::store::users_repo::DEFAULT_USER_ID;
+        let uid = user_id;
         let conn = db.conn.lock_or_recover();
         let mut stmt = conn
             .prepare("SELECT book_key, chapter, position_ms, bookmarks, verified, time_spent_ms FROM reading_state WHERE user_id = ?1")
@@ -140,9 +140,10 @@ pub fn export_aidu_data(db: &Db) -> Result<serde_json::Value, String> {
 /// 那些必须永远全量, 不受这个用户手动导出入口的勾选影响)。
 pub fn export_aidu_data_scoped(
     db: &Db,
+    user_id: &str,
     scope: Option<&[String]>,
 ) -> Result<serde_json::Value, String> {
-    let full = export_aidu_data(db)?;
+    let full = export_aidu_data(db, user_id)?;
     let scope = match scope {
         Some(s) if !s.is_empty() => s,
         _ => return Ok(full),
@@ -166,12 +167,16 @@ pub fn export_aidu_data_scoped(
 }
 
 /// 从 AIDU v3 JSON 导入 vocab + dictionary (按 updatedAt 合并, 不覆盖本地更新的条目)
-pub fn import_aidu_data(db: &Db, backup: &serde_json::Value) -> Result<serde_json::Value, String> {
+pub fn import_aidu_data(
+    db: &Db,
+    backup: &serde_json::Value,
+    user_id: &str,
+) -> Result<serde_json::Value, String> {
     let data = backup.get("data").ok_or("备份缺少 data 段")?;
 
     // vocab / dictionary: 各自一节, 返回 (已导入, 没导进来)
-    let (imported_vocab, failed_vocab) = import_vocab_section(db, data);
-    let (imported_dict, failed_dict) = import_dictionary_section(db, data);
+    let (imported_vocab, failed_vocab) = import_vocab_section(db, data, user_id);
+    let (imported_dict, failed_dict) = import_dictionary_section(db, data, user_id);
 
     // M7 R31: 摘录 (data.highlights["highlights_<book_key>"] = [Highlight...])
     // upsert 按 id 覆盖, 重复备份幂等。
@@ -200,7 +205,7 @@ pub fn import_aidu_data(db: &Db, backup: &serde_json::Value) -> Result<serde_jso
     // 缺的那一半(比如只导出了书签, 没导出阅读进度)从本地已有行补, 没有本地行就补 0。
     let mut imported_reading = 0usize;
     {
-        let uid = crate::store::users_repo::DEFAULT_USER_ID;
+        let uid = user_id;
         let repo = crate::store::reading_repo::ReadingRepo::new(db);
         let bm_map = data.get("bookmarks").and_then(|v| v.as_object());
         let rs_map = data.get("reading_state").and_then(|v| v.as_object());
@@ -250,6 +255,8 @@ pub fn import_aidu_data(db: &Db, backup: &serde_json::Value) -> Result<serde_jso
                     bookmarks,
                     verified,
                     time_spent_ms,
+                    position_updated_at: 0,
+                    last_opened_at: 0,
                 };
                 if repo.upsert(&state).is_ok() {
                     imported_reading += 1;
@@ -271,10 +278,11 @@ pub fn import_aidu_data(db: &Db, backup: &serde_json::Value) -> Result<serde_jso
 fn list_dictionary_payloads(
     db: &Db,
     profile_id: &str,
+    user_id: &str,
 ) -> serde_json::Map<String, serde_json::Value> {
     let conn = db.conn.lock_or_recover();
     let mut out = serde_json::Map::new();
-    let uid = crate::store::users_repo::DEFAULT_USER_ID;
+    let uid = user_id;
     let prefix = format!("{uid}:{profile_id}:");
     let mut stmt = conn
         .prepare("SELECT key, payload FROM dictionary WHERE user_id = ?1 AND profile_id = ?2")
@@ -297,11 +305,11 @@ fn list_dictionary_payloads(
 
 /// 导入 data.vocab["vocab_<profile>"] = {lemma: entry}; 返回 (已导入, 没导进来)。
 /// 只有远端 updatedAt 严格更新才写; 写库失败/格式无法解析的都计入第二个数 (S5)。
-fn import_vocab_section(db: &Db, data: &serde_json::Value) -> (usize, usize) {
+fn import_vocab_section(db: &Db, data: &serde_json::Value, user_id: &str) -> (usize, usize) {
     let mut imported = 0usize;
     let mut failed = 0usize;
     if let Some(vocab_map) = data.get("vocab").and_then(|v| v.as_object()) {
-        let uid = crate::store::users_repo::DEFAULT_USER_ID;
+        let uid = user_id;
         for (storage_key, entries) in vocab_map {
             let profile = storage_key
                 .strip_prefix("vocab_")
@@ -351,7 +359,7 @@ fn import_vocab_section(db: &Db, data: &serde_json::Value) -> (usize, usize) {
 }
 
 /// 导入 data.dictionaries["dictionary_<profile>"] = {lemma: entry}; 返回 (已导入, 没导进来)。
-fn import_dictionary_section(db: &Db, data: &serde_json::Value) -> (usize, usize) {
+fn import_dictionary_section(db: &Db, data: &serde_json::Value, user_id: &str) -> (usize, usize) {
     let mut imported = 0usize;
     let mut failed = 0usize;
     if let Some(dict_map) = data.get("dictionaries").and_then(|v| v.as_object()) {
@@ -362,7 +370,7 @@ fn import_dictionary_section(db: &Db, data: &serde_json::Value) -> (usize, usize
                 .to_string();
             if let Some(entries_obj) = entries.as_object() {
                 for (lemma, payload) in entries_obj {
-                    match upsert_dictionary(db, &profile, lemma, payload) {
+                    match upsert_dictionary(db, &profile, lemma, payload, user_id) {
                         Ok(_) => imported += 1,
                         Err(e) => {
                             failed += 1;
@@ -384,14 +392,10 @@ fn upsert_dictionary(
     profile_id: &str,
     lemma: &str,
     payload: &serde_json::Value,
+    user_id: &str,
 ) -> Result<(), String> {
     let repo = crate::store::dict_repo::DictRepo::new(db);
-    repo.upsert(
-        lemma,
-        payload,
-        crate::store::users_repo::DEFAULT_USER_ID,
-        profile_id,
-    )
+    repo.upsert(lemma, payload, user_id, profile_id)
 }
 
 #[cfg(test)]
@@ -411,6 +415,7 @@ mod tests {
 
     fn vocab_entry(word: &str, updated_at: i64) -> crate::domain::vocab::VocabEntry {
         crate::domain::vocab::VocabEntry {
+            lang: "en".into(),
             word: word.into(),
             lemma: word.to_lowercase(),
             pos: "NOUN".into(),
@@ -446,14 +451,14 @@ mod tests {
         repo.upsert_sync(vocab_entry("bank", 100), "me", "kid")
             .unwrap();
 
-        let backup = export_aidu_data(&db).unwrap();
+        let backup = export_aidu_data(&db, "me").unwrap();
         assert_eq!(backup["version"], 3);
         assert!(backup["data"]["vocab"].get("vocab_default").is_some());
         assert!(backup["data"]["vocab"].get("vocab_kid").is_some());
 
         // 导入到新库
         let db2 = temp_db();
-        let report = import_aidu_data(&db2, &backup).unwrap();
+        let report = import_aidu_data(&db2, &backup, "me").unwrap();
         assert_eq!(report["imported_vocab"], 2, "report: {report}");
         let repo2 = VocabRepo::new(&db2);
         assert!(
@@ -480,10 +485,12 @@ mod tests {
             )]),
             verified: std::collections::HashMap::from([("2".to_string(), vec![0, 1])]),
             time_spent_ms: 60000,
+            position_updated_at: 0,
+            last_opened_at: 0,
         })
         .unwrap();
 
-        let backup = export_aidu_data(&db).unwrap();
+        let backup = export_aidu_data(&db, "me").unwrap();
         assert!(
             backup["data"]["bookmarks"]
                 .get("bookmarks_book-a")
@@ -498,7 +505,7 @@ mod tests {
         );
 
         let db2 = temp_db();
-        let report = import_aidu_data(&db2, &backup).unwrap();
+        let report = import_aidu_data(&db2, &backup, "me").unwrap();
         assert_eq!(report["imported_reading_state"], 1, "report: {report}");
         let repo2 = crate::store::reading_repo::ReadingRepo::new(&db2);
         let got = repo2.get("me", "book-a").expect("阅读进度应导入");
@@ -522,14 +529,14 @@ mod tests {
         repo.upsert_sync(vocab_entry("bank", 100), "me", "default")
             .unwrap();
 
-        let full = export_aidu_data_scoped(&db, None).unwrap();
+        let full = export_aidu_data_scoped(&db, "me", None).unwrap();
         assert!(full["data"]["vocab"].is_object());
         assert!(full["data"]["dictionaries"].is_object());
         assert!(full["data"]["highlights"].is_object());
         assert!(full["data"]["bookmarks"].is_object());
         assert!(full["data"]["reading_state"].is_object());
 
-        let scoped = export_aidu_data_scoped(&db, Some(&["vocab".to_string()])).unwrap();
+        let scoped = export_aidu_data_scoped(&db, "me", Some(&["vocab".to_string()])).unwrap();
         assert!(scoped["data"]["vocab"].is_object(), "选中的类别应保留");
         assert!(
             scoped["data"].get("dictionaries").is_none(),
@@ -555,7 +562,7 @@ mod tests {
                 }
             }
         });
-        let report = import_aidu_data(&db, &backup).unwrap();
+        let report = import_aidu_data(&db, &backup, "me").unwrap();
         assert_eq!(report["imported_vocab"], 0, "远端较旧不应覆盖");
         assert_eq!(repo.get("me", "default", "bank").unwrap().updated_at, 500);
     }
@@ -581,7 +588,7 @@ mod tests {
                 "broken": { "word": 42 }
             } } }
         });
-        let report = import_aidu_data(&db, &backup).unwrap();
+        let report = import_aidu_data(&db, &backup, "me").unwrap();
         assert_eq!(
             report["imported_vocab"], 0,
             "写库失败的不能算已导入: {report}"
@@ -595,7 +602,7 @@ mod tests {
     #[test]
     fn export_never_contains_settings_or_tokens() {
         let db = temp_db();
-        let backup = export_aidu_data(&db).unwrap();
+        let backup = export_aidu_data(&db, "me").unwrap();
         let s = serde_json::to_string(&backup).unwrap();
         assert!(!s.contains("settings"), "不应导出 settings");
         assert!(!s.contains("token"), "不应导出 token");
@@ -618,18 +625,26 @@ mod tests {
             start_seg: Some(1),
             end_seg: Some(2),
             kind: "default".into(),
+            lang: "en".into(),
+            category: "note".into(),
+            context_sentence: String::new(),
+            translation: String::new(),
+            explanation: String::new(),
+            book_title: String::new(),
+            srs_stage: "none".into(),
+            next_review: None,
             created_at: 100,
             updated_at: 100,
         };
         hrepo.upsert(&h).unwrap();
 
-        let backup = export_aidu_data(&db).unwrap();
+        let backup = export_aidu_data(&db, "me").unwrap();
         let key = format!("highlights_{}", h.book_key);
         let arr = backup["data"]["highlights"][&key].as_array().unwrap();
         assert_eq!(arr.len(), 1, "摘录应按书分组导出");
 
         let db2 = temp_db();
-        let r = import_aidu_data(&db2, &backup).unwrap();
+        let r = import_aidu_data(&db2, &backup, "me").unwrap();
         assert_eq!(r["imported_highlights"], 1);
         let got =
             crate::store::highlights_repo::HighlightsRepo::new(&db2).list_by_book("me", "book_a");
@@ -663,7 +678,7 @@ mod tests {
                 }
             }
         });
-        let report = import_aidu_data(&db, &backup).unwrap();
+        let report = import_aidu_data(&db, &backup, "me").unwrap();
         assert_eq!(report["imported_vocab"], 1, "{report}");
         let e = VocabRepo::new(&db)
             .get("me", "default", "ability")
@@ -686,7 +701,7 @@ mod tests {
         let text = std::fs::read_to_string(&file).expect("读备份失败");
         let backup: serde_json::Value = serde_json::from_str(&text).expect("解析备份失败");
         let db = Db::open(&db_path).expect("打开目标库失败");
-        let report = import_aidu_data(&db, &backup).expect("导入失败");
+        let report = import_aidu_data(&db, &backup, "me").expect("导入失败");
         eprintln!("IMPORT REPORT: {report}");
     }
 }

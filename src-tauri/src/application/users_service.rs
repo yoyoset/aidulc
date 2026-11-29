@@ -49,7 +49,6 @@ pub fn delete_if_empty(db: &Db, id: &str) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::domain::vocab::VocabEntry;
-    use crate::store::users_repo::User;
     use crate::store::vocab_repo::VocabRepo;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -66,18 +65,14 @@ mod tests {
     fn add_user(db: &Db, id: &str, name: &str) {
         let now = crate::store::now_ms_for_store();
         UsersRepo::new(db)
-            .upsert(&User {
-                id: id.into(),
-                name: name.into(),
-                created_at: now,
-                updated_at: now,
-            })
+            .upsert(&UsersRepo::new_member(id, id, name, now))
             .unwrap();
     }
 
     fn seed_vocab(db: &Db, user_id: &str) {
         let now = crate::store::now_ms_for_store();
         let e = VocabEntry {
+            lang: "en".into(),
             word: "test".into(),
             lemma: "test".into(),
             pos: "NOUN".into(),

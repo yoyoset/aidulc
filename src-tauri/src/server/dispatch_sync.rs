@@ -6,7 +6,18 @@ use super::{arg_bool, arg_opt_str, arg_str, ServerState};
 use crate::infrastructure::lock::MutexExt;
 use crate::{application, infrastructure, services};
 
-pub fn try_dispatch(state: &ServerState, cmd: &str, args: &Value) -> Option<Result<Value, String>> {
+pub fn try_dispatch(
+    state: &ServerState,
+    cmd: &str,
+    args: &Value,
+    ctx: &super::auth::Ctx,
+) -> Option<Result<Value, String>> {
+    // 2.0 (G2): 身份只认服务端会话 —— 覆盖式注入 userId, 请求里传什么都不算数。
+    let mut args = args.clone();
+    if let Some(o) = args.as_object_mut() {
+        o.insert("userId".into(), json!(ctx.user_id));
+    }
+    let args = &args;
     match cmd {
         "sync_status" => Some(handle_sync_status(state, args)),
         "sync_now" => Some(handle_sync_now(state, args)),

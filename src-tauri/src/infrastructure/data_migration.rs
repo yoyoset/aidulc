@@ -336,8 +336,11 @@ pub fn run_migration(
         crate::store::now_ms_for_store()
     ));
     {
-        let data = crate::application::transfer_service::export_aidu_data(db)
-            .map_err(|e| format!("备份失败: {e}"))?;
+        let data = crate::application::transfer_service::export_aidu_data(
+            db,
+            crate::store::users_repo::DEFAULT_USER_ID,
+        )
+        .map_err(|e| format!("备份失败: {e}"))?;
         let mut f =
             std::fs::File::create(&backup_path).map_err(|e| format!("写备份文件失败: {e}"))?;
         f.write_all(
@@ -553,8 +556,11 @@ pub fn consolidate_out_into_root(
         crate::store::now_ms_for_store()
     ));
     {
-        let data = crate::application::transfer_service::export_aidu_data(db)
-            .map_err(|e| format!("备份失败: {e}"))?;
+        let data = crate::application::transfer_service::export_aidu_data(
+            db,
+            crate::store::users_repo::DEFAULT_USER_ID,
+        )
+        .map_err(|e| format!("备份失败: {e}"))?;
         let mut f =
             std::fs::File::create(&backup_path).map_err(|e| format!("写备份文件失败: {e}"))?;
         f.write_all(
@@ -658,8 +664,11 @@ pub fn migrate_root_into_out(
         crate::store::now_ms_for_store()
     ));
     {
-        let data = crate::application::transfer_service::export_aidu_data(db)
-            .map_err(|e| format!("备份失败: {e}"))?;
+        let data = crate::application::transfer_service::export_aidu_data(
+            db,
+            crate::store::users_repo::DEFAULT_USER_ID,
+        )
+        .map_err(|e| format!("备份失败: {e}"))?;
         let mut f =
             std::fs::File::create(&backup_path).map_err(|e| format!("写备份文件失败: {e}"))?;
         f.write_all(

@@ -887,6 +887,7 @@ mod tests {
 
     fn entry(word: &str, updated_at: i64) -> crate::domain::vocab::VocabEntry {
         crate::domain::vocab::VocabEntry {
+            lang: "en".into(),
             word: word.into(),
             lemma: word.to_lowercase(),
             pos: "NOUN".into(),
@@ -1396,6 +1397,7 @@ mod tests {
     #[test]
     fn minimal_payload_only_has_srs_and_minimal_set() {
         let e = crate::domain::vocab::VocabEntry {
+            lang: "en".into(),
             word: "bank".into(),
             lemma: "bank".into(),
             pos: "NOUN".into(),

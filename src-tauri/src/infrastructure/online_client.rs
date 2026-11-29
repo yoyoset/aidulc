@@ -32,32 +32,53 @@ fn client() -> Result<reqwest::blocking::Client, String> {
         .map_err(|e| format!("构建在线引擎客户端失败: {e}"))
 }
 
+/// 语种代码 → 中文名 (提示词用)。v41 多语种查词: 不能再用"你是英语精读词典"打天下。
+pub fn lang_name(code: &str) -> String {
+    match code.trim().to_lowercase().as_str() {
+        "en" | "en-us" | "en-gb" => "英语".into(),
+        "ja" => "日语".into(),
+        "fr" => "法语".into(),
+        "de" => "德语".into(),
+        "es" => "西班牙语".into(),
+        "ru" => "俄语".into(),
+        "ko" => "韩语".into(),
+        "it" => "意大利语".into(),
+        "zh" | "zh-cn" | "zh-tw" => "中文".into(),
+        other => other.to_uppercase(),
+    }
+}
+
 /// 查词: 发 1 个词 + 1 句上下文, 要求返回 (词性, 音标, 释义, 例句, 例句翻译, 用法, 搭配)。
 /// 与离线词典守护的 tuple 同构, 方便上游直接当离线结果用。
 /// 只在用户显式点击"用在线 AI 查一次"时调用 —— 绝不自动回退 (K3 硬约束 1)。
+///
+/// v41: 提示词按 `(source_lang, target_lang)` 动态生成 —— 看法语书查 `pain` (面包)
+/// 不会被当成英语的"疼痛"(G6)。
 pub fn lookup_word(
     endpoint: &str,
     api_key: &str,
     model: &str,
     word: &str,
     context: &str,
+    source_lang: &str,
+    target_lang: &str,
 ) -> Result<LookupTuple, String> {
     if endpoint.is_empty() || api_key.is_empty() || model.is_empty() {
         return Err("在线引擎未配置".into());
     }
+    let src = lang_name(source_lang);
+    let tgt = lang_name(target_lang);
     let ctx = context.trim();
+    let schema = format!(
+        "返回 JSON, 字段 pos(词性), phonetic(音标), meanings(用{tgt}写的释义数组), \
+         examples({src}例句数组, 2 条), example_zh({tgt}翻译数组), \
+         usage(用{tgt}写的用法说明), phrases(常用搭配数组)。只返回 JSON。"
+    );
     let prompt = if ctx.is_empty() {
-        format!(
-            "你是英语精读词典。解释单词「{word}」: 返回 JSON, 字段 pos(词性), phonetic(音标), \
-             meanings(释义数组), examples(例句数组, 2 条), example_zh(例句中文翻译数组), \
-             usage(用法说明), phrases(常用搭配数组)。只返回 JSON。"
-        )
+        format!("你是{src}精读词典。解释{src}单词「{word}」: {schema}")
     } else {
         format!(
-            "你是英语精读词典。单词「{word}」出现在句子:「{ctx}」。结合语境解释该词: \
-             返回 JSON, 字段 pos(词性), phonetic(音标), meanings(释义数组), \
-             examples(例句数组, 2 条), example_zh(例句中文翻译数组), \
-             usage(用法说明), phrases(常用搭配数组)。只返回 JSON。"
+            "你是{src}精读词典。{src}单词「{word}」出现在句子:「{ctx}」。结合语境解释该词: {schema}"
         )
     };
     let content = chat_completion(endpoint, api_key, model, &prompt)?;
@@ -65,6 +86,35 @@ pub fn lookup_word(
     let v: serde_json::Value = serde_json::from_str(&cleaned)
         .map_err(|e| format!("在线引擎响应不是有效 JSON: {e} (原文: {cleaned:.200})"))?;
     parse_lookup_json(v)
+}
+
+/// 阅读中「✨ AI 精析用法」: 对选中的短语/句子深挖俚语语感、语法与母语用法。
+/// 返回结构化卡片 (前端直接渲染进学习笔记): `{category, translation, explanation, usage, examples}`。
+pub fn analyze_usage(
+    endpoint: &str,
+    api_key: &str,
+    model: &str,
+    text: &str,
+    context: &str,
+    source_lang: &str,
+    target_lang: &str,
+) -> Result<serde_json::Value, String> {
+    if endpoint.is_empty() || api_key.is_empty() || model.is_empty() {
+        return Err("在线引擎未配置".into());
+    }
+    let src = lang_name(source_lang);
+    let tgt = lang_name(target_lang);
+    let prompt = format!(
+        "你是{src}精读老师, 面向{tgt}母语学习者。分析下面的{src}片段:\n「{text}」\n\
+         所在语境: {context}\n\
+         返回 JSON: category(idiom=短语/俚语 | quote=地道金句 | grammar=语法/句式 | note=其它),\n\
+         translation(整句{tgt}翻译), explanation(为什么这样用、语感差异、常见误用),\n\
+         usage(可替换说法/同类表达数组), examples(再举 2 个原汁原味的{src}例句数组)。只返回 JSON。"
+    );
+    let content = chat_completion(endpoint, api_key, model, &prompt)?;
+    let cleaned = strip_json_fence(&content);
+    serde_json::from_str(&cleaned)
+        .map_err(|e| format!("AI 精析响应不是有效 JSON: {e} (原文: {cleaned:.200})"))
 }
 
 /// 单句讲解/核对翻译: 该句 (至多带前后各 1 句)。
@@ -370,7 +420,7 @@ mod tests {
 
     #[test]
     fn missing_config_is_clear_error() {
-        assert!(lookup_word("", "", "", "door", "").is_err());
+        assert!(lookup_word("", "", "", "door", "", "en", "zh-CN").is_err());
     }
 
     /// L8② (2026-08-13): 整本在线翻译 —— 本地 mock HTTP 返回翻译 JSON, 断言:

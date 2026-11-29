@@ -1,9 +1,8 @@
-//! server/v1_data.rs —— `/api/v1` 阅读/生词/查词/代调 AI (Rev.2 §五 Phase 4)
+//! server/v1_data.rs —— 阅读状态 / 生词 / AI 代调 (外部客户端稳定契约)
 //!
-//! 这些路由线的是同一批 `store/*_repo.rs` / `application/*` 实现, 只是给外部客户端
-//! (备料台、未来 App) 一个稳定契约。作用域:
-//!   reading/vocab/dict.lookup → reader/admin
-//!   ai.chat                   → push/admin (服务端注入 Key, 客户端永不接触明文)
+//! 2.0 (v41): 身份一律来自会话 (`Principal.user_id`), 请求里的 `user_id` 不再被读取 (G2)。
+//! 阅读状态走字段级合并 (merge_client_state), 不再整行覆盖 (G8)。
+//! 查词已迁到 `v1_study::lookup` (多语种感知); 这里保留 AI 代调 (制片端/整本外发)。
 
 use axum::{
     extract::{Path as AxumPath, Query, State},
@@ -15,9 +14,9 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::acl::{self, Scope};
+use super::acl::Scope;
 use super::auth::Principal;
-use super::{dispatch_dict, ServerState};
+use super::ServerState;
 
 fn v1_error(status: StatusCode, code: &str, message: &str) -> Response {
     (
@@ -27,32 +26,44 @@ fn v1_error(status: StatusCode, code: &str, message: &str) -> Response {
         .into_response()
 }
 
-fn reader_allowed(scope: Scope) -> bool {
-    acl::allows(scope, acl::Access::Reader)
+fn reader_user(p: &Principal) -> Result<String, Response> {
+    if !matches!(p.scope, Scope::Admin | Scope::Reader) {
+        return Err(v1_error(
+            StatusCode::FORBIDDEN,
+            "FORBIDDEN",
+            "需要 reader 或 admin 作用域",
+        ));
+    }
+    p.require_user().map(|s| s.to_string()).map_err(|_| {
+        v1_error(
+            StatusCode::FORBIDDEN,
+            "FORBIDDEN",
+            "推书密钥不能读写个人阅读数据",
+        )
+    })
 }
 
-fn user_of(q: &HashMap<String, String>, body: Option<&Value>) -> String {
-    body.and_then(|b| b.get("user_id").or_else(|| b.get("userId")))
-        .and_then(|v| v.as_str())
-        .or_else(|| q.get("user_id").map(|s| s.as_str()))
-        .unwrap_or("me")
-        .to_string()
+fn lang_of(p: &Principal, state: &ServerState, q: &HashMap<String, String>) -> String {
+    if let Some(l) = q.get("lang").map(|s| s.trim().to_lowercase()) {
+        if !l.is_empty() {
+            return l;
+        }
+    }
+    p.user_id
+        .as_deref()
+        .and_then(|id| crate::store::users_repo::UsersRepo::new(&state.db).get(id))
+        .and_then(|u| u.languages.first().cloned())
+        .unwrap_or_else(|| "en".into())
 }
 
 pub async fn get_reading(
     State(state): State<Arc<ServerState>>,
     Extension(p): Extension<Principal>,
     AxumPath(id): AxumPath<String>,
-    Query(q): Query<HashMap<String, String>>,
 ) -> Response {
-    if !reader_allowed(p.scope) {
-        return v1_error(
-            StatusCode::FORBIDDEN,
-            "FORBIDDEN",
-            "需要 reader 或 admin 作用域",
-        );
-    }
-    let user = user_of(&q, None);
+    let Ok(user) = reader_user(&p) else {
+        return v1_error(StatusCode::FORBIDDEN, "FORBIDDEN", "推书密钥不能读进度");
+    };
     let rs = crate::store::reading_repo::ReadingRepo::new(&state.db).get(&user, &id);
     (StatusCode::OK, Json(json!({ "ok": true, "data": rs }))).into_response()
 }
@@ -61,22 +72,17 @@ pub async fn put_reading(
     State(state): State<Arc<ServerState>>,
     Extension(p): Extension<Principal>,
     AxumPath(id): AxumPath<String>,
-    Query(q): Query<HashMap<String, String>>,
     Json(body): Json<Value>,
 ) -> Response {
-    if !reader_allowed(p.scope) {
-        return v1_error(
-            StatusCode::FORBIDDEN,
-            "FORBIDDEN",
-            "需要 reader 或 admin 作用域",
-        );
-    }
+    let Ok(user) = reader_user(&p) else {
+        return v1_error(StatusCode::FORBIDDEN, "FORBIDDEN", "推书密钥不能写进度");
+    };
     let mut body = body;
     if let Some(o) = body.as_object_mut() {
         o.insert("book_key".into(), json!(id));
-        o.insert("user_id".into(), json!(user_of(&q, None)));
+        o.insert("user_id".into(), json!(user));
     }
-    let mut rs: crate::store::reading_repo::ReadingState = match serde_json::from_value(body) {
+    let rs: crate::store::reading_repo::ReadingState = match serde_json::from_value(body) {
         Ok(v) => v,
         Err(e) => {
             return v1_error(
@@ -86,11 +92,8 @@ pub async fn put_reading(
             )
         }
     };
-    // 身份/书键以 URL 为准, 不信客户端自报 (成员不是安全边界, 但书键必须一致)
-    rs.user_id = user_of(&q, None);
-    rs.book_key = id;
-    match crate::store::reading_repo::ReadingRepo::new(&state.db).save_with_daily(&rs) {
-        Ok(()) => (StatusCode::OK, Json(json!({ "ok": true, "data": rs }))).into_response(),
+    match crate::store::reading_repo::ReadingRepo::new(&state.db).merge_client_state(&rs) {
+        Ok(merged) => (StatusCode::OK, Json(json!({ "ok": true, "data": merged }))).into_response(),
         Err(e) => v1_error(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL", &e),
     }
 }
@@ -100,16 +103,14 @@ pub async fn get_vocab(
     Extension(p): Extension<Principal>,
     Query(q): Query<HashMap<String, String>>,
 ) -> Response {
-    if !reader_allowed(p.scope) {
-        return v1_error(
-            StatusCode::FORBIDDEN,
-            "FORBIDDEN",
-            "需要 reader 或 admin 作用域",
-        );
-    }
-    let user = user_of(&q, None);
+    let Ok(user) = reader_user(&p) else {
+        return v1_error(StatusCode::FORBIDDEN, "FORBIDDEN", "推书密钥不能读生词");
+    };
+    let lang = lang_of(&p, &state, &q);
     let profile = q.get("profile_id").map(|s| s.as_str()).unwrap_or("default");
-    let list = crate::store::vocab_repo::VocabRepo::new(&state.db).list(&user, profile);
+    let list = crate::store::vocab_repo::VocabRepo::new(&state.db)
+        .in_lang(&lang)
+        .list(&user, profile);
     (StatusCode::OK, Json(json!({ "ok": true, "data": list }))).into_response()
 }
 
@@ -119,19 +120,15 @@ pub async fn post_vocab(
     Query(q): Query<HashMap<String, String>>,
     Json(body): Json<Value>,
 ) -> Response {
-    if !reader_allowed(p.scope) {
-        return v1_error(
-            StatusCode::FORBIDDEN,
-            "FORBIDDEN",
-            "需要 reader 或 admin 作用域",
-        );
-    }
-    let user = user_of(&q, Some(&body));
-    let profile = body
-        .get("profile_id")
-        .or_else(|| body.get("profileId"))
+    let Ok(user) = reader_user(&p) else {
+        return v1_error(StatusCode::FORBIDDEN, "FORBIDDEN", "推书密钥不能写生词");
+    };
+    let lang = body
+        .get("lang")
         .and_then(|v| v.as_str())
-        .unwrap_or("default");
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| lang_of(&p, &state, &q));
     let word = body
         .get("word")
         .and_then(|v| v.as_str())
@@ -158,45 +155,16 @@ pub async fn post_vocab(
     match crate::application::dictionary_service::add_to_vocab(
         &state.db,
         &user,
-        profile,
+        "default",
         word,
         body.get("context")
             .and_then(|v| v.as_str())
             .map(String::from),
         loc,
+        &lang,
     ) {
         Ok(v) => (StatusCode::OK, Json(json!({ "ok": true, "data": v }))).into_response(),
         Err(e) => v1_error(StatusCode::BAD_REQUEST, "BAD_VOCAB", &e),
-    }
-}
-
-pub async fn lookup_dict(
-    State(state): State<Arc<ServerState>>,
-    Extension(p): Extension<Principal>,
-    Json(body): Json<Value>,
-) -> Response {
-    if !reader_allowed(p.scope) {
-        return v1_error(
-            StatusCode::FORBIDDEN,
-            "FORBIDDEN",
-            "需要 reader 或 admin 作用域",
-        );
-    }
-    let mut args = body.clone();
-    if let Some(o) = args.as_object_mut() {
-        o.entry("userId".to_string())
-            .or_insert_with(|| json!(user_of(&HashMap::new(), Some(&body))));
-    }
-    match dispatch_dict::handle_word_lookup(&state, &args) {
-        Ok(v) => (StatusCode::OK, Json(json!({ "ok": true, "data": v }))).into_response(),
-        Err(e) => {
-            let (status, code) = match e.code {
-                Some("AI_NOT_CONFIGURED") => (StatusCode::SERVICE_UNAVAILABLE, "AI_NOT_CONFIGURED"),
-                Some("UPSTREAM_AI_ERROR") => (StatusCode::BAD_GATEWAY, "UPSTREAM_AI_ERROR"),
-                _ => (StatusCode::BAD_REQUEST, "BAD_LOOKUP"),
-            };
-            v1_error(status, code, &e.message)
-        }
     }
 }
 
@@ -239,7 +207,7 @@ pub async fn ai_chat(
         return v1_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "AI_NOT_CONFIGURED",
-            "服务器还没有配置在线 AI (管理员: 我的 → AI 查词服务)",
+            "服务器还没有配置在线 AI (管理员: #/dashboard → 全局 AI 与词典)",
         );
     }
     let Some(messages) = body.get("messages").filter(|m| m.is_array()) else {
@@ -249,25 +217,18 @@ pub async fn ai_chat(
         .get("model")
         .and_then(|v| v.as_str())
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| cfg.online_model.trim());
-    let model = if model.is_empty() {
-        "deepseek-chat"
-    } else {
-        model
-    };
+        .unwrap_or_else(|| {
+            if cfg.online_model.trim().is_empty() {
+                "deepseek-chat"
+            } else {
+                cfg.online_model.trim()
+            }
+        });
     let max_tokens = body
         .get("max_tokens")
         .and_then(|v| v.as_u64())
         .unwrap_or(1024)
         .clamp(1, 8192) as u32;
-    crate::infrastructure::log::info(
-        "server",
-        &format!(
-            "ai/chat scope={} token={} model={model}",
-            p.scope.as_str(),
-            key
-        ),
-    );
     match crate::infrastructure::online_client::chat(
         &cfg.online_endpoint,
         &api_key,

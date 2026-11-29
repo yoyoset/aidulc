@@ -24,6 +24,223 @@ pub struct Db {
     pub conn: Mutex<Connection>,
 }
 
+/// v41 起多个迁移需要判断列/表是否已存在 —— 迁移测试会把 schema_migrations 回退
+/// 到旧版本再重跑, 所以每一步都必须幂等 (SQLite 没有 ADD COLUMN IF NOT EXISTS)。
+fn has_column(conn: &Connection, table: &str, name: &str) -> bool {
+    conn.query_row(
+        &format!("SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = ?1"),
+        params![name],
+        |r| r.get::<_, i64>(0),
+    )
+    .map(|n| n > 0)
+    .unwrap_or(false)
+}
+
+fn table_exists(conn: &Connection, table: &str) -> bool {
+    conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?1",
+        params![table],
+        |r| r.get::<_, i64>(0),
+    )
+    .map(|n| n > 0)
+    .unwrap_or(false)
+}
+
+fn add_column(conn: &Connection, table: &str, name: &str, decl: &str) -> Result<(), String> {
+    if has_column(conn, table, name) {
+        return Ok(());
+    }
+    conn.execute(&format!("ALTER TABLE {table} ADD COLUMN {name} {decl}"), [])
+        .map(|_| ())
+        .map_err(|e| format!("迁移 v41 加 {table}.{name} 失败: {e}"))
+}
+
+fn dir_size_bytes(path: &std::path::Path) -> u64 {
+    let Ok(rd) = std::fs::read_dir(path) else {
+        return 0;
+    };
+    rd.flatten()
+        .map(|e| {
+            let p = e.path();
+            match e.metadata() {
+                Ok(m) if m.is_dir() => dir_size_bytes(&p),
+                Ok(m) => m.len(),
+                Err(_) => 0,
+            }
+        })
+        .sum()
+}
+
+/// v41 (2.0 分体架构, 2026-11-29): 真实账户 / 多语种隔离 / 多端无损同步支撑。
+///
+/// 为什么单独拆一个函数: migrate() 是"顺序即文档"的单一函数, v41 这一步本身有
+/// 20+ 条 DDL/DML, 直接内联会让那段更难读。拆出来不改变顺序 (只在末尾调用一次)。
+fn migrate_v41(conn: &Connection) -> Result<(), String> {
+    // ---- 1. users: 真实账户 (身份 "谁" 不变, id 保持稳定, 历史数据零搬移) ----
+    for (name, decl) in [
+        ("username", "TEXT NOT NULL DEFAULT ''"),
+        ("password_hash", "TEXT NOT NULL DEFAULT ''"),
+        ("role", "TEXT NOT NULL DEFAULT 'user'"),
+        ("languages", "TEXT NOT NULL DEFAULT '[\"en\"]'"),
+        ("target_lang", "TEXT NOT NULL DEFAULT 'zh-CN'"),
+        ("allowed_tags", "TEXT NOT NULL DEFAULT '[]'"),
+        ("pin_less", "INTEGER NOT NULL DEFAULT 0"),
+    ] {
+        add_column(conn, "users", name, decl)?;
+    }
+    // 存量 'me' 原地成为首个管理员; 其余历史成员给一个稳定、必不重复的登录名。
+    conn.execute(
+        "UPDATE users SET username='admin', role='admin'
+         WHERE id='me' AND (username IS NULL OR username='')",
+        [],
+    )
+    .map_err(|e| format!("迁移 v41 管理员账户失败: {e}"))?;
+    conn.execute(
+        "UPDATE users SET username = 'user-' || id WHERE username IS NULL OR username=''",
+        [],
+    )
+    .map_err(|e| format!("迁移 v41 回填用户名失败: {e}"))?;
+    conn.execute_batch(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username
+            ON users (username COLLATE NOCASE);",
+    )
+    .map_err(|e| format!("迁移 v41 用户名唯一索引失败: {e}"))?;
+
+    // ---- 2. editions: 分类标签 / 作者 / 书包体积 ----
+    add_column(conn, "editions", "tags", "TEXT NOT NULL DEFAULT '[]'")?;
+    add_column(conn, "editions", "author", "TEXT NOT NULL DEFAULT ''")?;
+    add_column(
+        conn,
+        "editions",
+        "pack_size_bytes",
+        "INTEGER NOT NULL DEFAULT 0",
+    )?;
+    // 存量书包补一次体积 (客户端点"离线下载"前要预知大小); 只算一次, 已有值不覆盖。
+    {
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, pack_dir FROM editions WHERE pack_size_bytes = 0 AND pack_dir <> ''",
+            )
+            .map_err(|e| format!("迁移 v41 读 editions 失败: {e}"))?;
+        let rows: Vec<(String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(|e| format!("迁移 v41 读 editions 失败: {e}"))?
+            .filter_map(|r| r.ok())
+            .collect();
+        drop(stmt);
+        for (id, pack_dir) in rows {
+            let size = dir_size_bytes(std::path::Path::new(&pack_dir)) as i64;
+            if size > 0 {
+                let _ = conn.execute(
+                    "UPDATE editions SET pack_size_bytes = ?1 WHERE id = ?2",
+                    params![size, id],
+                );
+            }
+        }
+    }
+
+    // ---- 3. highlights: 跨书精读语料笔记 ----
+    for (name, decl) in [
+        ("lang", "TEXT NOT NULL DEFAULT 'en'"),
+        ("category", "TEXT NOT NULL DEFAULT 'note'"),
+        ("context_sentence", "TEXT NOT NULL DEFAULT ''"),
+        ("translation", "TEXT NOT NULL DEFAULT ''"),
+        ("explanation", "TEXT NOT NULL DEFAULT ''"),
+        ("book_title", "TEXT NOT NULL DEFAULT ''"),
+        ("srs_stage", "TEXT NOT NULL DEFAULT 'none'"),
+        ("next_review", "INTEGER"),
+    ] {
+        add_column(conn, "highlights", name, decl)?;
+    }
+
+    // ---- 4. vocab / dictionary: 语种隔离 ----
+    add_column(conn, "vocab", "lang", "TEXT NOT NULL DEFAULT 'en'")?;
+    add_column(conn, "dictionary", "lang", "TEXT NOT NULL DEFAULT 'en'")?;
+    // 主键从 {user}:{profile}:{lemma} 升为 {user}:{profile}:{lang}:{lemma}。
+    // 保留 profile 段是刻意的: 存量 profile 分区 (default/kid) 若直接丢掉会撞主键,
+    // 而 vocab_repo 现已统一用 VOCAB_PROFILE_ID 读写, 实际形态就是 me:default:en:word。
+    conn.execute_batch(
+        "UPDATE vocab SET key = user_id || ':' || profile_id || ':' || lang || ':' || lower(lemma);
+         UPDATE dictionary SET key = user_id || ':' || profile_id || ':' || lang || ':' || lower(lemma);",
+    )
+    .map_err(|e| format!("迁移 v41 重写词汇主键失败: {e}"))?;
+
+    // ---- 5. reading_state: 多端位置冲突裁决所需时间戳 ----
+    add_column(
+        conn,
+        "reading_state",
+        "position_updated_at",
+        "INTEGER NOT NULL DEFAULT 0",
+    )?;
+    add_column(
+        conn,
+        "reading_state",
+        "last_opened_at",
+        "INTEGER NOT NULL DEFAULT 0",
+    )?;
+    conn.execute(
+        "UPDATE reading_state SET position_updated_at = updated_at WHERE position_updated_at = 0",
+        [],
+    )
+    .map_err(|e| format!("迁移 v41 回填 position_updated_at 失败: {e}"))?;
+
+    // ---- 6. 新增同步支撑表 ----
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS reading_sessions (
+            session_id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            book_key TEXT NOT NULL,
+            day INTEGER NOT NULL,
+            delta_ms INTEGER NOT NULL,
+            created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_reading_sessions_user
+            ON reading_sessions (user_id, created_at);
+        CREATE TABLE IF NOT EXISTS sync_tombstones (
+            user_id TEXT NOT NULL,
+            entity_type TEXT NOT NULL,
+            entity_key TEXT NOT NULL,
+            deleted_at INTEGER NOT NULL,
+            PRIMARY KEY (user_id, entity_type, entity_key)
+        );
+        CREATE INDEX IF NOT EXISTS idx_sync_tombstones_deleted
+            ON sync_tombstones (deleted_at);
+        CREATE TABLE IF NOT EXISTS sessions (
+            id TEXT PRIMARY KEY,
+            user_id TEXT,
+            kind TEXT NOT NULL,
+            name TEXT NOT NULL,
+            scope TEXT NOT NULL,
+            token_hash TEXT NOT NULL UNIQUE,
+            created_at INTEGER NOT NULL,
+            last_used_at INTEGER,
+            revoked_at INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_sessions_hash ON sessions (token_hash);",
+    )
+    .map_err(|e| format!("迁移 v41 建同步表失败: {e}"))?;
+
+    // ---- 7. 设备令牌并入会话表 (旧 api_tokens 只存摘要, 原样搬哈希, 已登录设备不掉线) ----
+    if table_exists(conn, "api_tokens") {
+        conn.execute_batch(
+            "INSERT OR IGNORE INTO sessions
+                (id, user_id, kind, name, scope, token_hash, created_at, last_used_at, revoked_at)
+             SELECT id, 'me', CASE scope WHEN 'push' THEN 'ingest' ELSE 'device' END,
+                    name, scope, token_hash, created_at, last_used_at, revoked_at
+             FROM api_tokens;
+             DROP TABLE IF EXISTS api_tokens;",
+        )
+        .map_err(|e| format!("迁移 v41 并入设备令牌失败: {e}"))?;
+    }
+
+    conn.execute(
+        "INSERT INTO schema_migrations (version, applied_at) VALUES (41, strftime('%s','now')*1000)",
+        [],
+    )
+    .map_err(|e| format!("迁移 v41 记账失败: {e}"))?;
+    Ok(())
+}
+
 /// 共享当前时间 (epoch ms), repo 层使用
 pub fn now_ms_for_store() -> i64 {
     std::time::SystemTime::now()
@@ -1329,6 +1546,11 @@ impl Db {
             )
             .map_err(|e| format!("迁移 v40 失败: {e}"))?;
         }
+        // v41 (Aidulc 2.0 分体架构, 2026-11-29): 账户化 / 多语种 / 多端同步支撑。
+        // 具体 DDL 在 migrate_v41 里 (顺序仍是本函数的一部分, 只是在末尾调用一次)。
+        if version < 41 {
+            migrate_v41(&conn)?;
+        }
         Ok(())
     }
 }
@@ -1659,7 +1881,10 @@ mod tests {
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .unwrap();
-        assert_eq!(row.0, "me:default:bank", "key 应重建为 me:default:bank");
+        assert_eq!(
+            row.0, "me:default:en:bank",
+            "key 应重建为 me:default:en:bank (v41 语种段)"
+        );
         assert_eq!(row.1, "default");
         assert_eq!(row.2, "me", "v20 应回填 user_id='me'");
         assert!(row.3.contains("bank"), "payload 应回填");
@@ -1896,7 +2121,7 @@ mod tests {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .unwrap();
-        assert_eq!(bank_key, "me:default:bank");
+        assert_eq!(bank_key, "me:default:en:bank");
         assert_eq!(
             bank_meaning, "河岸",
             "updated_at 更晚(300>200)的 kid 内容应保留"
@@ -1907,7 +2132,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(
-            orange_key, "me:default:orange",
+            orange_key, "me:default:en:orange",
             "default 下没有的词直接搬过去"
         );
         let kid_rows: i64 = conn
@@ -2196,8 +2421,8 @@ mod tests {
             )
             .unwrap();
         assert_eq!(
-            merged_key, "me:default:bank",
-            "key 应归并到 me:default:bank"
+            merged_key, "me:default:en:bank",
+            "key 应归并到 me:default:en:bank"
         );
         assert_eq!(
             merged_meaning, "河岸",
@@ -2277,6 +2502,103 @@ mod tests {
         assert_eq!(pull, 0, "升级后应重新全量拉取云端变更");
         assert_eq!(push, 1234, "last_push_at 必须保留 (不重推)");
         drop(conn);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(format!("{path}-wal"));
+        let _ = std::fs::remove_file(format!("{path}-shm"));
+    }
+
+    #[test]
+    fn v41_accounts_langs_and_sync_tables() {
+        // v41 (Aidulc 2.0): 账户化 / 语种主键 / 多端同步支撑表。
+        let path = temp_path("v41");
+        let _ = std::fs::remove_file(&path);
+        {
+            let db = Db::open(&path).unwrap();
+            let conn = db.conn.lock().unwrap();
+            // 造一条"旧世界"的词汇/词典/令牌, 然后撤掉 v41 记录让迁移重跑
+            conn.execute_batch(
+                "INSERT INTO vocab (key, word, lemma, added_at, updated_at, profile_id, user_id, payload)
+                 VALUES ('me:default:break', 'break', 'break', 1, 1, 'default', 'me', '{}');
+                 INSERT INTO dictionary (key, word, lemma, payload, profile_id, user_id)
+                 VALUES ('me:default:break', 'break', 'break', '{}', 'default', 'me');
+                 CREATE TABLE api_tokens (
+                    id TEXT PRIMARY KEY, name TEXT NOT NULL, scope TEXT NOT NULL,
+                    token_hash TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL,
+                    last_used_at INTEGER, revoked_at INTEGER);
+                 INSERT INTO api_tokens (id,name,scope,token_hash,created_at)
+                 VALUES ('tok-1','手机','reader','hash-1',1),('tok-2','备料台','push','hash-2',2);
+                 DELETE FROM schema_migrations WHERE version >= 41;",
+            )
+            .unwrap();
+            drop(conn);
+        }
+        let db = Db::open(&path).unwrap();
+        {
+            let conn = db.conn.lock().unwrap();
+            let version: i64 = conn
+                .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            assert_eq!(version, 41);
+            // 账户化: 存量 me 变管理员; 用户名唯一
+            let (username, role, langs): (String, String, String) = conn
+                .query_row(
+                    "SELECT username, role, languages FROM users WHERE id='me'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .unwrap();
+            assert_eq!(username, "admin");
+            assert_eq!(role, "admin");
+            assert_eq!(langs, "[\"en\"]");
+            // 语种主键: me:default:break → me:default:en:break
+            let vkey: String = conn
+                .query_row("SELECT key FROM vocab WHERE user_id='me'", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(vkey, "me:default:en:break");
+            let dkey: String = conn
+                .query_row("SELECT key FROM dictionary WHERE user_id='me'", [], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            assert_eq!(dkey, "me:default:en:break");
+            // 令牌并入会话表, 已登录设备不掉线 (哈希原样保留)
+            let kind: String = conn
+                .query_row(
+                    "SELECT kind FROM sessions WHERE token_hash='hash-2'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(kind, "ingest");
+            let n: i64 = conn
+                .query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(n, 2);
+            // 同步支撑表在
+            for t in ["reading_sessions", "sync_tombstones"] {
+                let n: i64 = conn
+                    .query_row(
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?1",
+                        [t],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                assert_eq!(n, 1, "应存在表 {t}");
+            }
+            // highlights 语料字段
+            for col in ["lang", "category", "context_sentence", "book_title"] {
+                assert!(
+                    has_column(&conn, "highlights", col),
+                    "highlights 应有 {col}"
+                );
+            }
+        }
+        // 幂等: 重开一次不应因唯一索引/ALTER 失败
+        drop(db);
+        let db = Db::open(&path).expect("重开应幂等");
+        drop(db);
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(format!("{path}-wal"));
         let _ = std::fs::remove_file(format!("{path}-shm"));

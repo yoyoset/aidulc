@@ -5,7 +5,7 @@ use axum::{
     extract::{Multipart, Path as AxumPath, Query, State},
     http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode},
     response::{IntoResponse, Response},
-    Json,
+    Extension, Json,
 };
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
@@ -321,8 +321,27 @@ fn register_uploaded_zip(
     }))
 }
 
-pub async fn export_transfer(State(state): State<Arc<ServerState>>) -> Response {
-    let data = match crate::application::transfer_service::export_aidu_data(&state.db) {
+pub async fn export_transfer(
+    State(state): State<Arc<ServerState>>,
+    Extension(p): Extension<super::auth::Principal>,
+) -> Response {
+    // 2.0: 导出只导出**当前登录账户**的数据, 且仅管理员可用 (以前任何令牌都能导出
+    // 全家数据, 且固定按 'me' 取数 —— 见 G2)。
+    if !p.is_admin() {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "ok": false, "error": "导出需要管理员账户" })),
+        )
+            .into_response();
+    }
+    let Some(user) = p.user_id.clone() else {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "ok": false, "error": "推书密钥不能导出个人数据" })),
+        )
+            .into_response();
+    };
+    let data = match crate::application::transfer_service::export_aidu_data(&state.db, &user) {
         Ok(v) => v,
         Err(e) => {
             return (
@@ -347,8 +366,23 @@ pub async fn export_transfer(State(state): State<Arc<ServerState>>) -> Response 
 
 pub async fn import_transfer(
     State(state): State<Arc<ServerState>>,
+    Extension(p): Extension<super::auth::Principal>,
     mut multipart: Multipart,
 ) -> Response {
+    if !p.is_admin() {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "ok": false, "error": "导入需要管理员账户" })),
+        )
+            .into_response();
+    }
+    let Some(user) = p.user_id.clone() else {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "ok": false, "error": "推书密钥不能导入个人数据" })),
+        )
+            .into_response();
+    };
     while let Ok(Some(field)) = multipart.next_field().await {
         if field.name().unwrap_or("") != "file" {
             continue;
@@ -367,7 +401,9 @@ pub async fn import_transfer(
             )
                 .into_response();
         };
-        return match crate::application::transfer_service::import_aidu_data(&state.db, &backup) {
+        return match crate::application::transfer_service::import_aidu_data(
+            &state.db, &backup, &user,
+        ) {
             Ok(summary) => Json(serde_json::json!({ "ok": true, "data": summary })).into_response(),
             Err(e) => (
                 StatusCode::BAD_REQUEST,

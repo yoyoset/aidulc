@@ -23,7 +23,7 @@ fn temp_state_with(name: &str, auth: Option<&str>, audio_aac: bool) -> Arc<Serve
     std::fs::create_dir_all(root.join("reader")).unwrap();
     let db = crate::store::Db::open(root.join("data.db").to_str().unwrap()).unwrap();
     let (events_tx, _) = broadcast::channel(16);
-    Arc::new(ServerState {
+    let state = Arc::new(ServerState {
         db,
         paths: DataPaths {
             data_dir: root.clone(),
@@ -50,7 +50,31 @@ fn temp_state_with(name: &str, auth: Option<&str>, audio_aac: bool) -> Arc<Serve
         audio_aac,
         transcode_sem: Arc::new(tokio::sync::Semaphore::new(1)),
         transcode_inflight: std::sync::Mutex::new(std::collections::HashSet::new()),
-    })
+    });
+    // 2.0: 服务器默认要求真实账户, 测试库先完成"首次建管" (admin 口令 = 引导口令),
+    // 并预置一个普通阅读账户 kid (多账户隔离测试/配对码测试用)。
+    init_admin(&state, "boot-secret");
+    init_reader(&state, "kid", "kid", "123456");
+    state
+}
+
+/// 测试用: 把迁移 seed 的 'me' 账户设成管理员并指定口令。
+fn init_admin(state: &Arc<ServerState>, password: &str) {
+    let repo = crate::store::users_repo::UsersRepo::new(&state.db);
+    let mut u = repo.get("me").expect("迁移应 seed me");
+    u.username = "admin".into();
+    u.role = "admin".into();
+    u.password_hash = crate::domain::auth_hash::hash_secret(password);
+    repo.upsert(&u).unwrap();
+}
+
+/// 测试用: 造一个普通阅读账户 (role=user)。
+fn init_reader(state: &Arc<ServerState>, id: &str, username: &str, pin: &str) {
+    let repo = crate::store::users_repo::UsersRepo::new(&state.db);
+    let now = crate::store::now_ms_for_store();
+    let mut u = crate::store::users_repo::UsersRepo::new_member(id, username, username, now);
+    u.password_hash = crate::domain::auth_hash::hash_secret(pin);
+    repo.upsert(&u).unwrap();
 }
 
 fn router(state: &Arc<ServerState>) -> Router {
@@ -173,7 +197,7 @@ async fn issue_reader_pairing(app: Router) -> (String, String) {
         app.clone(),
         Method::POST,
         "/api/invoke/api_pairing_create",
-        json!({ "name": "妈妈的 iPhone", "scope": "reader" }),
+        json!({ "name": "妈妈的 iPhone", "scope": "reader", "userId": "kid" }),
         None,
         Some(&admin_cookie),
     )
@@ -193,13 +217,14 @@ async fn issue_reader_pairing(app: Router) -> (String, String) {
     )
     .await;
     assert_eq!(st, StatusCode::OK, "配对码登录失败: {body}");
-    assert_eq!(body["scope"], "reader");
+    assert_eq!(body["data"]["scope"], "reader");
     (code, cookie_from(&headers))
 }
 
 #[tokio::test]
 async fn pairing_code_issues_reader_token() {
     let state = temp_state("reader_scope", Some("boot-secret"));
+    init_reader(&state, "kid", "kid", "123456");
     let app = router(&state);
     let (_, reader_cookie) = issue_reader_pairing(app.clone()).await;
     let (_, body, _) = call(
@@ -217,6 +242,7 @@ async fn pairing_code_issues_reader_token() {
 #[tokio::test]
 async fn reader_cannot_change_online_config() {
     let state = temp_state("reader_403", Some("boot-secret"));
+    init_reader(&state, "kid", "kid", "123456");
     let app = router(&state);
     let (_, reader_cookie) = issue_reader_pairing(app.clone()).await;
     // DoD: reader 令牌调 online_config_set 必须 403
@@ -236,6 +262,7 @@ async fn reader_cannot_change_online_config() {
 #[tokio::test]
 async fn pairing_code_is_single_use() {
     let state = temp_state("pairing_once", Some("boot-secret"));
+    init_reader(&state, "kid", "kid", "123456");
     let app = router(&state);
     let (code, _) = issue_reader_pairing(app.clone()).await;
     let (st, _, _) = call(
@@ -416,6 +443,9 @@ async fn media_supports_range_without_loading_whole_file() {
             updated_at: now,
             origin_id: None,
             content_sha256: None,
+            tags: Vec::new(),
+            author: String::new(),
+            pack_size_bytes: 0,
         })
         .unwrap();
     let app = router(&state);
@@ -532,8 +562,10 @@ fn insert_edition(state: &Arc<ServerState>, id: &str, pack: &std::path::Path) {
     crate::store::editions_repo::EditionsRepo::new(&state.db)
         .upsert(&crate::store::editions_repo::Edition {
             id: id.into(),
-            source_id: "s".into(),
-            title: "AAC 测试".into(),
+            // source/profile/语种组合有唯一索引: 用 id 派生 source_id, 让同一测试里
+            // 能插多本互不冲突的成品。
+            source_id: format!("src-{id}"),
+            title: format!("测试书 {id}"),
             pack_dir: pack.to_string_lossy().to_string(),
             profile_id: "default".into(),
             status: "ready".into(),
@@ -549,6 +581,9 @@ fn insert_edition(state: &Arc<ServerState>, id: &str, pack: &std::path::Path) {
             updated_at: now,
             origin_id: None,
             content_sha256: None,
+            tags: Vec::new(),
+            author: String::new(),
+            pack_size_bytes: 0,
         })
         .unwrap();
 }
@@ -620,3 +655,4 @@ async fn aac_cache_is_served_with_range() {
 
 mod push;
 mod v1_data;
+mod v2_accounts;

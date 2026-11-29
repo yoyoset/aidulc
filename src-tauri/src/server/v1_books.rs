@@ -11,14 +11,13 @@
 
 use axum::{
     body::{Body, Bytes},
-    extract::{Path as AxumPath, Query, State},
+    extract::{Path as AxumPath, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Extension, Json,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
@@ -81,6 +80,7 @@ pub async fn put_book(
             "origin_id 不能为空或过长",
         );
     }
+    let meta = PushMeta::from_headers(&headers);
     let Some(rel_zip) = write_body_to_tmp(&state, body).await else {
         return v1_error(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -113,16 +113,17 @@ pub async fn put_book(
     let origin_bg = origin_id.clone();
     let sha_bg = sha.clone();
     let tmp_bg = tmp.clone();
-    let result =
-        tokio::task::spawn_blocking(move || apply_push(&state_bg, &origin_bg, &sha_bg, &tmp_bg))
-            .await
-            .unwrap_or_else(|e| {
-                Err((
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "INTERNAL".into(),
-                    format!("推送任务异常: {e}"),
-                ))
-            });
+    let result = tokio::task::spawn_blocking(move || {
+        apply_push(&state_bg, &origin_bg, &sha_bg, &tmp_bg, &meta)
+    })
+    .await
+    .unwrap_or_else(|e| {
+        Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "INTERNAL".into(),
+            format!("推送任务异常: {e}"),
+        ))
+    });
     cleanup(&tmp);
 
     match result {
@@ -189,11 +190,107 @@ async fn write_body_to_tmp(state: &ServerState, body: Body) -> Option<(PathBuf, 
 
 type PushError = (StatusCode, String, String);
 
+/// 推书时可携带的多语种/标签声明 (G7)。请求头优先, bookpack.json 内声明兜底;
+/// 都没有时保持 v1 兼容默认 (en / zh-CN / 无标签)。
+#[derive(Debug, Clone, Default)]
+pub struct PushMeta {
+    pub source_language: Option<String>,
+    pub target_language: Option<String>,
+    pub tags: Vec<String>,
+    pub author: Option<String>,
+}
+
+impl PushMeta {
+    fn from_headers(headers: &HeaderMap) -> Self {
+        let pick = |name: &str| {
+            headers
+                .get(name)
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        };
+        let tags = pick("x-book-tags")
+            .map(|s| {
+                s.split(',')
+                    .map(|t| t.trim().to_string())
+                    .filter(|t| !t.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        Self {
+            source_language: pick("x-source-language").map(|s| s.to_lowercase()),
+            target_language: pick("x-target-language"),
+            tags,
+            author: pick("x-book-author"),
+        }
+    }
+
+    /// 合并 bookpack.json 里的可选声明 (包内声明弱于请求头, 只在缺项时补)。
+    fn merge_pack(&mut self, text: &str) {
+        let Ok(v) = serde_json::from_str::<Value>(text) else {
+            return;
+        };
+        let get = |keys: &[&str]| -> Option<String> {
+            keys.iter()
+                .find_map(|k| v.get(*k).and_then(|x| x.as_str()))
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        };
+        if self.source_language.is_none() {
+            self.source_language =
+                get(&["sourceLanguage", "source_language"]).map(|s| s.to_lowercase());
+        }
+        if self.target_language.is_none() {
+            self.target_language = get(&["targetLanguage", "target_language"]);
+        }
+        if self.author.is_none() {
+            self.author = get(&["author"]);
+        }
+        if self.tags.is_empty() {
+            if let Some(arr) = v.get("tags").and_then(|x| x.as_array()) {
+                self.tags = arr
+                    .iter()
+                    .filter_map(|x| x.as_str())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+            }
+        }
+    }
+
+    fn source(&self) -> String {
+        self.source_language.clone().unwrap_or_else(|| "en".into())
+    }
+
+    fn target(&self) -> String {
+        self.target_language
+            .clone()
+            .unwrap_or_else(|| "zh-CN".into())
+    }
+}
+
+fn dir_size(path: &Path) -> i64 {
+    let Ok(rd) = std::fs::read_dir(path) else {
+        return 0;
+    };
+    rd.flatten()
+        .map(|e| {
+            let p = e.path();
+            match e.metadata() {
+                Ok(m) if m.is_dir() => dir_size(&p),
+                Ok(m) => m.len() as i64,
+                Err(_) => 0,
+            }
+        })
+        .sum()
+}
+
 fn apply_push(
     state: &ServerState,
     origin_id: &str,
     sha: &str,
     zip: &Path,
+    meta: &PushMeta,
 ) -> Result<(StatusCode, Value, Option<(String, PathBuf)>), PushError> {
     let repo = crate::store::editions_repo::EditionsRepo::new(&state.db);
     let now = crate::store::now_ms_for_store();
@@ -245,6 +342,9 @@ fn apply_push(
                 "bookpack.json 缺少必要字段".into(),
             ))?;
         let profile_id = bookpack_profile(&text);
+        let mut meta = meta.clone();
+        meta.merge_pack(&text);
+        let pack_size = dir_size(&new_pack);
         let mut updated = ed;
         updated.title = title;
         updated.profile_id = profile_id;
@@ -254,6 +354,18 @@ fn apply_push(
         updated.status = if failed > 0 { "partial" } else { "ready" }.into();
         updated.origin_id = Some(origin_id.to_string());
         updated.content_sha256 = Some(sha.to_string());
+        updated.source_language = meta.source();
+        updated.target_language = meta.target();
+        if !meta.author.clone().unwrap_or_default().is_empty() {
+            updated.author = meta.author.clone().unwrap_or_default();
+        }
+        // 管理台手工打的标签在同书重推时自动保留并合并。
+        for tag in &meta.tags {
+            if !updated.tags.iter().any(|t| t == tag) {
+                updated.tags.push(tag.clone());
+            }
+        }
+        updated.pack_size_bytes = pack_size;
         updated.updated_at = now;
         repo.upsert(&updated)
             .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL".into(), e))?;
@@ -302,6 +414,8 @@ fn apply_push(
         )
     })?;
     let profile_id = bookpack_profile(&text);
+    let mut meta = meta.clone();
+    meta.merge_pack(&text);
     if crate::application::library_service::register_book(
         &state.db,
         new_id.clone(),
@@ -309,8 +423,8 @@ fn apply_push(
         String::new(),
         new_id.clone(),
         profile_id,
-        "en".into(),
-        "zh-CN".into(),
+        meta.source(),
+        meta.target(),
         None,
         None,
         None,
@@ -326,6 +440,17 @@ fn apply_push(
     }
     repo.set_origin_sha(&new_id, origin_id, sha, now)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL".into(), e))?;
+    // 标签/作者/体积 (register_book 不带这些 v41 新字段)。
+    if !meta.tags.is_empty() {
+        let _ = repo.set_tags(&new_id, &meta.tags);
+    }
+    if let Some(a) = meta.author.clone().filter(|a| !a.is_empty()) {
+        if let Some(mut e) = repo.get(&new_id) {
+            e.author = a;
+            let _ = repo.upsert(&e);
+        }
+    }
+    let _ = repo.set_pack_size(&new_id, dir_size(&pack));
     Ok((
         StatusCode::CREATED,
         json!({
@@ -351,7 +476,6 @@ fn bookpack_profile(text: &str) -> String {
 pub async fn list_books(
     State(state): State<Arc<ServerState>>,
     Extension(principal): Extension<Principal>,
-    Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     if !acl::allows(principal.scope, acl::Access::Reader) {
         return v1_error(
@@ -360,11 +484,50 @@ pub async fn list_books(
             "push 令牌不能读取阅读数据",
         );
     }
-    let user = query.get("user_id").map(|s| s.as_str()).unwrap_or("me");
+    let Ok(user) = principal.require_user() else {
+        return v1_error(
+            StatusCode::FORBIDDEN,
+            "FORBIDDEN",
+            "push 令牌不能读取阅读数据",
+        );
+    };
     match dispatch_read::edition_list_json(&state, user) {
         Ok(v) => (StatusCode::OK, Json(json!({ "ok": true, "data": v }))).into_response(),
         Err(e) => v1_error(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL", &e),
     }
+}
+
+/// 制片端/Colab 推书前的查重摘要 (G4): 只含书目身份信息, 不含任何个人数据。
+pub async fn manifest(
+    State(state): State<Arc<ServerState>>,
+    Extension(principal): Extension<Principal>,
+) -> Response {
+    if !can_push(principal.scope) {
+        return v1_error(
+            StatusCode::FORBIDDEN,
+            "FORBIDDEN",
+            "需要 push 或 admin 作用域的令牌",
+        );
+    }
+    let list: Vec<Value> = crate::store::editions_repo::EditionsRepo::new(&state.db)
+        .list()
+        .into_iter()
+        .map(|e| {
+            json!({
+                "id": e.id,
+                "origin_id": e.origin_id,
+                "title": e.title,
+                "author": e.author,
+                "source_language": e.source_language,
+                "target_language": e.target_language,
+                "tags": e.tags,
+                "content_sha256": e.content_sha256,
+                "pack_size_bytes": e.pack_size_bytes,
+                "chapter_count": e.chapter_count,
+            })
+        })
+        .collect();
+    (StatusCode::OK, Json(json!({ "ok": true, "data": list }))).into_response()
 }
 
 pub async fn delete_book(

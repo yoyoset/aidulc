@@ -1,4 +1,8 @@
 //! server/dispatch_read.rs —— 书库、阅读器、时间轴、书签、摘录与标签命令转发
+//!
+//! 2.0 (v41): 所有个人数据命令的身份都来自 `Ctx` (服务端会话推出), 请求参数里的
+//! `userId` 不再被读取。阅读行为也不再写 `editions.last_opened_at` (改为
+//! `reading_state.last_opened_at`, 每人各自一份, G1)。
 
 use base64::Engine;
 use serde_json::{json, Value};
@@ -6,13 +10,20 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use super::auth::Ctx;
 use super::{arg_bool, arg_i64, arg_opt_str, arg_str, arg_u64, ServerState};
 use crate::{application, infrastructure, store};
 
-pub fn try_dispatch(state: &ServerState, cmd: &str, args: &Value) -> Option<Result<Value, String>> {
+pub fn try_dispatch(
+    state: &ServerState,
+    cmd: &str,
+    args: &Value,
+    ctx: &Ctx,
+) -> Option<Result<Value, String>> {
+    let user = ctx.user_id.as_str();
     match cmd {
-        "library_list" => Some(handle_library_list(state, args)),
-        "library_open" => Some(handle_library_open(state, args)),
+        "library_list" => Some(handle_library_list(state, args, user)),
+        "library_open" => Some(handle_library_open(state, args, user)),
         "library_remove" => Some(handle_library_remove(state, args)),
         "library_book_set_profile" => Some(handle_set_profile(state, args)),
         "edition_lookup" => Some(handle_edition_lookup(state, args)),
@@ -21,17 +32,18 @@ pub fn try_dispatch(state: &ServerState, cmd: &str, args: &Value) -> Option<Resu
         "read_audio" => Some(handle_read_audio(args)),
         "read_audio_range" => Some(handle_read_audio_range(args)),
         "read_image" => Some(handle_read_image(args)),
-        "bookmarks_list" => Some(handle_bookmarks_list(state, args)),
-        "reading_save" => Some(handle_reading_save(state, args)),
-        "reading_get" => Some(handle_reading_get(state, args)),
-        "reading_stats" => Some(handle_reading_stats(state, args)),
-        "highlights_list" => Some(handle_highlights_list(state, args)),
-        "highlights_save" => Some(handle_highlights_save(state, args)),
-        "highlights_remove" => Some(handle_highlights_remove(state, args)),
-        "highlight_tag_list" => Some(handle_highlight_tag_list(state, args)),
-        "highlight_tag_create" => Some(handle_highlight_tag_create(state, args)),
-        "highlight_tag_rename" => Some(handle_highlight_tag_rename(state, args)),
-        "highlight_tag_delete" => Some(handle_highlight_tag_delete(state, args)),
+        "bookmarks_list" => Some(handle_bookmarks_list(state, args, user)),
+        "reading_save" => Some(handle_reading_save(state, args, user)),
+        "reading_get" => Some(handle_reading_get(state, args, user)),
+        "reading_stats" => Some(handle_reading_stats(state, args, user)),
+        "highlights_list" => Some(handle_highlights_list(state, args, user)),
+        "highlights_all" => Some(handle_highlights_all(state, user)),
+        "highlights_save" => Some(handle_highlights_save(state, args, user, ctx)),
+        "highlights_remove" => Some(handle_highlights_remove(state, args, user)),
+        "highlight_tag_list" => Some(handle_highlight_tag_list(state, user)),
+        "highlight_tag_create" => Some(handle_highlight_tag_create(state, args, user)),
+        "highlight_tag_rename" => Some(handle_highlight_tag_rename(state, args, user)),
+        "highlight_tag_delete" => Some(handle_highlight_tag_delete(state, args, user)),
         "timing_offsets_list" => Some(handle_timing_list(state, args)),
         "timing_offset_set" => Some(handle_timing_set(state, args)),
         "timing_offset_reset" => Some(handle_timing_reset(state, args)),
@@ -53,14 +65,13 @@ fn load_cached_bookpack(
     Ok(cache.put(pack_dir, bp))
 }
 
-fn handle_library_list(state: &ServerState, args: &Value) -> Result<Value, String> {
+fn handle_library_list(state: &ServerState, args: &Value, user_id: &str) -> Result<Value, String> {
     let kind = arg_opt_str(args, "kind");
-    let user_id = arg_opt_str(args, "userId").unwrap_or_else(|| "me".into());
     if kind.as_deref() == Some("original") {
         let list = store::books_repo::BooksRepo::new(&state.db).list_by_kind("original");
         return serde_json::to_value(list).map_err(|e| e.to_string());
     }
-    edition_list_json(state, &user_id)
+    edition_list_json(state, user_id)
 }
 
 /// 服务端"可读成品"清单 —— invoke `library_list(kind=product)` 与 `/api/v1/books` 共用。
@@ -75,11 +86,12 @@ pub(crate) fn edition_list_json(state: &ServerState, user_id: &str) -> Result<Va
             if let Some(obj) = v.as_object_mut() {
                 obj.insert("reading_chapter".into(), json!(rs.chapter));
                 obj.insert("reading_time_ms".into(), json!(rs.time_spent_ms));
+                // G1: "继续阅读"按本账户最后一次打开时间排序, 不再借用 editions 表。
+                obj.insert("last_opened_at".into(), json!(rs.last_opened_at));
+                obj.insert("position_updated_at".into(), json!(rs.position_updated_at));
             }
         }
-        // 2026-11-29 (Rev.2 §3.2-2 纯净书架): 书架只需要"能读的成品 + 封面 + 进度",
-        // 不再让前端为每张卡片单独做一次 load_bookpack。封面名/句数/音频时长都从
-        // bookpack.json 头部解析 (read_bookpack_cover 只读文件头, 不整本读入)。
+        // 书架只需要"能读的成品 + 封面 + 进度", 不再让前端为每张卡片单独 load_bookpack。
         if !e.pack_dir.is_empty() {
             let pd = std::path::Path::new(&e.pack_dir);
             let bp = pd.join("bookpack.json");
@@ -96,14 +108,12 @@ pub(crate) fn edition_list_json(state: &ServerState, user_id: &str) -> Result<Va
                     obj.insert("audio_seconds".into(), json!(audio_seconds));
                 }
             }
-            // Rev.2 §3.2-3': 书架卡片据此显示 "iPhone 兼容音频准备中" (bundled/ready/pending)
             if pd.join("audio").is_dir() {
                 let st = application::audio_transcode_service::aac_status(
                     &state.paths.data_dir,
                     &e.id,
                     pd,
                 );
-                // 没有 ffmpeg 时不谎报"准备中" —— 只有自带 AAC 的书才标 bundled
                 if st == "bundled" || state.audio_aac {
                     if let Some(obj) = v.as_object_mut() {
                         obj.insert("aac_status".into(), json!(st));
@@ -116,13 +126,12 @@ pub(crate) fn edition_list_json(state: &ServerState, user_id: &str) -> Result<Va
     Ok(Value::Array(out))
 }
 
-fn handle_library_open(state: &ServerState, args: &Value) -> Result<Value, String> {
+fn handle_library_open(state: &ServerState, args: &Value, user_id: &str) -> Result<Value, String> {
     let id = arg_str(args, "id", "");
     let repo = store::editions_repo::EditionsRepo::new(&state.db);
-    let mut ed = repo.get(&id).ok_or_else(|| "成品不存在".to_string())?;
-    ed.last_opened_at = Some(store::now_ms_for_store());
-    ed.updated_at = store::now_ms_for_store();
-    repo.upsert(&ed)?;
+    let ed = repo.get(&id).ok_or_else(|| "成品不存在".to_string())?;
+    // G1: 打开行为只记在本人 reading_state 上; editions 表只由主控/推书流写。
+    store::reading_repo::ReadingRepo::new(&state.db).touch_opened(user_id, &id)?;
     serde_json::to_value(&ed).map_err(|e| e.to_string())
 }
 
@@ -172,6 +181,9 @@ fn handle_edition_lookup(state: &ServerState, args: &Value) -> Result<Value, Str
         "title": e.title,
         "chapter_count": e.chapter_count,
         "source_id": e.source_id,
+        "source_language": e.source_language,
+        "target_language": e.target_language,
+        "tags": e.tags,
     }))
 }
 
@@ -271,40 +283,43 @@ fn handle_read_image(args: &Value) -> Result<Value, String> {
     ))
 }
 
-fn handle_bookmarks_list(state: &ServerState, args: &Value) -> Result<Value, String> {
-    let user_id = arg_opt_str(args, "userId").unwrap_or_else(|| "me".into());
+fn handle_bookmarks_list(
+    state: &ServerState,
+    args: &Value,
+    user_id: &str,
+) -> Result<Value, String> {
     let book_key = arg_str(args, "bookKey", "");
     let repo = store::reading_repo::ReadingRepo::new(&state.db);
     let bms = repo
-        .get(&user_id, &book_key)
+        .get(user_id, &book_key)
         .map(|s| s.bookmarks)
         .unwrap_or_default();
     serde_json::to_value(bms).map_err(|e| e.to_string())
 }
 
-fn handle_reading_save(state: &ServerState, args: &Value) -> Result<Value, String> {
+fn handle_reading_save(state: &ServerState, args: &Value, user_id: &str) -> Result<Value, String> {
     let s_val = args.get("state").cloned().ok_or("缺少 state")?;
-    let rs: store::reading_repo::ReadingState =
+    let mut rs: store::reading_repo::ReadingState =
         serde_json::from_value(s_val).map_err(|e| format!("解析 reading_state 失败: {e}"))?;
+    // 身份以会话为准 (请求体里的 user_id 被忽略)。
+    rs.user_id = user_id.to_string();
     store::reading_repo::ReadingRepo::new(&state.db).save_with_daily(&rs)?;
     Ok(Value::Null)
 }
 
-fn handle_reading_get(state: &ServerState, args: &Value) -> Result<Value, String> {
+fn handle_reading_get(state: &ServerState, args: &Value, user_id: &str) -> Result<Value, String> {
     let book_key = arg_str(args, "bookKey", "");
-    let user_id = arg_opt_str(args, "userId").unwrap_or_else(|| "me".into());
-    let rs = store::reading_repo::ReadingRepo::new(&state.db).get(&user_id, &book_key);
+    let rs = store::reading_repo::ReadingRepo::new(&state.db).get(user_id, &book_key);
     serde_json::to_value(rs).map_err(|e| e.to_string())
 }
 
-fn handle_reading_stats(state: &ServerState, args: &Value) -> Result<Value, String> {
+fn handle_reading_stats(state: &ServerState, args: &Value, user_id: &str) -> Result<Value, String> {
     let book_key = arg_str(args, "bookKey", "");
-    let user_id = arg_opt_str(args, "userId").unwrap_or_else(|| "me".into());
     let n = arg_i64(args, "days", 7).clamp(1, 60);
     let today = store::now_ms_for_store() / 86_400_000;
     let from = today - (n - 1);
     let daily: Vec<Value> = store::reading_repo::ReadingRepo::new(&state.db)
-        .daily_times(&user_id, &book_key, from, today)
+        .daily_times(user_id, &book_key, from, today)
         .into_iter()
         .map(|(day, ms)| json!({ "day": day, "ms": ms }))
         .collect();
@@ -317,56 +332,107 @@ fn handle_reading_stats(state: &ServerState, args: &Value) -> Result<Value, Stri
     Ok(json!({ "today_ms": today_ms, "total_ms": total_ms, "daily": daily }))
 }
 
-fn handle_highlights_list(state: &ServerState, args: &Value) -> Result<Value, String> {
+fn handle_highlights_list(
+    state: &ServerState,
+    args: &Value,
+    user_id: &str,
+) -> Result<Value, String> {
     let book_key = arg_str(args, "bookKey", "");
-    let user_id = arg_opt_str(args, "userId").unwrap_or_else(|| "me".into());
     let list =
-        store::highlights_repo::HighlightsRepo::new(&state.db).list_by_book(&user_id, &book_key);
+        store::highlights_repo::HighlightsRepo::new(&state.db).list_by_book(user_id, &book_key);
     serde_json::to_value(list).map_err(|e| e.to_string())
 }
 
-fn handle_highlights_save(state: &ServerState, args: &Value) -> Result<Value, String> {
+/// 独立学习中心: 跨书语料笔记 (可按 category / lang / book 过滤由前端做)。
+fn handle_highlights_all(state: &ServerState, user_id: &str) -> Result<Value, String> {
+    let list = store::highlights_repo::HighlightsRepo::new(&state.db).list_by_user(user_id);
+    serde_json::to_value(list).map_err(|e| e.to_string())
+}
+
+fn handle_highlights_save(
+    state: &ServerState,
+    args: &Value,
+    user_id: &str,
+    ctx: &Ctx,
+) -> Result<Value, String> {
     let h_val = args.get("highlight").cloned().ok_or("缺少 highlight")?;
-    let h: store::highlights_repo::Highlight =
+    let mut h: store::highlights_repo::Highlight =
         serde_json::from_value(h_val).map_err(|e| format!("解析 highlight 失败: {e}"))?;
-    store::highlights_repo::HighlightsRepo::new(&state.db).upsert(&h)?;
-    Ok(Value::Null)
+    // 身份以会话为准; 语种缺省取当前书/账户语种。
+    h.user_id = user_id.to_string();
+    if h.lang.trim().is_empty() {
+        h.lang = ctx.lang.clone();
+    }
+    if h.category.trim().is_empty() {
+        h.category = store::highlights_repo::CATEGORY_NOTE.to_string();
+    }
+    let repo = store::highlights_repo::HighlightsRepo::new(&state.db);
+    let mut h = h;
+    if h.created_at <= 0 {
+        h.created_at = store::now_ms_for_store();
+    }
+    if h.updated_at <= 0 {
+        h.updated_at = h.created_at;
+    }
+    repo.upsert(&h)?;
+    serde_json::to_value(h).map_err(|e| e.to_string())
 }
 
-fn handle_highlights_remove(state: &ServerState, args: &Value) -> Result<Value, String> {
+fn handle_highlights_remove(
+    state: &ServerState,
+    args: &Value,
+    user_id: &str,
+) -> Result<Value, String> {
     let id = arg_str(args, "id", "");
-    let user_id = arg_opt_str(args, "userId").unwrap_or_else(|| "me".into());
-    store::highlights_repo::HighlightsRepo::new(&state.db).remove(&user_id, &id)?;
+    store::highlights_repo::HighlightsRepo::new(&state.db).remove(user_id, &id)?;
+    // G9: 记删除墓碑, 离线设备下次同步才知道要删 (否则旧笔记会"诈尸"回来)。
+    let now = store::now_ms_for_store();
+    store::sync_tombstones_repo::SyncTombstonesRepo::new(&state.db).record(
+        user_id,
+        store::sync_tombstones_repo::ENTITY_HIGHLIGHT,
+        &id,
+        now,
+    )?;
     Ok(Value::Null)
 }
 
-fn handle_highlight_tag_list(state: &ServerState, args: &Value) -> Result<Value, String> {
-    let user_id = arg_opt_str(args, "userId").unwrap_or_else(|| "me".into());
-    let list = store::highlight_tags_repo::HighlightTagsRepo::new(&state.db).list_by_user(&user_id);
+fn handle_highlight_tag_list(state: &ServerState, user_id: &str) -> Result<Value, String> {
+    let list = store::highlight_tags_repo::HighlightTagsRepo::new(&state.db).list_by_user(user_id);
     serde_json::to_value(list).map_err(|e| e.to_string())
 }
 
-fn handle_highlight_tag_create(state: &ServerState, args: &Value) -> Result<Value, String> {
+fn handle_highlight_tag_create(
+    state: &ServerState,
+    args: &Value,
+    user_id: &str,
+) -> Result<Value, String> {
     let tag_val = args.get("tag").cloned().ok_or("缺少 tag")?;
-    let tag: store::highlight_tags_repo::HighlightTag =
+    let mut tag: store::highlight_tags_repo::HighlightTag =
         serde_json::from_value(tag_val).map_err(|e| format!("解析 tag 失败: {e}"))?;
+    tag.user_id = user_id.to_string();
     store::highlight_tags_repo::HighlightTagsRepo::new(&state.db).create(&tag)?;
     serde_json::to_value(tag).map_err(|e| e.to_string())
 }
 
-fn handle_highlight_tag_rename(state: &ServerState, args: &Value) -> Result<Value, String> {
-    let user_id = arg_opt_str(args, "userId").unwrap_or_else(|| "me".into());
+fn handle_highlight_tag_rename(
+    state: &ServerState,
+    args: &Value,
+    user_id: &str,
+) -> Result<Value, String> {
     let id = arg_str(args, "id", "");
     let label = arg_str(args, "label", "");
-    store::highlight_tags_repo::HighlightTagsRepo::new(&state.db).rename(&user_id, &id, &label)?;
+    store::highlight_tags_repo::HighlightTagsRepo::new(&state.db).rename(user_id, &id, &label)?;
     Ok(Value::Null)
 }
 
-fn handle_highlight_tag_delete(state: &ServerState, args: &Value) -> Result<Value, String> {
-    let user_id = arg_opt_str(args, "userId").unwrap_or_else(|| "me".into());
+fn handle_highlight_tag_delete(
+    state: &ServerState,
+    args: &Value,
+    user_id: &str,
+) -> Result<Value, String> {
     let id = arg_str(args, "id", "");
-    store::highlights_repo::HighlightsRepo::new(&state.db).clear_kind_for_tag(&user_id, &id)?;
-    store::highlight_tags_repo::HighlightTagsRepo::new(&state.db).remove(&user_id, &id)?;
+    store::highlights_repo::HighlightsRepo::new(&state.db).clear_kind_for_tag(user_id, &id)?;
+    store::highlight_tags_repo::HighlightTagsRepo::new(&state.db).remove(user_id, &id)?;
     Ok(Value::Null)
 }
 
@@ -376,6 +442,9 @@ fn handle_timing_list(state: &ServerState, args: &Value) -> Result<Value, String
     serde_json::to_value(map).map_err(|e| e.to_string())
 }
 
+/// G3: 书包内在偏差 (只影响这本书本身, 例如某章音频切片起点错位) 是全局资产,
+/// 只有管理员能改 —— 见 acl.rs 的 timing_offset_set/reset 归 admin。
+/// 设备/蓝牙耳机延迟存在客户端 localStorage, 不属于这里。
 fn handle_timing_set(state: &ServerState, args: &Value) -> Result<Value, String> {
     let book_key = arg_str(args, "bookId", "");
     let chapter = arg_i64(args, "chapterIndex", 0);

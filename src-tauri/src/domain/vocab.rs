@@ -38,6 +38,9 @@ pub struct VocabEntry {
     pub context: String,
     #[serde(default)]
     pub level: String,
+    /// v41: 语种代码 (如 'en' / 'ja')。存量与缺省一律 'en'。
+    #[serde(default = "default_lang")]
+    pub lang: String,
     #[serde(default)]
     pub collocations: Vec<String>,
     #[serde(default, rename = "deepData")]
@@ -89,6 +92,10 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+pub fn default_lang() -> String {
+    "en".to_string()
+}
+
 /// 返回 None = 该条目不治 (无 word 也无 lemma, 对应 aidu 返回 null)。
 pub fn normalize_vocab_entry(mut e: VocabEntry) -> Option<VocabEntry> {
     if e.word.is_empty() && e.lemma.is_empty() {
@@ -99,6 +106,11 @@ pub fn normalize_vocab_entry(mut e: VocabEntry) -> Option<VocabEntry> {
     }
     if e.lemma.is_empty() {
         e.lemma = e.word.to_lowercase();
+    }
+    if e.lang.trim().is_empty() {
+        e.lang = default_lang();
+    } else {
+        e.lang = e.lang.trim().to_lowercase();
     }
     if !VALID_STAGES.contains(&e.stage.as_str()) {
         e.stage = "new".to_string();
@@ -159,6 +171,7 @@ mod tests {
     #[test]
     fn minimal_entry_gets_defaults() {
         let entry = VocabEntry {
+            lang: "en".into(),
             word: "break".into(),
             lemma: String::new(),
             pos: String::new(),
@@ -195,9 +208,11 @@ mod tests {
     #[test]
     fn entry_without_word_or_lemma_rejected() {
         let entry = VocabEntry {
+            lang: "en".into(),
             word: String::new(),
             lemma: String::new(),
             ..VocabEntry {
+                lang: "en".into(),
                 word: String::new(),
                 lemma: String::new(),
                 pos: String::new(),

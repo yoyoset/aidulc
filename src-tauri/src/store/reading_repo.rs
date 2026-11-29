@@ -34,6 +34,14 @@ pub struct ReadingState {
     // M7 R18 (2026-08-08): 累计阅读时长 (播放计时, ms)。书架展示"共读多久"。
     #[serde(default)]
     pub time_spent_ms: i64,
+    /// v41: 最后一次**真实翻页**的时间 (客户端时钟/服务端收到时间)。
+    /// 多端冲突裁决用它: 谁最后读过, 就停在哪 (G8)。
+    #[serde(default)]
+    pub position_updated_at: i64,
+    /// v41: 最后一次打开这本书的时间。取代 `editions.last_opened_at` (G1: 阅读行为
+    /// 绝不能写书库表, 否则 A 账号点开某书会改变 B 账号的"继续阅读"顺序)。
+    #[serde(default)]
+    pub last_opened_at: i64,
 }
 
 fn default_user_id() -> String {
@@ -57,7 +65,20 @@ impl<'a> ReadingRepo<'a> {
             Some(o) if s.time_spent_ms > o.time_spent_ms => s.time_spent_ms - o.time_spent_ms,
             _ => 0,
         };
-        self.upsert(s)?;
+        let mut state = s.clone();
+        if state.position_updated_at == 0 {
+            let moved = old
+                .as_ref()
+                .map(|o| o.chapter != s.chapter || o.position_ms != s.position_ms)
+                .unwrap_or(true);
+            if moved {
+                state.position_updated_at = crate::store::now_ms_for_store();
+            }
+        }
+        if state.last_opened_at == 0 {
+            state.last_opened_at = old.as_ref().map(|o| o.last_opened_at).unwrap_or(0);
+        }
+        self.upsert(&state)?;
         if delta > 0 {
             let day = crate::store::now_ms_for_store() / 86_400_000;
             self.add_daily_time(&s.user_id, &s.book_key, day, delta)?;
@@ -112,14 +133,28 @@ impl<'a> ReadingRepo<'a> {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as i64)
             .unwrap_or(0);
+        // 位置时间戳只由真正翻页的调用方设置 (save_with_daily / merge_client_state);
+        // 这里不擅自填 now, 否则"只读了 10 秒没翻页"也会被当成最新位置 (G8)。
+        let prev_pos_at = self
+            .get(&s.user_id, &s.book_key)
+            .map(|o| o.position_updated_at)
+            .unwrap_or(0);
+        let pos_at = if s.position_updated_at > 0 {
+            s.position_updated_at
+        } else {
+            prev_pos_at
+        };
         let conn = self.db.conn.lock_or_recover();
         conn.execute(
-            "INSERT INTO reading_state (user_id, book_key, chapter, position_ms, bookmarks, verified, time_spent_ms, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            "INSERT INTO reading_state (user_id, book_key, chapter, position_ms, bookmarks, verified,
+                                        time_spent_ms, position_updated_at, last_opened_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT(user_id, book_key) DO UPDATE SET
                 chapter = excluded.chapter, position_ms = excluded.position_ms,
                 bookmarks = excluded.bookmarks, verified = excluded.verified,
                 time_spent_ms = excluded.time_spent_ms,
+                position_updated_at = excluded.position_updated_at,
+                last_opened_at = MAX(reading_state.last_opened_at, excluded.last_opened_at),
                 updated_at = excluded.updated_at",
             params![
                 s.user_id,
@@ -129,6 +164,8 @@ impl<'a> ReadingRepo<'a> {
                 serde_json::to_string(&s.bookmarks).unwrap_or_else(|_| "[]".to_string()),
                 serde_json::to_string(&s.verified).unwrap_or_else(|_| "{}".to_string()),
                 s.time_spent_ms,
+                pos_at,
+                s.last_opened_at,
                 now
             ],
         )
@@ -139,7 +176,9 @@ impl<'a> ReadingRepo<'a> {
     pub fn get(&self, user_id: &str, book_key: &str) -> Option<ReadingState> {
         let conn = self.db.conn.lock_or_recover();
         conn.query_row(
-            "SELECT user_id, book_key, chapter, position_ms, bookmarks, verified, time_spent_ms FROM reading_state WHERE user_id = ?1 AND book_key = ?2",
+            "SELECT user_id, book_key, chapter, position_ms, bookmarks, verified, time_spent_ms,
+                    position_updated_at, last_opened_at
+             FROM reading_state WHERE user_id = ?1 AND book_key = ?2",
             params![user_id, book_key],
             |r| {
                 let bm: String = r.get(4)?;
@@ -152,10 +191,117 @@ impl<'a> ReadingRepo<'a> {
                     bookmarks: serde_json::from_str(&bm).unwrap_or_default(),
                     verified: serde_json::from_str(&vf).unwrap_or_default(),
                     time_spent_ms: r.get(6)?,
+                    position_updated_at: r.get(7)?,
+                    last_opened_at: r.get(8)?,
                 })
             },
         )
         .ok()
+    }
+
+    /// G1: 打开一本书 = 只更新**这个账户**的 last_opened_at, 不碰 editions 表。
+    pub fn touch_opened(&self, user_id: &str, book_key: &str) -> Result<(), String> {
+        let now = crate::store::now_ms_for_store();
+        let mut st = self.get(user_id, book_key).unwrap_or(ReadingState {
+            user_id: user_id.to_string(),
+            book_key: book_key.to_string(),
+            chapter: 0,
+            position_ms: 0,
+            bookmarks: Default::default(),
+            verified: Default::default(),
+            time_spent_ms: 0,
+            position_updated_at: 0,
+            last_opened_at: 0,
+        });
+        st.last_opened_at = now;
+        self.upsert(&st)
+    }
+
+    /// 多端同步: 该账户自 `since` 以来变化的阅读状态。
+    pub fn changed_since(&self, user_id: &str, since: i64, limit: usize) -> Vec<ReadingState> {
+        let conn = self.db.conn.lock_or_recover();
+        let mut stmt = conn
+            .prepare(
+                "SELECT user_id, book_key, chapter, position_ms, bookmarks, verified, time_spent_ms,
+                        position_updated_at, last_opened_at
+                 FROM reading_state WHERE user_id = ?1 AND updated_at >= ?2
+                 ORDER BY updated_at LIMIT ?3",
+            )
+            .unwrap();
+        let rows: Vec<ReadingState> = stmt
+            .query_map(params![user_id, since, limit as i64], |r| {
+                let bm: String = r.get(4)?;
+                let vf: String = r.get(5)?;
+                Ok(ReadingState {
+                    user_id: r.get(0)?,
+                    book_key: r.get(1)?,
+                    chapter: r.get(2)?,
+                    position_ms: r.get(3)?,
+                    bookmarks: serde_json::from_str(&bm).unwrap_or_default(),
+                    verified: serde_json::from_str(&vf).unwrap_or_default(),
+                    time_spent_ms: r.get(6)?,
+                    position_updated_at: r.get(7)?,
+                    last_opened_at: r.get(8)?,
+                })
+            })
+            .unwrap()
+            .filter_map(|r| r.ok())
+            .collect();
+        drop(stmt);
+        drop(conn);
+        rows
+    }
+
+    /// 多端合并 (G8): 位置按 `position_updated_at` 取最新; 书签/已核对按章做集合并集;
+    /// 累计时长取较大值 (真实增量以 `reading_sessions` 账单为准, 见 sync_v2_service)。
+    /// 返回合并后的状态 (客户端据此刷新本地视图)。
+    pub fn merge_client_state(&self, incoming: &ReadingState) -> Result<ReadingState, String> {
+        let now = crate::store::now_ms_for_store();
+        let mut merged = self
+            .get(&incoming.user_id, &incoming.book_key)
+            .unwrap_or(ReadingState {
+                user_id: incoming.user_id.clone(),
+                book_key: incoming.book_key.clone(),
+                chapter: 0,
+                position_ms: 0,
+                bookmarks: Default::default(),
+                verified: Default::default(),
+                time_spent_ms: 0,
+                position_updated_at: 0,
+                last_opened_at: 0,
+            });
+        let incoming_pos_at = if incoming.position_updated_at > 0 {
+            incoming.position_updated_at
+        } else {
+            now
+        };
+        if incoming_pos_at >= merged.position_updated_at {
+            merged.chapter = incoming.chapter;
+            merged.position_ms = incoming.position_ms;
+            merged.position_updated_at = incoming_pos_at;
+        }
+        for (chapter, items) in &incoming.bookmarks {
+            let slot = merged.bookmarks.entry(chapter.clone()).or_default();
+            for item in items {
+                if !slot.iter().any(|x| x.i == item.i) {
+                    slot.push(item.clone());
+                }
+            }
+            slot.sort_by_key(|x| x.i);
+        }
+        for (chapter, items) in &incoming.verified {
+            let slot = merged.verified.entry(chapter.clone()).or_default();
+            for i in items {
+                if !slot.contains(i) {
+                    slot.push(*i);
+                }
+            }
+            slot.sort_unstable();
+        }
+        merged.time_spent_ms = merged.time_spent_ms.max(incoming.time_spent_ms);
+        merged.last_opened_at = merged.last_opened_at.max(incoming.last_opened_at);
+        self.upsert(&merged)?;
+        Ok(merged)
     }
 }
 
@@ -187,6 +333,8 @@ mod tests {
             )]),
             verified: Default::default(),
             time_spent_ms: 90000,
+            position_updated_at: 0,
+            last_opened_at: 0,
         };
         repo.upsert(&s).unwrap();
         assert_eq!(repo.get("me", "alice_self").unwrap(), s);
@@ -204,6 +352,8 @@ mod tests {
             bookmarks: Default::default(),
             verified: Default::default(),
             time_spent_ms: 0,
+            position_updated_at: 0,
+            last_opened_at: 0,
         })
         .unwrap();
         repo.upsert(&ReadingState {
@@ -217,6 +367,8 @@ mod tests {
             )]),
             verified: Default::default(),
             time_spent_ms: 60000,
+            position_updated_at: 0,
+            last_opened_at: 0,
         })
         .unwrap();
         let got = repo.get("me", "k").unwrap();
@@ -243,6 +395,8 @@ mod tests {
             bookmarks: Default::default(),
             verified: Default::default(),
             time_spent_ms: 0,
+            position_updated_at: 0,
+            last_opened_at: 0,
         })
         .unwrap();
         repo.upsert(&ReadingState {
@@ -256,6 +410,8 @@ mod tests {
             )]),
             verified: Default::default(),
             time_spent_ms: 0,
+            position_updated_at: 0,
+            last_opened_at: 0,
         })
         .unwrap();
         assert_eq!(repo.get("me", "b").unwrap().position_ms, 100);
@@ -281,6 +437,8 @@ mod tests {
             bookmarks: Default::default(),
             verified,
             time_spent_ms: 0,
+            position_updated_at: 0,
+            last_opened_at: 0,
         })
         .unwrap();
         let got = repo.get("me", "b").unwrap().verified;
@@ -302,6 +460,8 @@ mod tests {
             bookmarks: Default::default(),
             verified: Default::default(),
             time_spent_ms: 100,
+            position_updated_at: 0,
+            last_opened_at: 0,
         })
         .unwrap();
         repo.save_with_daily(&ReadingState {
@@ -312,6 +472,8 @@ mod tests {
             bookmarks: Default::default(),
             verified: Default::default(),
             time_spent_ms: 150,
+            position_updated_at: 0,
+            last_opened_at: 0,
         })
         .unwrap();
         // 同值再存 → 不增
@@ -323,6 +485,8 @@ mod tests {
             bookmarks: Default::default(),
             verified: Default::default(),
             time_spent_ms: 150,
+            position_updated_at: 0,
+            last_opened_at: 0,
         })
         .unwrap();
         let daily = repo.daily_times("me", "b", today, today);

@@ -11,14 +11,14 @@
 - 已归档的 GOAL / STAGE_REPORT / WATCH 文档见 [archive/](archive/); 其它文档里写着 `docs/GOAL_*` 的
   路径, 现在都在 `docs/archive/` 下。
 
-## 当前主线: 模块化架构升级(来源 [UPDATE_2026-11-29_MODULAR_ARCH.md](UPDATE_2026-11-29_MODULAR_ARCH.md))
+## 当前主线: Aidulc 2.0 分体架构重构 — Jellyfin 模式(唯一权威来源 [ARCH_V2_JELLYFIN.md](ARCH_V2_JELLYFIN.md))
 
-针对 2026-11-28 第一版 Docker 服务端暴露的桌面耦合、无 GPU 向导/模型报错与手机未适配问题，拆分为四模块体系（独立备料台 / 书包与账号中枢 / 多端轻量化阅读端 / 管理中心），分 4 阶段推进：
+终结“单体外壳开关伪装服务端 + 顶栏无鉴权切人 + 阅读与背单词两套同步后端”的过渡形态，彻底拆为三大物理边界，分 4 阶段落地：
 
-- **Phase 1 (P0)**: 能力声明驱动模块装配 + 修复服务端向导/无显卡报错 + 纯净书架与独立管理中心 (`AdminView`)。
-- **Phase 2 (P0)**: 移动端全面响应式适配（手机底栏、阅读器底部查词/跟读抽屉、生词本单列、PWA Manifest）。
-- **Phase 3 (P1)**: 电脑备料台「一键推送瘦身书包」到服务器 + 账号级 AI API Key 托管与跨端拉取复用。
-- **Phase 4 (P2)**: `/api/v1/` 标准化接口收敛（服务未来手机 App）+ 桌面纯备料台模式 + Colab 推送 Notebook。
+- **阶段 1 (P0 · 数据层 `v41` 与主控中枢)**：真实账户鉴权(`users` 账号/密码或 PIN/`role`/`languages`/`allowed_tags`，强制服务端会话取 `user_id`) + 多语种主键(`vocab`/`dictionary`/`highlights` 补 `lang`) + 多端冲突无损同步(`/api/v1/sync`：时长增量账单 + 删除墓碑 `sync_tombstones` + 删书不删学习笔记)。
+- **阶段 2 (P0 · 多端纯净 Client 与独立「学习」模块)**：Jellyfin 式登录选人页 + 纯净 `书架 · 阅读 · 学习(#/study)`（合并词汇 SRS 与跨书短语俚语/金句/语法笔记库 + 遮盖回译自测 + IndexedDB/Cache 离线下载与回传）。
+- **阶段 3 (P1 · 管理员控制台 `#/dashboard` 与独立制片台 `Prep Studio`)**：仅 `admin` 可见的控制台（管账户/书库标签/制片密钥/全局 AI 与词典/热备与旧词库迁入）+ Windows 桌面端收敛为纯 GPU 制片台（对齐 Colab 查重与带语种标签推书）。
+- **阶段 4 (P1 · 全量门禁与 13 部署闭环验收)**：`sync_schema.ps1 -Verify` + `check.ps1` 全绿 + 多账户/多语种/离线拉书与回传实机走查，归档过渡文档并退役旧香港 `cloud/worker`。
 
 ## 历史执行计划: 评估改进方案(来源 [EVALUATION_2026-11-15.md](EVALUATION_2026-11-15.md))
 

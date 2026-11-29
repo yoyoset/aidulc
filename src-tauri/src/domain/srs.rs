@@ -291,6 +291,7 @@ mod tests {
 
     fn entry() -> crate::domain::vocab::VocabEntry {
         crate::domain::vocab::VocabEntry {
+            lang: "en".into(),
             word: "bank".into(),
             lemma: "bank".into(),
             pos: "NOUN".into(),

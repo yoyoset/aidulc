@@ -9,13 +9,19 @@ services:
     ports:
       - "8115:8080"
     volumes:
+      # G14: 双卷 —— 系统盘 SSD 只放数据库/凭据/日志 (随机读写快, 体积小);
+      # 13TB 大盘挂书包与转码缓存, 不再把 45MB/本的成品书塞进 65GB 系统盘。
       - /opt/aidulc/data:/data
+      - /mnt/14t/aidulc/books:/books
     environment:
       - TZ=Asia/Shanghai
       - AIDULC_DATA_DIR=/data
+      - AIDULC_OUT=/books
       - AIDULC_READER_DIR=/app/reader
       - AIDULC_PORT=8080
-      # 如需公网访问 (VPS 反代 / 隧道), 取消注释并设置访问口令:
+      # 应急引导口令 (可选): 用它登录会映射到首个管理员账户, 也可用
+      #   docker exec -it aidulc aidulc-server reset-admin <新口令>
+      # 在容器内本地重置管理员, 不需要删库。
       # - AIDULC_AUTH_TOKEN=your-secret-token
       # 经反向代理时 (VPS Caddy/nginx 或隧道) 打开, 让登录限流按真实来源 IP 计数,
       # 否则所有人都被当成同一个隧道地址, 10 次失败会把全家锁住 (SELFHOST_VPS 实测坑):

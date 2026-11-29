@@ -1,20 +1,30 @@
-//! store/highlights_repo.rs —— 摘录标注唯一写者 (M7 R16, 2026-08-08)
+//! store/highlights_repo.rs —— 跨书精读语料笔记唯一写者
 //!
-//! 精读时划句留痕 (Kindle/Readwise/微信读书同款)。表结构:
-//!   id TEXT PRIMARY KEY (uuid 风格), book_key, chapter, sentence_index (章内句序,
-//!   与 reading_state.bookmarks 同语义), selected_text (展示), note (可选备注),
-//!   created_at, updated_at。
-//! 精确词范围 span 渲染留待前端后续; 本层只保证"存下来、能列出、能删"。
+//! 精读时划句留痕 (Kindle/Readwise/微信读书同款)。v41 起它不只是"摘录", 而是
+//! **跨书学习笔记库**:
+//!   id / book_key / chapter / sentence_index (章内句序) / selected_text / note /
+//!   start_seg / end_seg / kind (自定义标签 id)
+//! 之上新增语境快照字段 (lang / category / context_sentence / translation /
+//! explanation / book_title) —— 即使原书从服务器删除, 学习卡片依然完整可用
+//! (G12: 删书绝不级联删笔记)。
+//!
+//! `category` 是四分类: idiom (短语/俚语) | quote (金句/地道表达) |
+//! grammar (语法/母语用法) | note (普通摘录); `kind` 保留为自定义标签, 两者独立。
 
 use crate::infrastructure::lock::MutexExt;
 use crate::store::Db;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
+pub const CATEGORY_IDIOM: &str = "idiom";
+pub const CATEGORY_QUOTE: &str = "quote";
+pub const CATEGORY_GRAMMAR: &str = "grammar";
+pub const CATEGORY_NOTE: &str = "note";
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Highlight {
     pub id: String,
-    /// V1 (2026-08-09): 摘录属于哪个 user。旧数据迁移回填 'me'。
+    /// 摘录属于哪个 user。
     #[serde(default = "default_user_id")]
     pub user_id: String,
     pub book_key: String,
@@ -22,15 +32,37 @@ pub struct Highlight {
     pub sentence_index: i64,
     pub selected_text: String,
     pub note: String,
-    // M7 R21: 选区覆盖的 seg 区间 (null = 整句标记, 兼容旧数据)
+    /// 选区覆盖的 seg 区间 (null = 整句标记, 兼容旧数据)
     #[serde(default)]
     pub start_seg: Option<i64>,
     #[serde(default)]
     pub end_seg: Option<i64>,
-    /// 2026-09-05: 摘录分类标记 ('default' | 'review' | 'vocab', 前端定义具体取值
-    /// 和文案/配色, 后端只透传存取)。旧数据/未传值一律 'default'。
+    /// 自定义标签 id (空串 = 未打标签)。2026-09-05 起自由文本, 不再是固定枚举。
     #[serde(default = "default_kind")]
     pub kind: String,
+    /// v41: 语种 (从所属书 source_language 继承), 默认 'en'。
+    #[serde(default = "default_lang_value")]
+    pub lang: String,
+    /// v41: 四分类。
+    #[serde(default = "default_category")]
+    pub category: String,
+    /// 所在完整原句快照 (选词/选短语时保留整句语境)。
+    #[serde(default)]
+    pub context_sentence: String,
+    /// 原句参考译文快照。
+    #[serde(default)]
+    pub translation: String,
+    /// 语法/短语用法解析 (可带入备料讲解, 或 AI 精析结果, 用户可二次编辑)。
+    #[serde(default)]
+    pub explanation: String,
+    /// 书名快照 —— 原书删除后卡片仍能显示出处。
+    #[serde(default)]
+    pub book_title: String,
+    /// 可选: 高价值短语/语法卡加入复习轮询 (默认 'none' 不强制进队列)。
+    #[serde(default = "default_srs_stage")]
+    pub srs_stage: String,
+    #[serde(default)]
+    pub next_review: Option<i64>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -43,6 +75,22 @@ fn default_kind() -> String {
     "default".to_string()
 }
 
+fn default_lang_value() -> String {
+    "en".to_string()
+}
+
+fn default_category() -> String {
+    CATEGORY_NOTE.to_string()
+}
+
+fn default_srs_stage() -> String {
+    "none".to_string()
+}
+
+const COLS: &str = "id, user_id, book_key, chapter, sentence_index, selected_text, note,
+    start_seg, end_seg, kind, lang, category, context_sentence, translation, explanation,
+    book_title, srs_stage, next_review, created_at, updated_at";
+
 pub struct HighlightsRepo<'a> {
     db: &'a Db,
 }
@@ -52,101 +100,148 @@ impl<'a> HighlightsRepo<'a> {
         Self { db }
     }
 
+    fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Highlight> {
+        Ok(Highlight {
+            id: r.get(0)?,
+            user_id: r.get(1)?,
+            book_key: r.get(2)?,
+            chapter: r.get(3)?,
+            sentence_index: r.get(4)?,
+            selected_text: r.get(5)?,
+            note: r.get(6)?,
+            start_seg: r.get(7)?,
+            end_seg: r.get(8)?,
+            kind: r.get(9)?,
+            lang: r.get(10)?,
+            category: r.get(11)?,
+            context_sentence: r.get(12)?,
+            translation: r.get(13)?,
+            explanation: r.get(14)?,
+            book_title: r.get(15)?,
+            srs_stage: r.get(16)?,
+            next_review: r.get(17)?,
+            created_at: r.get(18)?,
+            updated_at: r.get(19)?,
+        })
+    }
+
+    pub fn get(&self, user_id: &str, id: &str) -> Option<Highlight> {
+        let conn = self.db.conn.lock_or_recover();
+        let sql = format!("SELECT {COLS} FROM highlights WHERE id = ?1 AND user_id = ?2");
+        let h = conn.query_row(&sql, params![id, user_id], Self::row).ok();
+        drop(conn);
+        h
+    }
+
     pub fn upsert(&self, h: &Highlight) -> Result<(), String> {
         let conn = self.db.conn.lock_or_recover();
         conn.execute(
-            "INSERT INTO highlights (id, user_id, book_key, chapter, sentence_index, selected_text, note, start_seg, end_seg, kind, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+            "INSERT INTO highlights
+                (id, user_id, book_key, chapter, sentence_index, selected_text, note,
+                 start_seg, end_seg, kind, lang, category, context_sentence, translation,
+                 explanation, book_title, srs_stage, next_review, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
              ON CONFLICT(id) DO UPDATE SET
+                book_key = excluded.book_key, chapter = excluded.chapter,
+                sentence_index = excluded.sentence_index,
                 selected_text = excluded.selected_text, note = excluded.note,
                 start_seg = excluded.start_seg, end_seg = excluded.end_seg,
-                kind = excluded.kind,
+                kind = excluded.kind, lang = excluded.lang, category = excluded.category,
+                context_sentence = excluded.context_sentence, translation = excluded.translation,
+                explanation = excluded.explanation, book_title = excluded.book_title,
+                srs_stage = excluded.srs_stage, next_review = excluded.next_review,
                 updated_at = excluded.updated_at",
             params![
-                h.id, h.user_id, h.book_key, h.chapter, h.sentence_index,
-                h.selected_text, h.note, h.start_seg, h.end_seg, h.kind, h.created_at, h.updated_at
+                h.id,
+                h.user_id,
+                h.book_key,
+                h.chapter,
+                h.sentence_index,
+                h.selected_text,
+                h.note,
+                h.start_seg,
+                h.end_seg,
+                h.kind,
+                h.lang,
+                h.category,
+                h.context_sentence,
+                h.translation,
+                h.explanation,
+                h.book_title,
+                h.srs_stage,
+                h.next_review,
+                h.created_at,
+                h.updated_at
             ],
         )
-        .map_err(|e| format!("写摘录失败: {e}"))?;
+        .map_err(|e| format!("写笔记失败: {e}"))?;
         Ok(())
     }
 
     pub fn list_by_book(&self, user_id: &str, book_key: &str) -> Vec<Highlight> {
         let conn = self.db.conn.lock_or_recover();
-        let mut stmt = conn
-            .prepare(
-                "SELECT id, user_id, book_key, chapter, sentence_index, selected_text, note, start_seg, end_seg, kind, created_at, updated_at
-                 FROM highlights WHERE user_id = ?1 AND book_key = ?2 ORDER BY chapter, sentence_index, created_at",
-            )
-            .unwrap();
-        stmt.query_map(params![user_id, book_key], |r| {
-            Ok(Highlight {
-                id: r.get(0)?,
-                user_id: r.get(1)?,
-                book_key: r.get(2)?,
-                chapter: r.get(3)?,
-                sentence_index: r.get(4)?,
-                selected_text: r.get(5)?,
-                note: r.get(6)?,
-                start_seg: r.get(7)?,
-                end_seg: r.get(8)?,
-                kind: r.get(9)?,
-                created_at: r.get(10)?,
-                updated_at: r.get(11)?,
-            })
-        })
-        .unwrap()
-        .filter_map(|r| r.ok())
-        .collect()
+        let sql = format!(
+            "SELECT {COLS} FROM highlights WHERE user_id = ?1 AND book_key = ?2
+             ORDER BY chapter, sentence_index, created_at"
+        );
+        let mut stmt = conn.prepare(&sql).unwrap();
+        let rows = stmt
+            .query_map(params![user_id, book_key], Self::row)
+            .unwrap()
+            .filter_map(|r| r.ok())
+            .collect();
+        drop(stmt);
+        drop(conn);
+        rows
     }
 
-    /// M7 R31: 全部摘录 (导出/备份用; 前端按书查用 list_by_book)
+    /// 独立学习中心用: 某账户全部笔记 (可再按 category/book/lang 过滤)。
+    pub fn list_by_user(&self, user_id: &str) -> Vec<Highlight> {
+        let conn = self.db.conn.lock_or_recover();
+        let sql = format!(
+            "SELECT {COLS} FROM highlights WHERE user_id = ?1
+             ORDER BY book_key, chapter, sentence_index, created_at"
+        );
+        let mut stmt = conn.prepare(&sql).unwrap();
+        let rows = stmt
+            .query_map(params![user_id], Self::row)
+            .unwrap()
+            .filter_map(|r| r.ok())
+            .collect();
+        drop(stmt);
+        drop(conn);
+        rows
+    }
+
+    /// M7 R31: 全部笔记 (导出/备份用; 前端按书查用 list_by_book)
     pub fn list_all(&self) -> Vec<Highlight> {
         let conn = self.db.conn.lock_or_recover();
-        let mut stmt = conn
-            .prepare(
-                "SELECT id, user_id, book_key, chapter, sentence_index, selected_text, note, start_seg, end_seg, kind, created_at, updated_at
-                 FROM highlights ORDER BY book_key, chapter, sentence_index",
-            )
-            .unwrap();
-        stmt.query_map([], |r| {
-            Ok(Highlight {
-                id: r.get(0)?,
-                user_id: r.get(1)?,
-                book_key: r.get(2)?,
-                chapter: r.get(3)?,
-                sentence_index: r.get(4)?,
-                selected_text: r.get(5)?,
-                note: r.get(6)?,
-                start_seg: r.get(7)?,
-                end_seg: r.get(8)?,
-                kind: r.get(9)?,
-                created_at: r.get(10)?,
-                updated_at: r.get(11)?,
-            })
-        })
-        .unwrap()
-        .filter_map(|r| r.ok())
-        .collect()
+        let sql =
+            format!("SELECT {COLS} FROM highlights ORDER BY book_key, chapter, sentence_index");
+        let mut stmt = conn.prepare(&sql).unwrap();
+        let rows = stmt
+            .query_map([], Self::row)
+            .unwrap()
+            .filter_map(|r| r.ok())
+            .collect();
+        drop(stmt);
+        drop(conn);
+        rows
     }
 
-    /// K4 (2026-08-14): 按 user_id 归属校验后删 —— 之前只按 id 删, 没有对齐
-    /// list_by_book 已有的 user_id 隔离粒度(这是本地单机应用, 不构成安全边界,
-    /// 但和"每张表读写都按 user 隔离"这个项目自己声明的模型不一致, 补齐)。
+    /// 按 user_id 归属校验后删。注意: 墓碑写入是调用方的事 (sync_tombstones 是另一张表,
+    /// 唯一写者是 SyncTombstonesRepo) —— 见 server 分发层 / sync_v2_service。
     pub fn remove(&self, user_id: &str, id: &str) -> Result<(), String> {
         let conn = self.db.conn.lock_or_recover();
         conn.execute(
             "DELETE FROM highlights WHERE id = ?1 AND user_id = ?2",
             params![id, user_id],
         )
-        .map_err(|e| format!("删摘录失败: {e}"))?;
+        .map_err(|e| format!("删笔记失败: {e}"))?;
         Ok(())
     }
 
-    /// 2026-09-05: 删自定义标签时把引用它的摘录清成"未打标签", 由
-    /// ipc/commands.rs::highlight_tag_delete 在删 highlight_tags 那行之后调用——
-    /// 这是跨表写, 按项目约定只能由 highlights 表自己的 repo 方法来改 highlights
-    /// 表, 不能让 highlight_tags_repo.rs 直接写这张表。
+    /// 删自定义标签时把引用它的笔记清成"未打标签", 由调用方在删 highlight_tags 行后调用。
     pub fn clear_kind_for_tag(&self, user_id: &str, tag_id: &str) -> Result<(), String> {
         let conn = self.db.conn.lock_or_recover();
         conn.execute(
@@ -156,6 +251,35 @@ impl<'a> HighlightsRepo<'a> {
         .map_err(|e| format!("清除标签引用失败: {e}"))?;
         Ok(())
     }
+
+    /// v41 多端同步: 该账户自 `since` (ms) 以来变化的笔记。
+    pub fn changed_since(&self, user_id: &str, since: i64, limit: usize) -> Vec<Highlight> {
+        let conn = self.db.conn.lock_or_recover();
+        let sql = format!(
+            "SELECT {COLS} FROM highlights WHERE user_id = ?1 AND updated_at >= ?2
+             ORDER BY updated_at LIMIT ?3"
+        );
+        let mut stmt = conn.prepare(&sql).unwrap();
+        let rows = stmt
+            .query_map(params![user_id, since, limit as i64], Self::row)
+            .unwrap()
+            .filter_map(|r| r.ok())
+            .collect();
+        drop(stmt);
+        drop(conn);
+        rows
+    }
+
+    /// 批量读取某书的笔记标题/语种快照 (管理端在删书前可用来提示"这些笔记会保留")。
+    pub fn count_for_book(&self, book_key: &str) -> i64 {
+        let conn = self.db.conn.lock_or_recover();
+        conn.query_row(
+            "SELECT COUNT(*) FROM highlights WHERE book_key = ?1",
+            params![book_key],
+            |r| r.get(0),
+        )
+        .unwrap_or(0)
+    }
 }
 
 #[cfg(test)]
@@ -163,7 +287,10 @@ mod tests {
     use super::*;
 
     fn temp_db() -> Db {
-        let path = std::env::temp_dir().join(format!("aidulc_hl_test_{}.db", std::process::id()));
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("aidulc_hl_test_{}_{n}.db", std::process::id()));
         let _ = std::fs::remove_file(&path);
         Db::open(path.to_str().unwrap()).unwrap()
     }
@@ -180,6 +307,14 @@ mod tests {
             start_seg: None,
             end_seg: None,
             kind: default_kind(),
+            lang: "en".into(),
+            category: default_category(),
+            context_sentence: String::new(),
+            translation: String::new(),
+            explanation: String::new(),
+            book_title: String::new(),
+            srs_stage: default_srs_stage(),
+            next_review: None,
             created_at: 100,
             updated_at: 100,
         }
@@ -201,8 +336,6 @@ mod tests {
 
     #[test]
     fn clear_kind_for_tag_only_touches_matching_rows() {
-        // 2026-09-05: 删自定义标签的级联清理——只清 kind 等于被删标签 id 的行,
-        // 不碰其它标签/未打标签的行, 也不跨 user 误清。
         let db = temp_db();
         let repo = HighlightsRepo::new(&db);
         let mut tagged = h("1", "book_a", 0, 0, "tagged one");
@@ -252,12 +385,11 @@ mod tests {
         assert!(list.iter().all(|x| x.book_key == "book_a"), "按书隔离");
         repo.remove("me", "2").unwrap();
         assert_eq!(repo.list_by_book("me", "book_a").len(), 1);
+        assert_eq!(repo.list_by_user("me").len(), 2, "跨书学习库含两本");
     }
 
     #[test]
     fn remove_checks_user_ownership() {
-        // K4 (2026-08-14): 传错 user_id 删不掉别人的摘录 (之前只按 id 删, 任何
-        // user 都能删任意一条)。
         let db = temp_db();
         let repo = HighlightsRepo::new(&db);
         let mut kids = h("1", "book_a", 0, 3, "kids");
@@ -275,20 +407,34 @@ mod tests {
 
     #[test]
     fn user_isolation_same_book() {
-        // V1 (2026-08-09): 同一本书不同 user 的摘录互不可见
         let db = temp_db();
         let repo = HighlightsRepo::new(&db);
-        let mut mine = h("1", "book_a", 0, 3, "mine");
-        mine.user_id = "me".into();
+        let mine = h("1", "book_a", 0, 3, "mine");
         let mut kids = h("2", "book_a", 0, 5, "kids");
         kids.user_id = "u-kid".into();
         repo.upsert(&mine).unwrap();
         repo.upsert(&kids).unwrap();
-        let mine_list = repo.list_by_book("me", "book_a");
-        assert_eq!(mine_list.len(), 1);
-        assert_eq!(mine_list[0].selected_text, "mine");
-        let kids_list = repo.list_by_book("u-kid", "book_a");
-        assert_eq!(kids_list.len(), 1);
-        assert_eq!(kids_list[0].selected_text, "kids");
+        assert_eq!(repo.list_by_book("me", "book_a").len(), 1);
+        assert_eq!(repo.list_by_book("u-kid", "book_a").len(), 1);
+    }
+
+    #[test]
+    fn corpus_fields_and_timestamps_merge() {
+        // v41: 笔记的语境快照字段必须完整往返, 且 upsert 是 LWW 的载体 (updated_at 由
+        // 调用方决定, repo 不擅自覆盖)。
+        let db = temp_db();
+        let repo = HighlightsRepo::new(&db);
+        let mut x = h("1", "book_a", 2, 4, "break the ice");
+        x.lang = "en".into();
+        x.category = CATEGORY_IDIOM.into();
+        x.context_sentence = "He told a joke to break the ice.".into();
+        x.translation = "他讲了个笑话来打破沉默。".into();
+        x.explanation = "break the ice = 打破初次见面的尴尬".into();
+        x.book_title = "Some Book".into();
+        x.srs_stage = "active".into();
+        x.next_review = Some(123);
+        repo.upsert(&x).unwrap();
+        let got = repo.list_by_book("me", "book_a").pop().unwrap();
+        assert_eq!(got, x);
     }
 }

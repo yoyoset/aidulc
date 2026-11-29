@@ -250,6 +250,9 @@ pub fn library_register(
         updated_at: now,
         origin_id: None,
         content_sha256: None,
+        tags: Vec::new(),
+        author: String::new(),
+        pack_size_bytes: 0,
     };
     store::editions_repo::EditionsRepo::new(db.inner()).upsert(&edition)
 }
@@ -310,7 +313,9 @@ pub fn library_remove(
 pub fn library_open(db: State<store::Db>, id: String) -> Result<serde_json::Value, String> {
     let repo = store::editions_repo::EditionsRepo::new(db.inner());
     let edition = repo.get(&id).ok_or("成品不存在")?;
-    repo.touch_opened(&id, now_ms())?;
+    // G1: 打开时间记在 reading_state 上, 不再写书库表 (服务端多账户共用同一份 editions)。
+    store::reading_repo::ReadingRepo::new(db.inner())
+        .touch_opened(crate::store::users_repo::DEFAULT_USER_ID, &id)?;
     serde_json::to_value(edition).map_err(|e| e.to_string())
 }
 
@@ -493,6 +498,9 @@ mod library_tests {
                 updated_at: now,
                 origin_id: None,
                 content_sha256: None,
+                tags: Vec::new(),
+                author: String::new(),
+                pack_size_bytes: 0,
             })
             .unwrap();
         drop(db);

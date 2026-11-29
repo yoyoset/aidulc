@@ -30,6 +30,15 @@ pub struct Edition {
     /// 最近一次推送的整包 sha256 (与客户端 `X-Content-SHA256` 比较, 相同则零写入)
     #[serde(default)]
     pub content_sha256: Option<String>,
+    /// v41: 分类/分级标签 JSON 数组 (如 ["儿童","分级A1"]), 服务端管理台可编辑。
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// v41: 作者 (bookpack 可选声明; 为空时客户端不显示)。
+    #[serde(default)]
+    pub author: String,
+    /// v41: 书包体积 (字节) —— 客户端点「离线下载」前预知大小。
+    #[serde(default)]
+    pub pack_size_bytes: i64,
 }
 
 pub struct EditionsRepo<'a> {
@@ -43,9 +52,11 @@ impl<'a> EditionsRepo<'a> {
 
     const COLS: &'static str = "id, source_id, title, pack_dir, profile_id, status,
         chapter_count, failed_count, last_opened_at, source_language, target_language,
-        llm_id, tts_id, nlp_id, created_at, updated_at, origin_id, content_sha256";
+        llm_id, tts_id, nlp_id, created_at, updated_at, origin_id, content_sha256,
+        tags, author, pack_size_bytes";
 
     fn row(r: &rusqlite::Row) -> rusqlite::Result<Edition> {
+        let tags: String = r.get(18)?;
         Ok(Edition {
             id: r.get(0)?,
             source_id: r.get(1)?,
@@ -65,6 +76,9 @@ impl<'a> EditionsRepo<'a> {
             updated_at: r.get(15)?,
             origin_id: r.get(16)?,
             content_sha256: r.get(17)?,
+            tags: serde_json::from_str(&tags).unwrap_or_default(),
+            author: r.get(19)?,
+            pack_size_bytes: r.get(20)?,
         })
     }
 
@@ -72,18 +86,22 @@ impl<'a> EditionsRepo<'a> {
         let conn = self.db.conn.lock_or_recover();
         conn.execute(
             "INSERT INTO editions (id,source_id,title,pack_dir,profile_id,status,chapter_count,failed_count,
-                last_opened_at,source_language,target_language,llm_id,tts_id,nlp_id,created_at,updated_at,origin_id,content_sha256)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)
+                last_opened_at,source_language,target_language,llm_id,tts_id,nlp_id,created_at,updated_at,origin_id,content_sha256,
+                tags,author,pack_size_bytes)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)
              ON CONFLICT(id) DO UPDATE SET source_id=excluded.source_id,title=excluded.title,
                 pack_dir=excluded.pack_dir,profile_id=excluded.profile_id,status=excluded.status,
                 chapter_count=excluded.chapter_count,failed_count=excluded.failed_count,
                 source_language=excluded.source_language,target_language=excluded.target_language,
                 llm_id=excluded.llm_id,tts_id=excluded.tts_id,nlp_id=excluded.nlp_id,
                 origin_id=excluded.origin_id,content_sha256=excluded.content_sha256,
+                tags=excluded.tags,author=excluded.author,pack_size_bytes=excluded.pack_size_bytes,
                 updated_at=excluded.updated_at",
             params![e.id,e.source_id,e.title,e.pack_dir,e.profile_id,e.status,e.chapter_count,e.failed_count,
                 e.last_opened_at,e.source_language,e.target_language,e.llm_id,e.tts_id,e.nlp_id,e.created_at,e.updated_at,
-                e.origin_id,e.content_sha256],
+                e.origin_id,e.content_sha256,
+                serde_json::to_string(&e.tags).unwrap_or_else(|_| "[]".into()),
+                e.author,e.pack_size_bytes],
         ).map_err(|e| format!("写成品失败: {e}"))?;
         Ok(())
     }
@@ -200,13 +218,29 @@ impl<'a> EditionsRepo<'a> {
         Ok(())
     }
 
-    pub fn touch_opened(&self, id: &str, now: i64) -> Result<(), String> {
+    /// 管理员改标签后立即生效 (只碰 tags, 不动其余元数据)。
+    pub fn set_tags(&self, id: &str, tags: &[String]) -> Result<(), String> {
         let conn = self.db.conn.lock_or_recover();
         conn.execute(
-            "UPDATE editions SET last_opened_at=?1, updated_at=?1 WHERE id=?2",
-            params![now, id],
+            "UPDATE editions SET tags=?1, updated_at=?2 WHERE id=?3",
+            params![
+                serde_json::to_string(tags).unwrap_or_else(|_| "[]".into()),
+                crate::store::now_ms_for_store(),
+                id
+            ],
         )
-        .map_err(|e| format!("更新成品打开时间失败: {e}"))?;
+        .map_err(|e| format!("更新标签失败: {e}"))?;
+        Ok(())
+    }
+
+    /// 书包体积 (推送/导入时记录; 缺值时按需补算一次, 供离线下载前预知大小)。
+    pub fn set_pack_size(&self, id: &str, size: i64) -> Result<(), String> {
+        let conn = self.db.conn.lock_or_recover();
+        conn.execute(
+            "UPDATE editions SET pack_size_bytes=?1 WHERE id=?2",
+            params![size, id],
+        )
+        .map_err(|e| format!("更新书包体积失败: {e}"))?;
         Ok(())
     }
 }

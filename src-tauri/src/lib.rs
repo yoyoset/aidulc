@@ -19,6 +19,7 @@ pub mod application {
     #[cfg(feature = "desktop")]
     pub mod standardize_task;
     pub mod sync_service;
+    pub mod sync_v2_service;
     pub mod transfer_service;
     pub mod users_service;
     #[cfg(feature = "desktop")]
@@ -54,6 +55,7 @@ pub mod commands {
 }
 
 pub mod domain {
+    pub mod auth_hash;
     pub mod bookpack;
     pub mod runtime_profile;
     pub mod srs;
@@ -70,7 +72,6 @@ pub mod services {
 }
 
 pub mod store {
-    pub mod api_tokens_repo;
     pub mod batches_repo;
     pub mod books_repo;
     pub mod dict_base_repo;
@@ -83,9 +84,12 @@ pub mod store {
     pub mod model_repo;
     pub mod profile_repo;
     pub mod reading_repo;
+    pub mod reading_sessions_repo;
+    pub mod sessions_repo;
     pub mod settings_repo;
     pub mod store_mod;
     pub mod sync_state_repo;
+    pub mod sync_tombstones_repo;
     pub mod timing_repo;
     pub mod users_repo;
     pub mod vocab_repo;

@@ -43,6 +43,7 @@ pub fn add_vocab(db: State<store::Db>, req: AddVocabRequest) -> Result<serde_jso
             chapter_index: req.chapter_index,
             sentence_index: req.sentence_index,
         },
+        "en",
     )
 }
 
@@ -159,8 +160,11 @@ pub fn vocab_remove_common(
         "aidulc-vocab-remove-{}.aidu-data",
         crate::store::now_ms_for_store()
     ));
-    let backup_json = crate::application::transfer_service::export_aidu_data(db.inner())
-        .map_err(|e| format!("备份失败: {e}"))?;
+    let backup_json = crate::application::transfer_service::export_aidu_data(
+        db.inner(),
+        crate::store::users_repo::DEFAULT_USER_ID,
+    )
+    .map_err(|e| format!("备份失败: {e}"))?;
     std::fs::write(
         &backup_path,
         serde_json::to_string_pretty(&backup_json).unwrap_or_default(),
@@ -259,8 +263,11 @@ pub fn vocab_backlog_spread(
         "aidulc-vocab-spread-{}.aidu-data",
         crate::store::now_ms_for_store()
     ));
-    let backup_json = crate::application::transfer_service::export_aidu_data(db.inner())
-        .map_err(|e| format!("备份失败: {e}"))?;
+    let backup_json = crate::application::transfer_service::export_aidu_data(
+        db.inner(),
+        crate::store::users_repo::DEFAULT_USER_ID,
+    )
+    .map_err(|e| format!("备份失败: {e}"))?;
     std::fs::write(
         &backup_path,
         serde_json::to_string_pretty(&backup_json).unwrap_or_default(),
@@ -304,6 +311,7 @@ mod h5_tests {
 
     fn entry(word: &str) -> crate::domain::vocab::VocabEntry {
         crate::domain::vocab::VocabEntry {
+            lang: "en".into(),
             word: word.into(),
             lemma: word.to_lowercase(),
             pos: "NOUN".into(),
@@ -370,6 +378,7 @@ mod h5_tests {
             "either",
             Some("He likes either one.".into()),
             crate::application::dictionary_service::SourceLocation::default(),
+            "en",
         )
         .unwrap();
         assert_eq!(r["added"], "either");
@@ -382,6 +391,7 @@ mod h5_tests {
             "hieroglyphics",
             None,
             crate::application::dictionary_service::SourceLocation::default(),
+            "en",
         )
         .unwrap();
         assert_eq!(r2["common_word"], false);

@@ -1,0 +1,257 @@
+/**
+ * views/bookshelf_view.js —— 纯净书架 (Rev.2 §3.2-2, 2026-11-29)
+ *
+ * 服务端(手机/平板/浏览器)唯一的生产态落点: 只平铺"能读的成品", 没有原书导入、
+ * 没有创建译本、没有重跑备料 —— 那些是备料台的事。桌面端不挂载这个视图。
+ *
+ * 依赖注入: main.js 只在本模块启用时 new 一次; `onOpenBook` 负责进阅读器。
+ */
+(function (global) {
+  'use strict';
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function canOpen(book) {
+    return book.status === 'ready' || book.status === 'partial';
+  }
+
+  function progressText(book) {
+    const chapters = Number(book.chapter_count || 0);
+    const cur = book.reading_chapter;
+    if (cur == null || !chapters) return '';
+    return '读到第 ' + (Number(cur) + 1) + ' 章 · ' + Math.round(((Number(cur) + 1) / chapters) * 100) + '%';
+  }
+
+  function minutesText(book) {
+    const ms = Number(book.reading_time_ms != null ? book.reading_time_ms : book.time_spent_ms || 0);
+    if (ms <= 60000) return '';
+    return '已读 ' + Math.round(ms / 60000) + ' 分钟';
+  }
+
+  class BookshelfView {
+    constructor(store) {
+      this.store = store;
+      this.onOpenBook = null;
+      this._books = [];
+      this._offLibChanged = null;
+      this._search = '';
+      this._wrap = null;
+    }
+
+    render(container) {
+      this.cleanup();
+      container.innerHTML = '';
+      const caps = global.AiduRuntimeModules ? global.AiduRuntimeModules.getCapabilities() : null;
+      const isAdmin = !caps || !caps.scope || caps.scope === 'admin';
+      const canUpload = isAdmin && (!global.AiduRuntimeModules || global.AiduRuntimeModules.feature(caps, 'book_upload_import', false));
+
+      const wrap = el('div', 'bookshelf-view');
+      this._wrap = wrap;
+      const head = el('div', 'bookshelf-head');
+      head.appendChild(el('h1', null, '书架'));
+
+      const tools = el('div', 'bookshelf-tools');
+      const search = el('input', 'prep-input bookshelf-search');
+      search.type = 'search';
+      search.placeholder = '搜索书名…';
+      search.value = this._search;
+      search.oninput = () => {
+        this._search = search.value;
+        this._renderList();
+      };
+      tools.appendChild(search);
+      if (canUpload) {
+        const upBtn = el('button', 'btn-small', '上传书包');
+        upBtn.title = '选择备料台导出的 .zip 书包导入到服务器';
+        upBtn.onclick = () => this._upload();
+        tools.appendChild(upBtn);
+      }
+      head.appendChild(tools);
+      wrap.appendChild(head);
+
+      const recent = el('div', 'bookshelf-recent hidden');
+      this._recentEl = recent;
+      wrap.appendChild(recent);
+
+      const list = el('div', 'book-list');
+      this._listEl = list;
+      wrap.appendChild(list);
+
+      container.appendChild(wrap);
+      this._renderList();
+
+      // SSE: 推书完成后书架**自动刷新**, 不要求用户手动刷新 (Rev.2 §3.2-2 DoD)
+      if (global.AiduBridge && AiduBridge.listen) {
+        this._offLibChanged = AiduBridge.listen('library-changed', () => this._load());
+      }
+      this._load();
+    }
+
+    _load() {
+      return AiduLibraryService.list('product').then((res) => {
+        if (!res.ok) {
+          this._renderError(res.error || '读取书架失败');
+          return;
+        }
+        this._books = res.data || [];
+        this._renderList();
+      }).catch((err) => this._renderError(String(err && err.message || err)));
+    }
+
+    _filtered() {
+      const q = String(this._search || '').trim().toLowerCase();
+      const list = this._books.slice();
+      list.sort((a, b) => (b.last_opened_at || 0) - (a.last_opened_at || 0) || String(a.title).localeCompare(String(b.title)));
+      if (!q) return list;
+      return list.filter((b) => String(b.title || b.id).toLowerCase().includes(q));
+    }
+
+    _coverFor(book) {
+      const title = book.title || book.id;
+      if (global.AiduLibraryCover) return global.AiduLibraryCover.build(title, book.pack_dir, book.cover_file);
+      return el('div', 'book-cover-placeholder', String(title).slice(0, 1));
+    }
+
+    _renderCard(book, compact) {
+      const card = el('div', compact ? 'shelf-card' : 'book-card');
+      card.appendChild(this._coverFor(book));
+      const title = global.AiduTitleCleanup
+        ? global.AiduTitleCleanup.parseBookTitle(book.title || book.id).title
+        : (book.title || book.id);
+      card.appendChild(el('div', compact ? 'shelf-card-title' : 'book-card-title', title));
+      if (!canOpen(book)) {
+        card.classList.add(compact ? 'shelf-card-disabled' : 'book-card-disabled');
+        card.title = '这本书还没准备好';
+        return card;
+      }
+      if (!compact) {
+        const meta = el('div', 'book-card-meta', Number(book.chapter_count || 0) + ' 章');
+        card.appendChild(meta);
+        const stats = el('div', 'book-card-stats');
+        const p = progressText(book);
+        const m = minutesText(book);
+        if (p) stats.appendChild(el('span', 'book-stat', p));
+        if (m) stats.appendChild(el('span', 'book-stat', m));
+        if (stats.childElementCount) card.appendChild(stats);
+      }
+      card.onclick = () => this._open(book);
+      card.setAttribute('role', 'button');
+      card.tabIndex = 0;
+      card.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this._open(book); } };
+      return card;
+    }
+
+    _renderList() {
+      if (!this._listEl) return;
+      const books = this._filtered();
+      this._listEl.innerHTML = '';
+      this._listEl.classList.toggle('book-list--compact', false);
+
+      // 最近阅读: 只放真正打开过的书, 横滑一条; 没有就整块隐藏
+      if (this._recentEl) {
+        this._recentEl.innerHTML = '';
+        const recent = books.filter((b) => b.last_opened_at && canOpen(b)).slice(0, 8);
+        if (recent.length) {
+          this._recentEl.classList.remove('hidden');
+          this._recentEl.appendChild(el('div', 'library-shelf-title', '继续阅读'));
+          const track = el('div', 'library-shelf-track');
+          recent.forEach((b) => track.appendChild(this._renderCard(b, true)));
+          this._recentEl.appendChild(track);
+        } else {
+          this._recentEl.classList.add('hidden');
+        }
+      }
+
+      if (!this._books.length) {
+        this._renderEmpty();
+        return;
+      }
+      if (!books.length) {
+        this._listEl.appendChild(el('div', 'book-empty', '没有符合这条搜索的书。'));
+        return;
+      }
+      books.forEach((b) => this._listEl.appendChild(this._renderCard(b, false)));
+    }
+
+    _renderEmpty() {
+      const empty = el('div', 'bookshelf-empty');
+      empty.appendChild(el('div', 'book-empty', '书架还是空的。'));
+      const caps = global.AiduRuntimeModules ? global.AiduRuntimeModules.getCapabilities() : null;
+      const isAdmin = !caps || !caps.scope || caps.scope === 'admin';
+      if (isAdmin) {
+        const step1 = el('div', 'bookshelf-step');
+        step1.appendChild(el('div', 'bookshelf-step-title', '① 上传一个书包 (.zip)'));
+        const up = el('button', 'btn-small btn-primary', '选择文件…');
+        up.onclick = () => this._upload();
+        step1.appendChild(up);
+        empty.appendChild(step1);
+
+        const step2 = el('div', 'bookshelf-step');
+        step2.appendChild(el('div', 'bookshelf-step-title', '② 或者从备料台一键推送'));
+        const how = el('button', 'btn-small', '怎么推送?');
+        how.onclick = () => {
+          if (!global.AiduModal) return;
+          global.AiduModal.confirm({
+            title: '从备料台推送到服务器',
+            message: '在备料电脑上打开 aidulc → 设置 → 推送到服务器, 填入这台服务器的地址和推送令牌, 然后点「推送到服务器」。\n\n推开后书架会自动刷新, 不用手动刷。',
+            confirmText: '知道了',
+            cancelText: '关闭',
+            onConfirm: () => {},
+          });
+        };
+        step2.appendChild(how);
+        empty.appendChild(step2);
+      } else {
+        empty.appendChild(el('div', 'settings-hint', '让管理员在备料台推送或上传书包后, 这里就会出现。'));
+      }
+      this._listEl.appendChild(empty);
+    }
+
+    _renderError(msg) {
+      if (!this._listEl) return;
+      this._listEl.innerHTML = '';
+      this._listEl.appendChild(el('div', 'global-error', '读取书架失败: ' + msg));
+      const retry = el('button', 'btn-small', '重试');
+      retry.onclick = () => this._load();
+      this._listEl.appendChild(retry);
+    }
+
+    _open(book) {
+      if (!canOpen(book)) return;
+      if (global.AiduLibraryService) AiduLibraryService.open(book.id).catch(() => {});
+      if (this.onOpenBook) this.onOpenBook(book);
+    }
+
+    _upload() {
+      if (!global.AiduLibraryService) return;
+      AiduLibraryService.importBook().then((res) => {
+        if (!res.ok) {
+          if (global.AiduToast) AiduToast.show('导入失败: ' + res.error, 'error');
+          return;
+        }
+        if (res.data && res.data.cancelled) return;
+        if (global.AiduToast) AiduToast.show('书包已导入', 'success');
+        this._load();
+      }).catch((e) => {
+        if (global.AiduToast) AiduToast.show('导入失败: ' + String(e && e.message || e), 'error');
+      });
+    }
+
+    cleanup() {
+      if (this._offLibChanged) {
+        this._offLibChanged();
+        this._offLibChanged = null;
+      }
+      this._listEl = null;
+      this._recentEl = null;
+      this._wrap = null;
+    }
+  }
+
+  global.BookshelfView = BookshelfView;
+})(window);

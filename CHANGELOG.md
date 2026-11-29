@@ -6,6 +6,17 @@
 
 ## [Unreleased]
 
+### 新增: 模块化架构 Phase 1a —— 能力声明驱动装配 + 纯净书架 / 「我的」(2026-11-29)
+
+按 [docs/UPDATE_2026-11-29_MODULAR_ARCH.md](docs/UPDATE_2026-11-29_MODULAR_ARCH.md) Phase 1a 落地。目标是结束"桌面单体外壳硬塞进 Docker"的补丁式适配: 服务端空卷首启直接进书架, 全站没有模型/显卡/原书/数据目录入口。
+- **唯一推导链**: 新增 `domain/runtime_profile.rs` 纯函数 `derive(mode, features) → modules` (6 个单测: 三形态矩阵 + "无 GPU 桌面端仍有备料台" + 未知 mode 回落 desktop-full)。桌面新命令 `runtime_capabilities` 与 13 服务端共享同一结构; `/api/capabilities` 瘦身为公开启动信息 (runtime/mode/api_version/server_version/auth_required), 不再泄露模块与模型配置。
+- **服务端零向导**: `wizard_state` 恒返回 `{status:"done", skipped_in_server:true}` 并用 `wizard_service::TOTAL_STEPS`, 不再写死 `set_step(3)`; 查词在未配置在线引擎时返回错误码 `AI_NOT_CONFIGURED`(invoke 仍 200+ok:false, 多带 `error_code`), 不再用占位释义冒充成功。
+- **前端装配**: 新增 `core/runtime_modules.js`(默认落点/路由守卫/导航项/细粒度 feature, 6 条 vitest) + `main.js` 启动状态机 (Probe→Login→Caps→Mount→桌面检查→Route)。视图改为按需实例化, 服务端不再 new 出 LibraryView/PrepView/ModelsView; `#/prep`、`#/settings`、`#/wizard` 在服务端被静默重定向到默认书架, 桌面端行为零变化 (探测失败回退 desktop-full, Web 端失败显示错误与重试)。
+- **纯净书架** `views/bookshelf_view.js`: 平铺可读成品 + 最近阅读/搜索/空书架两步引导; 订阅 `library-changed` 自动刷新; 列表接口补齐 `cover_file`/句数/音频时长 (读 bookpack 头, 不整本读入)。
+- **管理中心** `views/admin_view.js` + `views/admin/*`: 阅读偏好(复用桌面控件)/AI 查词服务(只显示"已配置 + 末 4 位", 绝不回显明文)/书包管理(上传/清单/级联删除)/同步与备份(CF + `.aidu-data` 导出导入)/账户(退出登录); reader 作用域看不到书包管理, AI 只读。
+- **查词面板降级**: `local_llm_dict=false` 时不渲染"重置本地模型"和显卡占用检查, 改为"去 AI 查词设置"/"请联系管理员配置"。
+- 门禁新增 `cargo check --no-default-features --features server --bin aidulc-server` (已实测 Windows 可编过); 视图冒烟新增 22 节 (书架/管理中心作用域/查词降级共 17 条断言)。
+
 ### 新增: 13 Docker 服务端 (`aidulc-server`) 与阅读器 Web 化 (2026-11-28)
 
 解耦本机重资源依赖: 备料继续由本机 GPU/Colab 产出瘦身书包 `.zip`, 13 作为常开主库承载 Web 阅读、在线 API 查词、生词本 SRS 与 CF 同步。

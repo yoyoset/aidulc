@@ -552,6 +552,11 @@ pub const COMMANDS: &[CommandInfo] = &[
         desc: "模型路径从 model_registry 解析(单一真相源)",
     },
     CommandInfo {
+        path: "commands::misc::runtime_capabilities",
+        domain: "运行时",
+        desc: "2026-11-29 (Rev.2): 运行形态/模块声明 —— 与服务端同一纯函数推导, 前端据此挂载路由",
+    },
+    CommandInfo {
         path: "commands::misc::app_version",
         domain: "运行时",
         desc: "应用本体版本号(K11: 之前界面完全没有出口显示)",

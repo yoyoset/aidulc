@@ -150,6 +150,25 @@
     }
   }
 
+  // ---- 公开能力探测 (Rev.2 §3.1-3): 启动时唯一免登录接口 ----
+  async function publicCapabilities() {
+    if (isDesktop()) return { ok: true, data: null };
+    try {
+      const resp = await fetch('/api/capabilities');
+      if (!resp.ok) return { ok: false, error: '服务端返回 ' + resp.status };
+      const body = await resp.json();
+      return body && body.ok ? body : { ok: false, error: (body && body.error) || '能力探测失败' };
+    } catch (e) {
+      return { ok: false, error: String(e) };
+    }
+  }
+
+  /** 登录态确认 (仅 Web): auth_required 时先弹口令框, 避免每个请求都吃一次 401。 */
+  async function ensureWebLogin() {
+    if (isDesktop()) return true;
+    return promptWebLogin();
+  }
+
   async function invoke(cmd, args) {
     const core = getCore();
     if (!core) return webInvoke(cmd, args);
@@ -260,5 +279,5 @@
     restore: (userId, profileId, entry) => invoke('vocab_restore', { userId, profileId, entry }),
   };
 
-  global.AiduBridge = { invoke, listen, pickFiles, openPath, library, bookpack, profiles, users, settings, reading, transfer, highlights, highlightTags, srs };
+  global.AiduBridge = { invoke, listen, pickFiles, openPath, publicCapabilities, ensureWebLogin, library, bookpack, profiles, users, settings, reading, transfer, highlights, highlightTags, srs };
 })(window);

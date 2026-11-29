@@ -3135,5 +3135,148 @@ console.log('== 21. E2 (2026-11-15): 阅读器内「重试失败句」—— 说
   check('E2: 只有翻译失败时不提「静音」', !/静音/.test(confirmCaptured.message));
 }
 
+console.log('== 22. Rev.2 (2026-11-29): 纯净书架 / 「我的」管理中心 / 查词面板按形态降级 ==');
+{
+  load('core/runtime_modules.js');
+  load('views/bookshelf_view.js');
+  load('views/admin/ai_lookup_section.js');
+  load('views/admin/books_section.js');
+  load('views/admin/data_section.js');
+  load('views/admin/account_section.js');
+  load('views/admin_view.js');
+
+  const serverCaps = {
+    runtime: 'server', mode: 'reader-server', api_version: '1', scope: 'admin',
+    modules: ['bookshelf', 'reader', 'vocab', 'admin'],
+    features: { local_gpu_prep: false, local_llm_dict: false, book_upload_import: true },
+  };
+  globalThis.AiduRuntimeModules.setCapabilities(serverCaps);
+
+  const books = [
+    { id: 'e1', title: 'Alice', chapter_count: 3, reading_chapter: 1, reading_time_ms: 180000, last_opened_at: 300, pack_dir: 'D:/p', status: 'ready' },
+    { id: 'e2', title: 'Emma', chapter_count: 5, last_opened_at: 100, pack_dir: 'D:/q', status: 'ready' },
+  ];
+  let listCalls = 0;
+  const opened = [];
+  globalThis.AiduLibraryService = {
+    list: async () => { listCalls++; return { ok: true, data: books.slice() }; },
+    open: async (id) => { opened.push(id); return { ok: true, data: {} }; },
+    remove: async () => ({ ok: true, data: null }),
+    importBook: async () => ({ ok: true, data: { cancelled: true } }),
+  };
+  let libChanged = null;
+  globalThis.AiduBridge.listen = (ev, fn) => { if (ev === 'library-changed') libChanged = fn; return () => { libChanged = null; }; };
+  globalThis.AiduBridge.transfer = { exportData: async () => ({ ok: true, data: {} }) };
+
+  const bsStore = new globalThis.AiduStore();
+  const bs = new globalThis.BookshelfView(bsStore);
+  let openedBook = null;
+  bs.onOpenBook = (b) => { openedBook = b; };
+  const bsEl = makeElement('div');
+  bs.render(bsEl);
+  await new Promise((r) => setTimeout(r, 30));
+  check('书架: 平铺两本可读成品', queryAll(bsEl, '.book-card').length === 2, 'cards=' + queryAll(bsEl, '.book-card').length);
+  check('书架: 有"继续阅读"横滑区', !!queryAll(bsEl, '.library-shelf-title').find((n) => n.textContent === '继续阅读'));
+  const firstCard = queryAll(bsEl, '.book-card')[0];
+  firstCard.onclick();
+  check('书架: 点卡片先登记打开再进阅读器', opened.includes('e1') && openedBook && openedBook.id === 'e1', 'opened=' + JSON.stringify(opened));
+  const before = listCalls;
+  if (libChanged) libChanged();
+  await new Promise((r) => setTimeout(r, 20));
+  check('书架: 收到 library-changed 自动刷新', listCalls === before + 1, 'calls=' + listCalls);
+
+  // 空书架: 两步引导 + 上传入口
+  globalThis.AiduLibraryService.list = async () => ({ ok: true, data: [] });
+  const bsEmpty = new globalThis.BookshelfView(bsStore);
+  const emptyEl = makeElement('div');
+  bsEmpty.render(emptyEl);
+  await new Promise((r) => setTimeout(r, 20));
+  const emptyLabels = queryAll(emptyEl, 'button').map((b) => b.textContent);
+  check('空书架: 有上传与推送说明两步', emptyLabels.some((l) => l.indexOf('选择文件') >= 0) && emptyLabels.some((l) => l.indexOf('怎么推送') >= 0), emptyLabels.join(','));
+  check('空书架: 有「上传书包」按钮', emptyLabels.includes('上传书包'), emptyLabels.join(','));
+  bs.cleanup(); bsEmpty.cleanup();
+
+  // ---- 管理中心: admin 作用域 ----
+  globalThis.AiduLibraryService.list = async () => ({ ok: true, data: books.slice() });
+  globalThis.AiduMiscService.onlineConfigGet = async () => ({ ok: true, data: { endpoint: 'https://x/v1', model: 'm', key_configured: false, key_hint: null, lookup_enabled: false, whole_book_enabled: false } });
+  const savedReading = globalThis.SettingsReadingTab;
+  const savedSync = globalThis.SettingsSyncTab;
+  globalThis.SettingsReadingTab = undefined;
+  globalThis.SettingsSyncTab = undefined;
+  const store = new globalThis.AiduStore();
+  const admin = new globalThis.AdminView(store);
+  const adminEl = makeElement('div');
+  admin.render(adminEl);
+  await new Promise((r) => setTimeout(r, 30));
+  const tabLabels = queryAll(adminEl, '.settings-tab').map((t) => t.textContent);
+  check('我的(admin): 五个分区', tabLabels.join(',') === '阅读偏好,AI 查词服务,书包管理,同步与备份,账户', tabLabels.join(','));
+  check('我的(admin): 书包清单两行', queryAll(adminEl, '.admin-book-row').length === 2, 'rows=' + queryAll(adminEl, '.admin-book-row').length);
+  const delBtn = queryAll(adminEl, 'button').find((b) => b.textContent === '删除');
+  confirmCaptured = null;
+  delBtn.onclick();
+  check('书包管理: 删除前先确认', !!confirmCaptured && /删除/.test(confirmCaptured.title), confirmCaptured && confirmCaptured.title);
+  const removed = [];
+  globalThis.AiduLibraryService.remove = async (id, del) => { removed.push([id, del]); return { ok: true }; };
+  confirmCaptured.checkboxRef = { checked: true };
+  await confirmCaptured.onConfirm();
+  check('书包管理: 按勾选连带删除文件', removed.length === 1 && removed[0][1] === true, JSON.stringify(removed));
+
+  // AI 分区: 保存透传
+  const aiPane = queryAll(adminEl, '.settings-pane').find((p) => p.dataset.tab === 'ai');
+  const inputs = queryAll(aiPane, 'input');
+  const saveCalls = [];
+  globalThis.AiduMiscService.onlineConfigSet = async (...a) => { saveCalls.push(a); return { ok: true, data: {} }; };
+  const epInput = inputs.find((i) => i.type === 'url');
+  const mdInput = inputs.find((i) => i.type === 'text');
+  const keyInput = inputs.find((i) => i.type === 'password');
+  epInput.value = 'https://api.deepseek.com/v1';
+  mdInput.value = 'deepseek-chat';
+  keyInput.value = 'sk-test';
+  const saveBtn = queryAll(aiPane, 'button').find((b) => b.textContent === '保存');
+  saveBtn.onclick();
+  await new Promise((r) => setTimeout(r, 20));
+  check('AI 设置: 保存 endpoint/model/key', saveCalls.length === 1 && saveCalls[0][0] === 'https://api.deepseek.com/v1' && saveCalls[0][1] === 'deepseek-chat' && saveCalls[0][2] === 'sk-test', JSON.stringify(saveCalls));
+
+  // ---- reader 作用域: 看不到书包管理, AI 只读 ----
+  const readerCaps = Object.assign({}, serverCaps, { scope: 'reader' });
+  globalThis.AiduRuntimeModules.setCapabilities(readerCaps);
+  const readerStore = new globalThis.AiduStore();
+  const adminR = new globalThis.AdminView(readerStore);
+  const readerEl = makeElement('div');
+  adminR.render(readerEl);
+  await new Promise((r) => setTimeout(r, 30));
+  const rTabs = queryAll(readerEl, '.settings-tab').map((t) => t.textContent);
+  check('我的(reader): 没有书包管理', !rTabs.includes('书包管理'), rTabs.join(','));
+  const rAi = queryAll(readerEl, '.settings-pane').find((p) => p.dataset.tab === 'ai');
+  const rText = textOf(rAi);
+  check('我的(reader): AI 未配置时让找管理员', /联系管理员/.test(rText), rText.slice(0, 80));
+  check('我的(reader): AI 分区无输入框', queryAll(rAi, 'input').length === 0, 'inputs=' + queryAll(rAi, 'input').length);
+
+  globalThis.SettingsReadingTab = savedReading;
+  globalThis.SettingsSyncTab = savedSync;
+
+  // ---- 查词面板: 服务端不出现本地模型恢复入口 ----
+  load('components/dictionary_panel.js');
+  globalThis.AiduDictionaryService = globalThis.AiduDictionaryService || {};
+  globalThis.AiduDictionaryService.dictDaemonReset = async () => ({ ok: true });
+  globalThis.AiduMiscService.onlineConfigGet = async () => ({ ok: true, data: { lookup_enabled: false } });
+  globalThis.AiduRuntimeModules.setCapabilities(serverCaps);
+  const dp = new globalThis.DictionaryPanel();
+  dp.body = makeElement('div');
+  dp._word = 'reticent';
+  dp._setError('查不到', 'AI_NOT_CONFIGURED');
+  await new Promise((r) => setTimeout(r, 30));
+  const dpLabels = queryAll(dp.body, 'button').map((b) => b.textContent);
+  check('查词(服务端): 不给"重置本地模型"', !dpLabels.includes('重置本地模型并重试'), dpLabels.join(','));
+  check('查词(服务端): 给"去 AI 查词设置"', dpLabels.includes('去 AI 查词设置'), dpLabels.join(','));
+  globalThis.AiduRuntimeModules.setCapabilities({ modules: ['library','reader','vocab','prep','settings','wizard'], features: { local_llm_dict: true } });
+  const dp2 = new globalThis.DictionaryPanel();
+  dp2.body = makeElement('div');
+  dp2._word = 'reticent';
+  dp2._setError('查不到');
+  const dp2Labels = queryAll(dp2.body, 'button').map((b) => b.textContent);
+  check('查词(桌面): 仍然给"重置本地模型"', dp2Labels.includes('重置本地模型并重试'), dp2Labels.join(','));
+}
+
 console.log(failures === 0 ? '\n全部通过' : `\n${failures} 项失败`);
 process.exit(failures === 0 ? 0 : 1);

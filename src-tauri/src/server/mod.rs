@@ -46,6 +46,44 @@ pub struct ServerState {
     pub events_tx: broadcast::Sender<ServerEvent>,
 }
 
+/// 带错误码的命令错误 (Rev.2 §五): invoke 面仍是 HTTP 200 + `ok:false` 以兼容前端,
+/// 但多带一个 `error_code` 字段给需要分支的地方 (如查词未配置 AI 时引导去管理页)。
+/// v1 路由直接按 code 映射状态码, 不复用这条字符串通道。
+#[derive(Debug, Clone)]
+pub struct CmdError {
+    pub code: Option<&'static str>,
+    pub message: String,
+}
+
+impl CmdError {
+    pub fn coded(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code: Some(code),
+            message: message.into(),
+        }
+    }
+}
+
+impl From<String> for CmdError {
+    fn from(message: String) -> Self {
+        Self {
+            code: None,
+            message,
+        }
+    }
+}
+
+impl From<&str> for CmdError {
+    fn from(message: &str) -> Self {
+        Self {
+            code: None,
+            message: message.to_string(),
+        }
+    }
+}
+
+pub type CmdResult = Result<Value, CmdError>;
+
 impl ServerState {
     pub fn emit(&self, name: &str, payload: Value) {
         let _ = self.events_tx.send(ServerEvent {
@@ -55,15 +93,24 @@ impl ServerState {
     }
 }
 
-pub fn runtime_capabilities(auth_required: bool) -> Value {
-    json!({
-        "runtime": "server",
-        "local_gpu_prep": false,
-        "local_llm_dict": false,
-        "local_tts_daemon": false,
-        "book_upload_import": true,
-        "auth_required": auth_required,
-    })
+pub fn runtime_capabilities(state: &ServerState, scope: Option<&str>) -> Value {
+    let auth_required = state.auth_token.as_deref().is_some_and(|t| !t.is_empty());
+    let cfg = crate::services::config::Config::load(&state.paths.data_dir);
+    let key_configured = crate::services::credentials::get_online_key()
+        .map(|k| !k.is_empty())
+        .unwrap_or(false);
+    crate::domain::runtime_profile::capabilities(
+        crate::domain::runtime_profile::Mode::ReaderServer,
+        scope,
+        &crate::domain::runtime_profile::Features::server(auth_required, false),
+        key_configured,
+        cfg.online_lookup_enabled && key_configured,
+        &cfg.online_model,
+    )
+}
+
+fn auth_required(state: &ServerState) -> bool {
+    state.auth_token.as_deref().is_some_and(|t| !t.is_empty())
 }
 
 pub fn build_router(state: Arc<ServerState>, reader_dir: PathBuf) -> Router {
@@ -98,13 +145,26 @@ pub fn build_router(state: Arc<ServerState>, reader_dir: PathBuf) -> Router {
         .with_state(state)
 }
 
-async fn handle_health() -> impl IntoResponse {
-    Json(json!({ "ok": true, "runtime": "server" }))
+async fn handle_health(State(state): State<Arc<ServerState>>) -> impl IntoResponse {
+    Json(json!({
+        "ok": true,
+        "runtime": "server",
+        "version": env!("CARGO_PKG_VERSION"),
+        "db": "ok",
+        "schema_version": state.db.schema_version(),
+    }))
 }
 
 async fn handle_capabilities(State(state): State<Arc<ServerState>>) -> impl IntoResponse {
-    let auth_required = state.auth_token.as_deref().is_some_and(|t| !t.is_empty());
-    Json(json!({ "ok": true, "data": runtime_capabilities(auth_required) }))
+    // 公开接口只给启动必需信息 (Rev.2 §3.1-3): 不泄露模块清单/模型配置/文件能力,
+    // 登录后再用 runtime_capabilities 拿完整声明。
+    Json(json!({ "ok": true, "data": {
+        "runtime": "server",
+        "mode": crate::domain::runtime_profile::Mode::ReaderServer.as_str(),
+        "api_version": crate::domain::runtime_profile::API_VERSION,
+        "server_version": env!("CARGO_PKG_VERSION"),
+        "auth_required": auth_required(&state),
+    }}))
 }
 
 async fn handle_events(
@@ -133,39 +193,43 @@ async fn handle_invoke(
     let res =
         tokio::task::spawn_blocking(move || dispatch_command(&state_clone, &cmd_clone, &args))
             .await
-            .unwrap_or_else(|e| Err(format!("命令执行异常: {e}")));
+            .unwrap_or_else(|e| Err(CmdError::from(format!("命令执行异常: {e}"))));
 
     match res {
         Ok(data) => (StatusCode::OK, Json(json!({ "ok": true, "data": data }))),
-        Err(err) => (StatusCode::OK, Json(json!({ "ok": false, "error": err }))),
+        Err(err) => {
+            let mut body = json!({ "ok": false, "error": err.message });
+            if let Some(code) = err.code {
+                body["error_code"] = json!(code);
+            }
+            (StatusCode::OK, Json(body))
+        }
     }
 }
 
-fn dispatch_command(state: &ServerState, cmd: &str, args: &Value) -> Result<Value, String> {
+fn dispatch_command(state: &ServerState, cmd: &str, args: &Value) -> CmdResult {
     if let Some(r) = dispatch_read::try_dispatch(state, cmd, args) {
-        return r;
+        return r.map_err(CmdError::from);
     }
     if let Some(r) = dispatch_dict::try_dispatch(state, cmd, args) {
         return r;
     }
     if let Some(r) = dispatch_vocab::try_dispatch(state, cmd, args) {
-        return r;
+        return r.map_err(CmdError::from);
     }
     if let Some(r) = dispatch_system::try_dispatch(state, cmd, args) {
-        return r;
+        return r.map_err(CmdError::from);
     }
     if let Some(r) = dispatch_sync::try_dispatch(state, cmd, args) {
-        return r;
+        return r.map_err(CmdError::from);
     }
     match cmd {
-        "runtime_capabilities" => Ok(runtime_capabilities(
-            state.auth_token.as_deref().is_some_and(|t| !t.is_empty()),
-        )),
+        // Phase 1b 会把这里换成鉴权中间件解析出的 Principal 作用域; 当前仍是
+        // 单口令模型, 能通过鉴权的设备即等同管理员。
+        "runtime_capabilities" => Ok(runtime_capabilities(state, Some("admin"))),
         "runtime_config" => Ok(json!({
             "runtime": "server",
-            "capabilities": runtime_capabilities(
-                state.auth_token.as_deref().is_some_and(|t| !t.is_empty()),
-            )
+            "capabilities": runtime_capabilities(state, Some("admin"))
         })),
         "app_version" => Ok(json!(env!("CARGO_PKG_VERSION"))),
         "boot_ping" => Ok(json!({ "ok": true, "runtime": "server" })),
@@ -199,7 +263,7 @@ fn dispatch_command(state: &ServerState, cmd: &str, args: &Value) -> Result<Valu
         "batch_list" | "job_list" => Ok(json!([])),
         "models_list" | "models_recommend" => Ok(json!([])),
         "models_download_status" => Ok(json!({ "active": false })),
-        _ => Err(format!("服务端模式暂不支持命令: {cmd}")),
+        _ => Err(format!("服务端模式暂不支持命令: {cmd}").into()),
     }
 }
 

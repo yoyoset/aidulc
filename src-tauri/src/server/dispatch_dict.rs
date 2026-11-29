@@ -2,29 +2,37 @@
 
 use serde_json::{json, Value};
 
-use super::{arg_bool, arg_opt_str, arg_str, ServerState};
+use super::{arg_bool, arg_opt_str, arg_str, CmdError, CmdResult, ServerState};
 use crate::{application, infrastructure, services, store};
 
-pub fn try_dispatch(state: &ServerState, cmd: &str, args: &Value) -> Option<Result<Value, String>> {
+pub fn try_dispatch(state: &ServerState, cmd: &str, args: &Value) -> Option<CmdResult> {
     match cmd {
         "word_lookup" => Some(handle_word_lookup(state, args)),
-        "word_lookup_online" => Some(handle_word_lookup_online(state, args)),
-        "word_lookup_online_confirm" => Some(handle_word_lookup_online_confirm(state, args)),
+        "word_lookup_online" => {
+            Some(handle_word_lookup_online(state, args).map_err(CmdError::from))
+        }
+        "word_lookup_online_confirm" => {
+            Some(handle_word_lookup_online_confirm(state, args).map_err(CmdError::from))
+        }
         "dict_daemon_reset" => Some(Ok(Value::Null)),
-        "dict_list" => Some(handle_dict_list(state, args)),
-        "dict_search" => Some(handle_dict_search(state, args)),
-        "dict_remove" => Some(handle_dict_remove(state, args)),
-        "dict_base_stats" => Some(handle_dict_base_stats(state)),
-        "dict_base_sources_list" => Some(handle_dict_base_sources_list(state)),
-        "dict_base_source_delete" => Some(handle_dict_base_source_delete(state, args)),
+        "dict_list" => Some(handle_dict_list(state, args).map_err(CmdError::from)),
+        "dict_search" => Some(handle_dict_search(state, args).map_err(CmdError::from)),
+        "dict_remove" => Some(handle_dict_remove(state, args).map_err(CmdError::from)),
+        "dict_base_stats" => Some(handle_dict_base_stats(state).map_err(CmdError::from)),
+        "dict_base_sources_list" => {
+            Some(handle_dict_base_sources_list(state).map_err(CmdError::from))
+        }
+        "dict_base_source_delete" => {
+            Some(handle_dict_base_source_delete(state, args).map_err(CmdError::from))
+        }
         _ => None,
     }
 }
 
-fn handle_word_lookup(state: &ServerState, args: &Value) -> Result<Value, String> {
+fn handle_word_lookup(state: &ServerState, args: &Value) -> CmdResult {
     let key = arg_str(args, "word", "").trim().to_lowercase();
     if key.is_empty() {
-        return Err("空词".into());
+        return Err(CmdError::from("空词"));
     }
     let user_id = arg_opt_str(args, "userId").unwrap_or_else(|| "me".into());
     let profile_id = arg_opt_str(args, "profileId").unwrap_or_else(|| "default".into());
@@ -33,31 +41,40 @@ fn handle_word_lookup(state: &ServerState, args: &Value) -> Result<Value, String
     if let Some(local) =
         application::dictionary_service::lookup_local(&state.db, &user_id, &profile_id, &key)?
     {
-        return serde_json::to_value(local).map_err(|e| e.to_string());
+        return serde_json::to_value(local).map_err(|e| CmdError::from(e.to_string()));
     }
     if !force_llm {
         if let Some(base) = application::dictionary_service::lookup_base(&state.db, &user_id, &key)
         {
-            return serde_json::to_value(base).map_err(|e| e.to_string());
+            return serde_json::to_value(base).map_err(|e| CmdError::from(e.to_string()));
         }
     }
 
     let cfg = services::config::Config::load(&state.paths.data_dir);
     let api_key = services::credentials::get_online_key().unwrap_or_default();
-    if cfg.online_lookup_enabled && !cfg.online_endpoint.is_empty() && !api_key.is_empty() {
-        let context = arg_str(args, "context", "");
-        let model = if cfg.online_model.trim().is_empty() {
-            "deepseek-chat"
-        } else {
-            cfg.online_model.trim()
-        };
-        if let Ok(tuple) = infrastructure::online_client::lookup_word(
-            &cfg.online_endpoint,
-            &api_key,
-            model,
-            &key,
-            &context,
-        ) {
+    // Rev.2 §3.4-2: 服务端没有本地模型可退, 未配置在线引擎时必须是**明确错误**
+    // (带错误码), 而不是塞一条"请配置 API Key"的假释义当成功返回 —— 后者会让
+    // 用户以为查到了、还把占位文本收进生词本。
+    if !cfg.online_lookup_enabled || cfg.online_endpoint.is_empty() || api_key.is_empty() {
+        return Err(CmdError::coded(
+            "AI_NOT_CONFIGURED",
+            format!("「{key}」不在内置词库和个人词典里。在线 AI 查词尚未配置, 请让管理员在「我的 → AI 查词服务」里填写 Endpoint 和 API Key。"),
+        ));
+    }
+    let context = arg_str(args, "context", "");
+    let model = if cfg.online_model.trim().is_empty() {
+        "deepseek-chat"
+    } else {
+        cfg.online_model.trim()
+    };
+    match infrastructure::online_client::lookup_word(
+        &cfg.online_endpoint,
+        &api_key,
+        model,
+        &key,
+        &context,
+    ) {
+        Ok(tuple) => {
             let _ = application::dictionary_service::persist_online(
                 &state.db,
                 &user_id,
@@ -66,23 +83,13 @@ fn handle_word_lookup(state: &ServerState, args: &Value) -> Result<Value, String
                 tuple.clone(),
             );
             let res = application::dictionary_service::unsaved_llm_lookup(&key, tuple);
-            return serde_json::to_value(res).map_err(|e| e.to_string());
+            serde_json::to_value(res).map_err(|e| CmdError::from(e.to_string()))
         }
+        Err(e) => Err(CmdError::coded(
+            "UPSTREAM_AI_ERROR",
+            format!("在线 AI 查词失败: {e}"),
+        )),
     }
-
-    let placeholder = (
-        "NOUN".into(),
-        String::new(),
-        vec![format!(
-            "{key} 未在本地词库命中（请在「设置 → 在线引擎」配置 API Key）"
-        )],
-        vec![],
-        vec![],
-        String::new(),
-        vec![],
-    );
-    let res = application::dictionary_service::unsaved_llm_lookup(&key, placeholder);
-    serde_json::to_value(res).map_err(|e| e.to_string())
 }
 
 fn handle_word_lookup_online(state: &ServerState, args: &Value) -> Result<Value, String> {

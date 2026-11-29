@@ -11,7 +11,16 @@
 - 已归档的 GOAL / STAGE_REPORT / WATCH 文档见 [archive/](archive/); 其它文档里写着 `docs/GOAL_*` 的
   路径, 现在都在 `docs/archive/` 下。
 
-## 当前执行计划: 评估改进方案(来源 [EVALUATION_2026-11-15.md](EVALUATION_2026-11-15.md))
+## 当前主线: 模块化架构升级(来源 [UPDATE_2026-11-29_MODULAR_ARCH.md](UPDATE_2026-11-29_MODULAR_ARCH.md))
+
+针对 2026-11-28 第一版 Docker 服务端暴露的桌面耦合、无 GPU 向导/模型报错与手机未适配问题，拆分为四模块体系（独立备料台 / 书包与账号中枢 / 多端轻量化阅读端 / 管理中心），分 4 阶段推进：
+
+- **Phase 1 (P0)**: 能力声明驱动模块装配 + 修复服务端向导/无显卡报错 + 纯净书架与独立管理中心 (`AdminView`)。
+- **Phase 2 (P0)**: 移动端全面响应式适配（手机底栏、阅读器底部查词/跟读抽屉、生词本单列、PWA Manifest）。
+- **Phase 3 (P1)**: 电脑备料台「一键推送瘦身书包」到服务器 + 账号级 AI API Key 托管与跨端拉取复用。
+- **Phase 4 (P2)**: `/api/v1/` 标准化接口收敛（服务未来手机 App）+ 桌面纯备料台模式 + Colab 推送 Notebook。
+
+## 历史执行计划: 评估改进方案(来源 [EVALUATION_2026-11-15.md](EVALUATION_2026-11-15.md))
 
 每项一个提交, 门禁全绿, 不调高任何基线。
 

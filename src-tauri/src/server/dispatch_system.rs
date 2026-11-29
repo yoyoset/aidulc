@@ -99,6 +99,7 @@ fn handle_online_config_get(state: &ServerState) -> Result<Value, String> {
         "endpoint": cfg.online_endpoint,
         "model": cfg.online_model,
         "key_configured": key_configured,
+        "key_hint": services::credentials::online_key_hint(),
         "lookup_enabled": cfg.online_lookup_enabled,
         "whole_book_enabled": cfg.online_whole_book_enabled,
     }))
@@ -147,15 +148,16 @@ fn handle_online_config_clear_key() -> Result<Value, String> {
     Ok(json!({ "cleared": true }))
 }
 
-fn handle_wizard_state(state: &ServerState) -> Result<Value, String> {
-    let (step, status) = application::wizard_service::get_state(&state.db);
-    let effective_status = if status == "pending" && step == 0 {
-        let _ = application::wizard_service::set_step(&state.db, 3, "done");
-        "done".to_string()
-    } else {
-        status
-    };
-    Ok(json!({ "step": step, "status": effective_status }))
+fn handle_wizard_state(_state: &ServerState) -> Result<Value, String> {
+    // 2026-11-29 (Rev.2 §3.4-1): 服务端**恒为完成** —— 镜像里没有本地模型/数据目录
+    // 这些向导步骤, 空卷首启不能把用户关进一个走不下去的向导。步数用
+    // wizard_service 导出的常量, 不写魔法数字 (旧实现写死 set_step(3), 与 TOTAL_STEPS=6
+    // 已经不一致)。前端在 reader-server 下根本不注册 wizard, 这里是双保险。
+    Ok(json!({
+        "step": application::wizard_service::TOTAL_STEPS,
+        "status": "done",
+        "skipped_in_server": true,
+    }))
 }
 
 fn handle_wizard_submit(state: &ServerState, args: &Value) -> Result<Value, String> {

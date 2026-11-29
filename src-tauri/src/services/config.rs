@@ -330,6 +330,15 @@ pub struct Config {
     pub online_whole_book_enabled: bool,
     /// 工具路径 (M 系列: 模型路径已归 model_registry, 此处只留 ffmpeg)
     pub ffmpeg_path: PathBuf,
+    /// 2026-11-29 (Rev.2 §3.1): 桌面端运行形态 —— `desktop-full` (默认) 或
+    /// `prep-workbench`。只影响模块装配, 不影响数据; 服务端不看这个字段
+    /// (服务端恒为 reader-server, 由编译期 feature 决定)。
+    #[serde(default = "default_app_mode")]
+    pub app_mode: String,
+}
+
+fn default_app_mode() -> String {
+    "desktop-full".into()
 }
 
 impl Default for Config {
@@ -346,6 +355,7 @@ impl Default for Config {
             online_lookup_enabled: false,
             online_whole_book_enabled: false,
             ffmpeg_path: PathBuf::new(),
+            app_mode: default_app_mode(),
         }
     }
 }

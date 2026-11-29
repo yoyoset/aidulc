@@ -37,6 +37,8 @@
   <script src="core/quality_notice.js"></script>
   <script src="core/cover_cache.js"></script>
   <script src="core/review.js"></script>
+  <!-- 2026-11-29 (Rev.2 §3.1): 运行形态/模块装配纯逻辑 —— main.js 与 shell_view 依赖 -->
+  <script src="core/runtime_modules.js"></script>
 
   <!-- ipc (唯一 invoke 出口) -->
   <script src="ipc/bridge.js"></script>
@@ -81,6 +83,13 @@
   <script src="views/library/book_settings_modal.js"></script>
   <script src="views/library/import_export.js"></script>
   <script src="views/library_view.js"></script>
+  <!-- 2026-11-29 (Rev.2 §3.2/§3.3): 服务端纯净书架 + 「我的」管理中心 -->
+  <script src="views/bookshelf_view.js"></script>
+  <script src="views/admin/ai_lookup_section.js"></script>
+  <script src="views/admin/books_section.js"></script>
+  <script src="views/admin/data_section.js"></script>
+  <script src="views/admin/account_section.js"></script>
+  <script src="views/admin_view.js"></script>
   <!-- STDIMPORT (2026-08-17): 「重新处理…」对话框从 prep_view 拆出 -->
   <script src="views/prep/retry_dialog.js"></script>
   <script src="views/prep_view.js"></script>

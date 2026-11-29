@@ -7,6 +7,31 @@
 use crate::PrepConfig;
 use tauri::State;
 
+/// 2026-11-29 (Rev.2 §3.1): 运行能力声明 —— 与 13 服务端 `/api/invoke/runtime_capabilities`
+/// 返回**同一个结构**, 都由 `domain::runtime_profile::capabilities` 推导。
+/// 前端据此挂载路由/导航, 不再各处特判 `__TAURI__`。
+///
+/// 桌面端 features 描述的是**本构建能做什么** (有 Python 侧车/本地模型能力),
+/// 不是"这台机器有没有显卡": 无显卡的桌面端仍要能看到备料台并知道为什么慢 (Rev.2 §3.6)。
+#[tauri::command]
+pub fn runtime_capabilities(paths: State<crate::DataPaths>) -> Result<serde_json::Value, String> {
+    use crate::domain::runtime_profile::{self, Features, Mode};
+    let dir = paths.inner().data_dir.clone();
+    let cfg = crate::services::config::Config::load(&dir);
+    let mode = Mode::parse_lossy(&cfg.app_mode);
+    let key_configured = crate::services::credentials::get_online_key()
+        .map(|k| !k.is_empty())
+        .unwrap_or(false);
+    Ok(runtime_profile::capabilities(
+        mode,
+        Some("admin"), // 桌面端是本机进程, 无鉴权, 等同管理员
+        &Features::desktop(),
+        key_configured,
+        cfg.online_lookup_enabled && key_configured,
+        &cfg.online_model,
+    ))
+}
+
 /// 运行时配置 (模型/工具路径) — 前端 ImportService 组装 job 参数用
 /// M 系列: 模型路径从 model_registry 推荐解析 (单一真相源)
 #[tauri::command]

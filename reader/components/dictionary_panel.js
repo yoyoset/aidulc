@@ -29,7 +29,7 @@
     _lookup() {
       this._setLoading(this._word);
       AiduDictionaryService.lookup(this._word, this._profileId, this._context).then((res) => {
-        if (!res.ok) { this._setError(res.error); return; }
+        if (!res.ok) { this._setError(res.error, res.error_code); return; }
         this._render(res.data);
       });
     }
@@ -100,13 +100,24 @@
       this._setStatusView(word, '查词中…');
     }
 
-    _setError(msg) {
+    _setError(msg, code) {
       // 苹果级: 失败可恢复 (重试按钮)
       this.body.innerHTML = '';
       const err = document.createElement('div');
       err.className = 'dict-error';
       err.textContent = msg || '查词失败, 本地与 AI 均未找到释义';
       this.body.append(err);
+
+      // 2026-11-29 (Rev.2 §3.2-3): 服务端没有本地模型, 不渲染「重置本地模型」和显卡
+      // 占用检查 —— 那两颗按钮在 13 上永远是死路, 只会让用户以为是自己机器的问题。
+      const localLlm = typeof AiduRuntimeModules === 'undefined'
+        ? true
+        : AiduRuntimeModules.cachedFeature('local_llm_dict', true);
+      if (!localLlm) {
+        this._maybeAppendAiSetup(code);
+        this._maybeAppendOnlineLookup();
+        return;
+      }
 
       // 2026-09-04 (用户: "没有拉起来给我检查或者重置的按钮"): 先强制重置词典守护
       // 进程(杀掉可能挂死/卡住的旧进程)再重新查词——不再是"重试"这种可能原地
@@ -127,6 +138,31 @@
       // 查词失败面板看不到、也点不到"关掉它"。
       this._maybeAppendGpuFix();
       this._maybeAppendOnlineLookup();
+    }
+
+    /** 服务端查词失败: 给一条能走通的下一步 (管理员去配置 / reader 找管理员)。 */
+    _maybeAppendAiSetup(code) {
+      const caps = typeof AiduRuntimeModules === 'undefined' ? null : AiduRuntimeModules.getCapabilities();
+      const isAdmin = !caps || !caps.scope || caps.scope === 'admin';
+      const tip = document.createElement('div');
+      tip.className = 'dict-error';
+      if (code === 'AI_NOT_CONFIGURED' || code === 'UPSTREAM_AI_ERROR') {
+        tip.textContent = isAdmin
+          ? '在线 AI 查词还没配好, 去「我的 → AI 查词服务」填 Endpoint 和 API Key。'
+          : '在线 AI 查词还没配好, 请联系管理员配置。';
+      } else {
+        tip.textContent = isAdmin ? '可以检查「我的 → AI 查词服务」的配置。' : '需要管理员处理。';
+      }
+      this.body.appendChild(tip);
+      if (!isAdmin) return;
+      const go = document.createElement('button');
+      go.className = 'btn-small btn-primary';
+      go.textContent = '去 AI 查词设置';
+      go.onclick = () => {
+        this.hide();
+        window.location.hash = '#/admin';
+      };
+      this.body.appendChild(go);
     }
 
     /** 查词失败时顺带检测显卡占用, 命中就给"关闭占用进程并重试"——逻辑抄

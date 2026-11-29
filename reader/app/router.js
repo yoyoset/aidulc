@@ -4,12 +4,13 @@
 (function (global) {
   'use strict';
 
-  const ROUTES = ['library', 'products', 'prep', 'models', 'vocab', 'review', 'reader', 'settings', 'wizard'];
+  const ROUTES = ['library', 'bookshelf', 'admin', 'products', 'prep', 'models', 'vocab', 'review', 'reader', 'settings', 'wizard'];
 
   class Router {
-    constructor(container) {
+    constructor(container, defaultRoute) {
       this.container = container;
-      this.current = 'library';
+      this.defaultRoute = ROUTES.includes(defaultRoute) ? defaultRoute : 'library';
+      this.current = this.defaultRoute;
       this._handlers = {}; // route → fn(viewContainer)
       window.addEventListener('hashchange', () => this._dispatch());
     }
@@ -19,7 +20,7 @@
     }
 
     navigate(route) {
-      if (!ROUTES.includes(route)) route = 'library';
+      if (!ROUTES.includes(route)) route = this.defaultRoute;
       if (this.current === route) {
         // 同路由: 强制刷新一次 (当前视图可能需重新拉数据)
         this._dispatch(route);
@@ -34,7 +35,7 @@
       // K17 (2026-08-14): hash 允许带 query (如 #/models?focus=tts), 路由匹配只看 ? 前的部分,
       // 视图自己按需从 window.location.hash 里解析 query。
       const route = raw.split('?')[0];
-      const target = ROUTES.includes(route) ? route : 'library';
+      const target = ROUTES.includes(route) ? route : this.defaultRoute;
       if (target === this.current && !forceRoute) {
         // hashchange 相同路由 (如重复点击) → 不重复渲染
         return;
@@ -47,7 +48,7 @@
     start() {
       // Initial hash is usually empty while current defaults to library.
       // Force the first render instead of treating startup as a duplicate route.
-      this._dispatch('library');
+      this._dispatch(this.defaultRoute);
     }
   }
 

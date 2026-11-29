@@ -74,6 +74,25 @@ fn handle_library_list(state: &ServerState, args: &Value) -> Result<Value, Strin
                 obj.insert("reading_time_ms".into(), json!(rs.time_spent_ms));
             }
         }
+        // 2026-11-29 (Rev.2 §3.2-2 纯净书架): 书架只需要"能读的成品 + 封面 + 进度",
+        // 不再让前端为每张卡片单独做一次 load_bookpack。封面名/句数/音频时长都从
+        // bookpack.json 头部解析 (read_bookpack_cover 只读文件头, 不整本读入)。
+        if !e.pack_dir.is_empty() {
+            let bp = std::path::Path::new(&e.pack_dir).join("bookpack.json");
+            if let Some(cover) = application::library_service::read_bookpack_cover(&bp) {
+                if let Some(obj) = v.as_object_mut() {
+                    obj.insert("cover_file".into(), json!(cover));
+                }
+            }
+            if let Ok(text) = std::fs::read_to_string(&bp) {
+                let (sentences, audio_seconds) =
+                    application::library_service::parse_bookpack_counts(&text);
+                if let Some(obj) = v.as_object_mut() {
+                    obj.insert("sentence_count".into(), json!(sentences));
+                    obj.insert("audio_seconds".into(), json!(audio_seconds));
+                }
+            }
+        }
         out.push(v);
     }
     Ok(Value::Array(out))

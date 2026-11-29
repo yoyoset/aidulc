@@ -155,3 +155,18 @@
   margin-top: 8px;
 }
 .kick-done { opacity: .6; cursor: default; }
+
+/* 2026-11-29 (Rev.2 §3.3): 服务端「我的 → 书包管理」清单 —— 行式布局, 窄屏自动换行 */
+.admin-book-list { display: flex; flex-direction: column; gap: var(--md-sys-space-2); }
+.admin-book-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--md-sys-space-3);
+  padding: var(--md-sys-space-3);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-radius-md);
+  flex-wrap: wrap;
+}
+.admin-book-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.admin-book-title { font-weight: 600; overflow-wrap: anywhere; }

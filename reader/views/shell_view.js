@@ -39,6 +39,19 @@
       this.errorEl = null;
       // P1-4 (2026-11-09): 首次向导未完成时禁用侧栏, 只能从向导内「跳过」离开
       this.navEnabled = true;
+      // 2026-11-29 (Rev.2 §3.1): 后端声明的模块清单 (null = 未注入, 按桌面全量处理,
+      // 兼容冒烟测试与旧调用方)。
+      this.modules = null;
+    }
+
+    /** 注入后端 modules; 未注入时保持桌面全量导航 (老行为)。 */
+    setModules(modules) {
+      this.modules = Array.isArray(modules) ? modules.slice() : null;
+    }
+
+    _hasModule(id) {
+      if (!this.modules) return true;
+      return this.modules.indexOf(id) >= 0;
     }
 
     /** 绑定路由 (main.js 先 render 后创建 router, 这里补接) */
@@ -164,10 +177,13 @@
 
       // 两个每日目的地 (文字按钮, 与右侧图标按钮区分: 左侧导航是"去哪儿", 右侧是"状态/工具")
       const left = el('div', 'app-nav-links app-nav-left');
-      const items = [
-        ['library', '我的书'],
-        ['vocab', '生词本'],
-      ];
+      // 2026-11-29: 导航由后端 modules 决定 —— 服务端是「书架 · 生词本」,
+      // 桌面端仍是「我的书 · 生词本」; 不再靠 CSS/隐藏按钮打补丁。
+      const items = (!this.modules && global.AiduRuntimeModules)
+        ? global.AiduRuntimeModules.navItems(null).map((x) => [x.route, x.label])
+        : (this.modules && global.AiduRuntimeModules)
+          ? global.AiduRuntimeModules.navItems({ modules: this.modules }).map((x) => [x.route, x.label])
+          : [['library', '我的书'], ['vocab', '生词本']];
       let vocabDueBadge = null;
       items.forEach(([route, label]) => {
         const a = el('button', 'app-nav-link', label);
@@ -195,33 +211,39 @@
           window.addEventListener('aidulc:user-changed', () => setTimeout(refreshVocabDue, 50));
         }
       }
-      // 右侧: 统一定宽图标 (处理中带角标 / 同步状态 / 设置齿轮)
+      // 右侧: 统一定宽图标 (处理中带角标 / 同步状态 / 设置齿轮 / 我的)
       const right = el('div', 'app-nav-links app-nav-right');
-      // 处理中(n): 图标 + 角标常驻 (无任务显示 0)
-      const prepBtn = iconBtn('progress_activity', '处理中', '0');
-      prepBtn.dataset.route = 'prep';
-      prepBtn.onclick = () => this.router.navigate('prep');
-      right.appendChild(prepBtn);
-      if (global.AiduJobService) {
-        const refresh = () => global.AiduJobService.list().then((res) => {
-          if (!res.ok) return;
-          const count = (res.data || []).filter((job) => ['queued', 'running', 'paused'].includes(job.status)).length;
-          const badge = prepBtn.querySelector && prepBtn.querySelector('.nav-count');
-          if (badge) badge.textContent = String(count);
-        });
-        refresh();
-        setInterval(refresh, 5000).unref?.();
+      // 处理中(n): 只有启用了备料的形态才有这个入口 (服务端不再出现)
+      let prepBtn = null;
+      if (this._hasModule('prep')) {
+        prepBtn = iconBtn('progress_activity', '处理中', '0');
+        prepBtn.dataset.route = 'prep';
+        prepBtn.onclick = () => this.router.navigate('prep');
+        right.appendChild(prepBtn);
+        if (global.AiduJobService) {
+          const refresh = () => global.AiduJobService.list().then((res) => {
+            if (!res.ok) return;
+            const count = (res.data || []).filter((job) => ['queued', 'running', 'paused'].includes(job.status)).length;
+            const badge = prepBtn.querySelector && prepBtn.querySelector('.nav-count');
+            if (badge) badge.textContent = String(count);
+          });
+          refresh();
+          setInterval(refresh, 5000).unref?.();
+        }
       }
       // V6 (2026-08-09): 同步状态 —— L6 改成图标 + tooltip, 不用文字块 (离线↔已同步切换
-      // 时右侧不因文字长度位移)。
-      if (global.AiduSyncService && global.AiduUserService) {
+      // 时右侧不因文字长度位移)。2026-11-29: 目标页随形态变化 —— 桌面前往设置同步区,
+      // 服务端前往「我的 → 同步与备份」。
+      if (global.AiduSyncService && global.AiduUserService && (this._hasModule('settings') || this._hasModule('admin'))) {
         const syncBtn = iconBtn('cloud_done', '背单词同步状态 · 点击进入同步设置');
-        syncBtn.dataset.route = 'settings';
+        syncBtn.dataset.route = this._hasModule('settings') ? 'settings' : 'admin';
         syncBtn.classList.add('nav-sync');
         right.appendChild(syncBtn);
         syncBtn.onclick = () => {
-          if (this.store) this.store.set({ settingsTab: 'sync' });
-          if (this.router) this.router.navigate('settings');
+          if (this.store) {
+            this.store.set(this._hasModule('settings') ? { settingsTab: 'sync' } : { adminTab: 'sync' });
+          }
+          if (this.router) this.router.navigate(this._hasModule('settings') ? 'settings' : 'admin');
         };
         const refreshSync = () => {
           AiduSyncService.status().then((res) => {
@@ -246,13 +268,23 @@
           window.addEventListener('aidulc:user-changed', () => setTimeout(refreshSync, 50));
         }
       }
-      // 设置齿轮
-      const settingsBtn = iconBtn('settings', '设置');
-      settingsBtn.dataset.route = 'settings';
-      settingsBtn.setAttribute('aria-label', '设置');
-      settingsBtn.onclick = () => this.router.navigate('settings');
+      // 设置齿轮 (仅桌面/备料形态; 服务端用「我的」)
+      if (this._hasModule('settings')) {
+        const settingsBtn = iconBtn('settings', '设置');
+        settingsBtn.dataset.route = 'settings';
+        settingsBtn.setAttribute('aria-label', '设置');
+        settingsBtn.onclick = () => this.router.navigate('settings');
         right.appendChild(settingsBtn);
-        this.navEl.append(left, right);
+      }
+      // 2026-11-29 (§3.3): 服务端叫「我的」不叫「管理」—— reader 设备不该看到管理语义。
+      if (this._hasModule('admin')) {
+        const meBtn = iconBtn('person', '我的');
+        meBtn.dataset.route = 'admin';
+        meBtn.setAttribute('aria-label', '我的');
+        meBtn.onclick = () => this.router.navigate('admin');
+        right.appendChild(meBtn);
+      }
+      this.navEl.append(left, right);
 
         // 全局错误条 (3.5: 后台失败必须可见)
       this.errorEl = el('div', 'global-error');

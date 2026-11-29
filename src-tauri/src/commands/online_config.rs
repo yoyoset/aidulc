@@ -19,6 +19,7 @@ pub fn online_config_get(paths: State<crate::DataPaths>) -> Result<serde_json::V
         "endpoint": cfg.online_endpoint,
         "model": cfg.online_model,
         "key_configured": key_configured,
+        "key_hint": crate::services::credentials::online_key_hint(),
         "lookup_enabled": cfg.online_lookup_enabled,
         "whole_book_enabled": cfg.online_whole_book_enabled,
     }))

@@ -128,6 +128,15 @@ Run-Check "cargo build --release" {
     Pop-Location
 }
 
+# 4b. 服务端目标编译 (Rev.2 §六-2, 2026-11-29): 此前门禁只编译桌面端,--features server
+# 的代码在 Windows 开发机上会静默腐烂 (写坏了要等 Docker 构建才发现)。已实测
+# `cargo check --no-default-features --features server --bin aidulc-server` 在本机可编过。
+Run-Check "cargo check --features server (aidulc-server)" {
+    Push-Location "$root\src-tauri"
+    cargo check --no-default-features --features server --bin aidulc-server
+    Pop-Location
+}
+
 # 5. Rust 测试 (必须单线程, 见 memory/pipeline.md: 并行有共享临时 DB 状态冲突)
 Run-Check "cargo test --release -- --test-threads=1" {
     Push-Location "$root\src-tauri"

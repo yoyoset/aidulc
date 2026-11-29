@@ -47,6 +47,18 @@ impl Db {
         Ok(db)
     }
 
+    /// 2026-11-29 (Rev.2 §七-3): `/api/health` 的就绪信息 —— 当前库结构版本。
+    /// 只读, 不加锁以外副作用; 打不开/查询失败返回 0 (健康检查本身不该因这行失败)。
+    pub fn schema_version(&self) -> i64 {
+        let conn = self.conn.lock_or_recover();
+        conn.query_row(
+            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0)
+    }
+
     fn migrate(&self) -> Result<(), String> {
         type LegacyProduct = (
             String,

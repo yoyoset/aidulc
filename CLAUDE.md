@@ -116,6 +116,10 @@
 
 ## 前端(reader/)编码规约
 
+- **运行形态只认后端声明**(2026-11-29):`domain/runtime_profile.rs` 是 `features → mode →
+  modules` 的唯一真相源,前端通过 `core/runtime_modules.js` 只消费 `modules` 挂载路由/导航。
+  不要在视图里按 `__TAURI__` 或 `local_gpu_prep` 自己判断该不该显示某个页面;需要页面内
+  细粒度开关时用 `AiduRuntimeModules.cachedFeature(name, fallback)`。
 - `reader/styles/tokens.css` 是颜色/圆角/字号/间距的唯一来源,新代码不得写裸 `#hex` 或裸 `px` 数值
   绕过令牌。**颜色(S3.1, 2026-08-07 已修)**:深色模式令牌已从 `app.css` 整体迁回 `tokens.css`,
   27 个 color role 深浅色全覆盖(此前只覆盖 18/27);`app.css` 的 43 处硬编码颜色已清零,新增

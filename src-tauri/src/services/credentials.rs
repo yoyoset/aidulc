@@ -318,6 +318,19 @@ pub fn delete_online_key() -> Result<(), String> {
     backend::delete_secret(SERVICE, ONLINE_KEY_ACCOUNT, " API key ", true)
 }
 
+/// 2026-11-29 (Rev.2 §3.3): 管理页展示用的掩码 (末 4 位)。**绝不返回明文** ——
+/// 前端拿到的只有 `••••abcd`, 泄漏了也拼不出可用凭据。
+pub fn online_key_hint() -> Option<String> {
+    let key = get_online_key().ok()?;
+    let key = key.trim();
+    if key.is_empty() {
+        return None;
+    }
+    let chars: Vec<char> = key.chars().collect();
+    let tail: String = chars[chars.len().saturating_sub(4)..].iter().collect();
+    Some(format!("••••{tail}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

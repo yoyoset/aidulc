@@ -51,6 +51,7 @@ pub mod commands {
 
 pub mod domain {
     pub mod bookpack;
+    pub mod runtime_profile;
     pub mod srs;
     pub mod sync;
     pub mod vocab;

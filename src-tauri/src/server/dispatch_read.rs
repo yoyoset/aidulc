@@ -209,10 +209,14 @@ fn handle_load_bookpack(state: &ServerState, args: &Value) -> Result<Value, Stri
             }
         }
     }
-    if let Some(obj) = meta.as_object_mut() {
-        obj.insert("pack_dir".into(), json!(pack_dir));
-    }
-    Ok(meta)
+    // 与桌面端 `load_bookpack` 同一契约: {bookpack, basePath, bookId}。
+    // 之前直接把 bookpack 顶层返回, 阅读器读 `res.data.bookpack.chapters` 直接崩
+    // ("Cannot read properties of undefined (reading 'chapters')")。
+    Ok(json!({
+        "bookpack": meta,
+        "basePath": pack_dir,
+        "bookId": book_id,
+    }))
 }
 
 fn handle_load_bookpack_chapter(state: &ServerState, args: &Value) -> Result<Value, String> {

@@ -317,10 +317,20 @@
     registerGuarded(ctx, 'reader', (container) => {
       ctx.shell.setActiveNav('reader');
       ctx.shell.setTabbarVisible(false);
-      const current = ctx.store.state.currentBook;
+      let current = ctx.store.state.currentBook;
       if (!current) {
-        ctx.router.navigate(ctx.defaultRoute);
-        return;
+        // 深链接: #/reader?book=<edition_id> 可直接打开一本书 (刷新/分享不丢上下文)
+        let bookId = '';
+        try {
+          const qs = new URLSearchParams((window.location.hash.split('?')[1] || ''));
+          bookId = qs.get('book') || '';
+        } catch (_) { /* 忽略 */ }
+        if (!bookId) {
+          ctx.router.navigate(ctx.defaultRoute);
+          return;
+        }
+        ctx.store.set({ currentBook: { id: bookId, title: bookId } });
+        current = ctx.store.state.currentBook;
       }
       // UX5 审计修复: 进阅读器前清掉其它视图的常驻资源 (review 键盘监听会静默给
       // 隐藏卡片打 SRS 分; library 的 5s 轮询会整个阅读期间空转)。

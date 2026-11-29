@@ -45,6 +45,24 @@
 - 三档选择在 `core/audio_format.js` (纯逻辑, 有 vitest); `canOggOpus` 由注入的探测结果决定,
   测试不碰真实 Audio。AAC 前置延迟 (≈44 ms) 是否需要 `offset_ms` 补偿, 必须实机测, 现在没加。
 
+## 一键幂等推书 (2026-11-29 Phase 3)
+
+- `export_book_zip` 必须**字节确定**: 固定条目顺序 + 固定时间戳 (2000-01-01)。否则同一本书
+  每次导出 sha 都不同, 服务端 `origin_id + sha256` 幂等永远不命中, 每次都走"替换"路径。
+  `export_is_byte_deterministic` 单测锁死。
+- 服务端替换书包**不能原地 rename 旧目录**: Windows 上只要 ffmpeg 还在读 `audio/*.opus`,
+  目录 rename 就 `拒绝访问 (os error 5)` (实测第二次推同一本在预转期间必失败)。
+  实现改成版本化目录 `<id>-v<ts>` + DB 切 pack_dir + 后台线程重试清理旧目录
+  (`cleanup_old_pack`, 先 rename `.trash-` 再删, 启动清扫兜底)。edition_id 不变, 进度/
+  书签/媒体 URL (按 edition_id) 不受影响。
+- 推送的 sha 是**整包 zip**的 sha, 不是书包目录内容摘要; 所以客户端每次都要完整上传
+  45 MB 才能判断 unchanged (服务端零写入, 但网络没省)。要省流量得做分片/内容清单协议,
+  当前按计划不做。
+- 桌面推送令牌存系统凭据库 (`remote-push-token`), 服务器地址在 config.toml
+  `remote_server_url`; 设置 → 服务器推送。
+- 推送状态 (never/pushed/stale) 存 `data/remote_push_state.json`, stale 判断用书包目录最新
+  mtime 比上次推送时间, 避免每次渲染重算 45 MB sha。
+
 ## 验证入口
 
 - 桌面全量: `cargo test --release -p aidulc -- --test-threads=1` (405+ 条)

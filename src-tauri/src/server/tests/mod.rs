@@ -413,6 +413,8 @@ async fn media_supports_range_without_loading_whole_file() {
             nlp_id: None,
             created_at: now,
             updated_at: now,
+            origin_id: None,
+            content_sha256: None,
         })
         .unwrap();
     let app = router(&state);
@@ -528,6 +530,8 @@ fn insert_edition(state: &Arc<ServerState>, id: &str, pack: &std::path::Path) {
             nlp_id: None,
             created_at: now,
             updated_at: now,
+            origin_id: None,
+            content_sha256: None,
         })
         .unwrap();
 }
@@ -596,3 +600,5 @@ async fn aac_cache_is_served_with_range() {
         .unwrap();
     assert_eq!(body.as_ref(), &bytes[10..20]);
 }
+
+mod push;

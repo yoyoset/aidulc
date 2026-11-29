@@ -382,6 +382,8 @@ mod tests {
                 nlp_id: None,
                 created_at: 1,
                 updated_at: 1,
+                origin_id: None,
+                content_sha256: None,
             })
             .unwrap();
         let c = db.conn.lock().unwrap();
@@ -508,6 +510,8 @@ mod tests {
                 nlp_id: None,
                 created_at: 1,
                 updated_at: 1,
+                origin_id: None,
+                content_sha256: None,
             })
             .unwrap();
         }

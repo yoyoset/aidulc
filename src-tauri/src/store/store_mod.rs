@@ -1293,6 +1293,42 @@ impl Db {
             )
             .map_err(|e| format!("迁移 v39 失败: {e}"))?;
         }
+        // v40 (Rev.2 §3.5, 2026-11-29): 幂等推书 —— 备料台本机 edition_id 作为 origin_id,
+        // 整包 sha256 用于"内容没变就零写入"。origin_id 唯一 (同一本备料书只能对应一个
+        // 服务端 edition, 否则重推会产生副本、进度挂在旧副本上)。
+        if version < 40 {
+            // 迁移测试会把 schema_migrations 回退到旧版本再重跑, 所以列/索引必须幂等:
+            // SQLite 没有 "ADD COLUMN IF NOT EXISTS", 先 PRAGMA 查一遍。
+            let mut has_origin = false;
+            let mut has_sha = false;
+            if let Ok(mut stmt) = conn.prepare("PRAGMA table_info(editions)") {
+                if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(1)) {
+                    for name in rows.flatten() {
+                        if name == "origin_id" {
+                            has_origin = true;
+                        }
+                        if name == "content_sha256" {
+                            has_sha = true;
+                        }
+                    }
+                }
+            }
+            if !has_origin {
+                conn.execute("ALTER TABLE editions ADD COLUMN origin_id TEXT", [])
+                    .map_err(|e| format!("迁移 v40 加 origin_id 失败: {e}"))?;
+            }
+            if !has_sha {
+                conn.execute("ALTER TABLE editions ADD COLUMN content_sha256 TEXT", [])
+                    .map_err(|e| format!("迁移 v40 加 content_sha256 失败: {e}"))?;
+            }
+            conn.execute_batch(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_editions_origin
+                    ON editions (origin_id) WHERE origin_id IS NOT NULL;
+                 INSERT INTO schema_migrations (version, applied_at) VALUES (40, strftime('%s','now')*1000);
+                 ",
+            )
+            .map_err(|e| format!("迁移 v40 失败: {e}"))?;
+        }
         Ok(())
     }
 }

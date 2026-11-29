@@ -205,6 +205,8 @@ globalThis.AiduLibraryService = {
   readAudioRange: async () => ({ ok: true, data: { data_b64: '', read: 0, total: 0, end: true } }),
   preview: async () => ({ ok: true, data: { chapters: [], format: 'EPUB', health: {} } }),
   exportBook: async () => ({ ok: true, data: {} }), importBook: async () => ({ ok: true, data: {} }),
+  pushBook: async () => ({ ok: true, data: { unchanged: true, message: '已是最新' } }),
+  pushStatus: async () => ({ ok: true, data: { status: 'pushed' } }),
   setBookProfile: async () => ({ ok: true }),
   editionLookup: async (id) => ({ ok: true, data: { id, title: '雪国', chapter_count: 12 } }),
 };
@@ -288,6 +290,9 @@ globalThis.AiduMiscService = {
   onlineConfigGet: async () => ({ ok: true, data: { endpoint: '', model: '', key_configured: false, lookup_enabled: false, whole_book_enabled: false } }),
   onlineConfigSet: async () => ({ ok: true, data: { saved: true, key_configured: false, lookup_enabled: false, whole_book_enabled: false } }),
   onlineConfigTest: async () => ({ ok: true, data: { ok: true, reply: 'ok' } }),
+  remotePushGet: async () => ({ ok: true, data: { server_url: 'http://10.1.1.13:8115', token_configured: true, token_hint: '••••abcd' } }),
+  remotePushSet: async () => ({ ok: true, data: { saved: true, token_configured: true, token_hint: '••••abcd' } }),
+  remotePushTest: async () => ({ ok: true, data: { reachable: true, server_version: '0.1.0', scope: 'push', bookpack_schema: { min: 1, max: 1 } } }),
   gpuStatus: async () => ({ ok: true, data: { available: false, shouldWarn: false, foreignProcesses: [] } }),
   dictBaseStats: async () => ({ ok: true, data: [{ source: 'seed', count: 19139 }] }),
   dictBaseImportFile: async () => ({ ok: true, data: { imported: 0, skipped_existing: 0, total_rows: 0 } }),

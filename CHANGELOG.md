@@ -6,6 +6,29 @@
 
 ## [Unreleased]
 
+### 新增: 模块化架构 Phase 3 —— 一键幂等推书 (2026-11-29)
+
+备料电脑把瘦身书包直接推到 13: 手机书架自动出现, 同一本重推不产生副本、进度不丢。
+- **服务端 v1 契约** (`server/v1_books.rs` + `contracts/api_v1.schema.json`):
+  `PUT /api/v1/books/{origin_id}` (push/admin)、`GET /api/v1/books` (reader)、
+  `DELETE /api/v1/books/{id}` (admin); 正确 HTTP 状态 + `{ok:false,error:{code,message}}`。
+  迁移 v40 给 `editions` 加 `origin_id`/`content_sha256` (origin 唯一), 重推按 sha 判定
+  `unchanged/replaced`, 替换保留服务端 edition_id; 章节/句数变化返回 `layout_changed`。
+- **替换实现改成版本化目录**: 原计划"原地 rename 旧 pack"在 Windows 上会被正在跑的
+  ffmpeg 转码占用而 `拒绝访问 (os error 5)` (实测第二次推同一本必失败)。现在新内容解到
+  `<id>-v<ts>`, DB 的 pack_dir 指过去, 旧目录由后台线程重试清理 (rename 成 `.trash-*`
+  后删, 启动清扫兜底); edition_id/进度/媒体 URL 都不受影响。
+- **导出字节确定性**: 固定 zip 条目顺序与时间戳 (2000-01-01)。此前同一书包两次导出
+  sha 不同, 服务端幂等永远不命中; 现在第二次推送返回 `unchanged:true` (实测)。
+- **导出/导入共同剔除中间产物**: `audio_raw/` + `checkpoints/` 两侧同一条 `is_intermediate`
+  判据; 实测 792 MB 书包 → 45.6 MB zip。
+- **桌面端** (`services/remote_push.rs` + `commands/remote_push.rs`): 设置新增「服务器推送」
+  (地址 + push 令牌, 令牌进凭据库), 测试连接校验连通/作用域/书包版本; 译本子卡 ⋯ 菜单
+  「推送到服务器」+ 菜单内显示 从未推送/已是最新/本地有更新; 失败按
+  网络/401/403/413/422 版本/5xx 分类成人话。
+- 实测: 45.6 MB 真实书包推送 5.5 s, 重推 4 s 返回 unchanged; `push_probe` 连推两次
+  第二次 `unchanged:true`; 21→23 条 server 集成测试。
+
 ### 新增: 模块化架构 Phase 2 —— 移动端适配与 iPhone 音频兼容 (2026-11-29)
 
 按计划 Phase 2 落地**代码部分**; 实机验收 (iPhone/Android 三视口) 仍待用户按 §八第 0 步实测。

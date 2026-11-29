@@ -93,7 +93,7 @@ impl Features {
             native_file_dialog: true,
             data_root_management: true,
             book_upload_import: true,
-            remote_push: false,
+            remote_push: true,
             auth_required: false,
             audio_aac: false,
         }

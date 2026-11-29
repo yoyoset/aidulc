@@ -23,6 +23,13 @@ pub struct Edition {
     pub nlp_id: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
+    /// Rev.2 §3.5 (2026-11-29): 备料台本机的稳定 id —— 幂等推书的键。
+    /// 网页手动上传的书没有 origin (按文件名生成 id, 现状行为)。
+    #[serde(default)]
+    pub origin_id: Option<String>,
+    /// 最近一次推送的整包 sha256 (与客户端 `X-Content-SHA256` 比较, 相同则零写入)
+    #[serde(default)]
+    pub content_sha256: Option<String>,
 }
 
 pub struct EditionsRepo<'a> {
@@ -36,7 +43,7 @@ impl<'a> EditionsRepo<'a> {
 
     const COLS: &'static str = "id, source_id, title, pack_dir, profile_id, status,
         chapter_count, failed_count, last_opened_at, source_language, target_language,
-        llm_id, tts_id, nlp_id, created_at, updated_at";
+        llm_id, tts_id, nlp_id, created_at, updated_at, origin_id, content_sha256";
 
     fn row(r: &rusqlite::Row) -> rusqlite::Result<Edition> {
         Ok(Edition {
@@ -56,6 +63,8 @@ impl<'a> EditionsRepo<'a> {
             nlp_id: r.get(13)?,
             created_at: r.get(14)?,
             updated_at: r.get(15)?,
+            origin_id: r.get(16)?,
+            content_sha256: r.get(17)?,
         })
     }
 
@@ -63,16 +72,18 @@ impl<'a> EditionsRepo<'a> {
         let conn = self.db.conn.lock_or_recover();
         conn.execute(
             "INSERT INTO editions (id,source_id,title,pack_dir,profile_id,status,chapter_count,failed_count,
-                last_opened_at,source_language,target_language,llm_id,tts_id,nlp_id,created_at,updated_at)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)
+                last_opened_at,source_language,target_language,llm_id,tts_id,nlp_id,created_at,updated_at,origin_id,content_sha256)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)
              ON CONFLICT(id) DO UPDATE SET source_id=excluded.source_id,title=excluded.title,
                 pack_dir=excluded.pack_dir,profile_id=excluded.profile_id,status=excluded.status,
                 chapter_count=excluded.chapter_count,failed_count=excluded.failed_count,
                 source_language=excluded.source_language,target_language=excluded.target_language,
                 llm_id=excluded.llm_id,tts_id=excluded.tts_id,nlp_id=excluded.nlp_id,
+                origin_id=excluded.origin_id,content_sha256=excluded.content_sha256,
                 updated_at=excluded.updated_at",
             params![e.id,e.source_id,e.title,e.pack_dir,e.profile_id,e.status,e.chapter_count,e.failed_count,
-                e.last_opened_at,e.source_language,e.target_language,e.llm_id,e.tts_id,e.nlp_id,e.created_at,e.updated_at],
+                e.last_opened_at,e.source_language,e.target_language,e.llm_id,e.tts_id,e.nlp_id,e.created_at,e.updated_at,
+                e.origin_id,e.content_sha256],
         ).map_err(|e| format!("写成品失败: {e}"))?;
         Ok(())
     }
@@ -156,6 +167,37 @@ impl<'a> EditionsRepo<'a> {
             Self::row,
         )
         .ok()
+    }
+
+    /// Rev.2 §3.5: 幂等推书按 origin_id 找已有书。
+    pub fn find_by_origin(&self, origin_id: &str) -> Option<Edition> {
+        let conn = self.db.conn.lock_or_recover();
+        conn.query_row(
+            &format!(
+                "SELECT {} FROM editions WHERE origin_id=?1 LIMIT 1",
+                Self::COLS
+            ),
+            [origin_id],
+            Self::row,
+        )
+        .ok()
+    }
+
+    /// 推送成功后记录来源/整包摘要 (单独方法, 避免 register_book 的签名再膨胀)。
+    pub fn set_origin_sha(
+        &self,
+        id: &str,
+        origin_id: &str,
+        sha256: &str,
+        now: i64,
+    ) -> Result<(), String> {
+        let conn = self.db.conn.lock_or_recover();
+        conn.execute(
+            "UPDATE editions SET origin_id=?1, content_sha256=?2, updated_at=?3 WHERE id=?4",
+            params![origin_id, sha256, now, id],
+        )
+        .map_err(|e| format!("记录推送摘要失败: {e}"))?;
+        Ok(())
     }
 
     pub fn touch_opened(&self, id: &str, now: i64) -> Result<(), String> {

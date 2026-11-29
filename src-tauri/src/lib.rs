@@ -41,6 +41,7 @@ pub mod commands {
     pub mod models;
     pub mod online_config;
     pub mod reader;
+    pub mod remote_push;
     pub mod server_only;
     pub mod snapshot;
     pub mod srs;
@@ -64,6 +65,7 @@ pub mod services {
     pub mod config;
     pub mod credentials;
     pub mod process;
+    pub mod remote_push;
 }
 
 pub mod store {

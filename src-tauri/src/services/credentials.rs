@@ -12,6 +12,8 @@ const TOKEN_ACCOUNT_PREFIX: &str = "cf-worker-token-user-";
 const SERVER_USER_ACCOUNT_PREFIX: &str = "cf-server-user-";
 // K3 (2026-08-11): 在线 AI 引擎 API key —— 不落明文、不进 config.toml
 const ONLINE_KEY_ACCOUNT: &str = "online-ai-key";
+/// Rev.2 §3.5 (2026-11-29): 备料台推送令牌 —— 不落 config.toml
+const REMOTE_PUSH_ACCOUNT: &str = "remote-push-token";
 
 #[cfg(windows)]
 mod backend {
@@ -316,6 +318,23 @@ pub fn get_online_key() -> Result<String, String> {
 
 pub fn delete_online_key() -> Result<(), String> {
     backend::delete_secret(SERVICE, ONLINE_KEY_ACCOUNT, " API key ", true)
+}
+
+// ---- 备料台推送令牌 (Rev.2 §3.5) ----
+
+pub fn save_remote_push_token(token: &str) -> Result<(), String> {
+    if token.trim().is_empty() {
+        return Err("推送令牌不能为空".into());
+    }
+    backend::set_secret(SERVICE, REMOTE_PUSH_ACCOUNT, token.trim(), "推送令牌")
+}
+
+pub fn get_remote_push_token() -> Result<String, String> {
+    backend::get_secret(SERVICE, REMOTE_PUSH_ACCOUNT, "推送令牌")
+}
+
+pub fn delete_remote_push_token() -> Result<(), String> {
+    backend::delete_secret(SERVICE, REMOTE_PUSH_ACCOUNT, "推送令牌", true)
 }
 
 /// 2026-11-29 (Rev.2 §3.3): 管理页展示用的掩码 (末 4 位)。**绝不返回明文** ——

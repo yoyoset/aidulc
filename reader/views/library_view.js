@@ -355,7 +355,7 @@
           const menuBtn = el('button', 'btn-small', '⋯');
           menuBtn.setAttribute('aria-label', '更多操作');
           // K12 (2026-08-14): 只在没封面时提供"补封面"入口, 有封面的书不需要
-          menuBtn.onclick = () => this._openBookMenu(book, { export: true, delete: true, online: true, backfillCover: !book.cover_file });
+          menuBtn.onclick = () => this._openBookMenu(book, { export: true, push: true, delete: true, online: true, backfillCover: !book.cover_file });
           actions.appendChild(menuBtn);
           }
         } else {
@@ -439,7 +439,12 @@
                 childOpen.onclick = () => this.onOpenBook && this.onOpenBook(edition);
                 const childMenu = el('button', 'btn-small', '⋯');
                 childMenu.setAttribute('aria-label', '更多操作');
-                childMenu.onclick = () => this._openBookMenu(edition, { delete: true, editionChild: true });
+                // 2026-11-29: 导出接到**译本子卡**上。原来 `export: true` 只写在
+                // kind==='product' 分支 (第 358 行), 而 main.js 只挂 LibraryView(store,'original')
+                // —— 那个分支 UI 上根本到不了, 用户实际看到的 ⋯ 里只有「删除译本」
+                // (用户实测报的"只有删除译本、没有导出"就是这个, 与 2026-08-17 补封面同款坑)。
+                // 导出必须以译本为目标: 原书按 v8 资产模型没有 pack_dir。
+                childMenu.onclick = () => this._openBookMenu(edition, { export: true, push: true, delete: true, editionChild: true });
                 childActions.append(childOpen, childMenu);
               }
               child.append(childTitle, childMeta, childActions);
@@ -570,7 +575,8 @@
       const items = [];
       if (opts && opts.preview) items.push(['预览原文', () => this._openPreview(book)]);
       if (opts && opts.settings) items.push(['设置', () => this._openBookSettings(book)]);
-      if (opts && opts.export) items.push(['导出 (zip)', () => this._exportBookZip(book)]);
+      if (opts && opts.export && this._canExportZip()) items.push(['导出 (zip)', () => this._exportBookZip(book)]);
+      if (opts && opts.push && this._canPush()) items.push(['推送到服务器', () => this._pushBook(book)]);
       // UX5 #6 (2026-08-13): L8② 整本外发入口 —— 开启时每本确认外发量后再发
       if (opts && opts.online) items.push(['整本翻译/讲解(在线)', () => this._onlineWholeBook(book)]);
       // K12 (2026-08-14): 补封面——只重跑封面抽取这一步(几秒钟), 不是重新备料整本书
@@ -604,6 +610,18 @@
         it.onclick = () => { ov.remove(); fn(); };
         box.appendChild(it);
       });
+      // 2026-11-29 (Rev.2 §3.5): 打开菜单时顺带显示上次推送状态, 不额外占书卡空间
+      if (opts && opts.push && this._canPush()) {
+        const note = el('div', 'vocab-menu-note', '推送状态: 读取中…');
+        box.insertBefore(note, box.firstChild);
+        AiduLibraryService.pushStatus(book.id).then((r) => {
+          const st = r && r.ok && r.data && r.data.status;
+          note.textContent = st === 'pushed' ? '推送状态: 已是最新'
+            : st === 'stale' ? '推送状态: 本地有更新, 可重推'
+              : st === 'never' ? '推送状态: 尚未推送'
+                : '推送状态: 未知';
+        }).catch(() => { note.textContent = '推送状态: 未知'; });
+      }
       ov.appendChild(box);
       ov.addEventListener('click', (ev) => { if (ev.target === ov) ov.remove(); });
       document.body.appendChild(ov);
@@ -743,7 +761,50 @@
       };
     }
 
+    /**
+     * 2026-11-29: 导出书包只有**桌面端**有路 —— `book_export` 走 rfd 原生另存为对话框,
+     * 服务端 dispatch 里没有这条命令 (服务端只有 /api/books/import-zip 与 /api/transfer/*),
+     * 所以网页版 (native_file_dialog=false) 不给这个入口, 免得点了报"不支持的命令"。
+     * 没有能力声明时按桌面端处理 (老前端/单测), 不让新字段缺席悄悄关掉功能。
+     */
+    _canExportZip() {
+      if (global.AiduRuntimeModules) {
+        return global.AiduRuntimeModules.cachedFeature('native_file_dialog') !== false;
+      }
+      return true;
+    }
+
     _exportBookZip(book) { AiduLibraryImportExport.exportBookZip(book); }
+
+    /** Rev.2 §3.5: 只有桌面端有 push 能力 (服务端没有"推送到自己"的入口)。 */
+    _canPush() {
+      if (global.AiduRuntimeModules) {
+        return global.AiduRuntimeModules.cachedFeature('remote_push') !== false;
+      }
+      return true;
+    }
+
+    _pushBook(book) {
+      AiduToast.show('正在推送到服务器…', 'info');
+      AiduLibraryService.pushBook(book.id).then((r) => {
+        if (!r.ok) {
+          const msg = r.error || '推送失败';
+          if (global.AiduModal) {
+            AiduModal.confirm({
+              title: '推送失败',
+              message: msg,
+              confirmText: '知道了',
+              cancelText: '关闭',
+              onConfirm: () => {},
+            });
+          } else {
+            AiduToast.show(msg, 'error');
+          }
+          return;
+        }
+        AiduToast.show((r.data && r.data.message) || '已推送到服务器', 'success');
+      }).catch((e) => AiduToast.show('推送失败: ' + String(e && e.message || e), 'error'));
+    }
     _onlineWholeBook(book) { AiduLibraryImportExport.onlineWholeBook(book, this._ioDeps()); }
     _importBookZip() { AiduLibraryImportExport.importBookZip(this._ioDeps()); }
     _buildImportGridCell() { return AiduLibraryImportExport.buildImportGridCell(this._ioDeps()); }

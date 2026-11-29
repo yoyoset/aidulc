@@ -44,6 +44,8 @@
       const readingPane = addTab('reading', '阅读显示');
       const learningPane = addTab('learning', '学习档案');
       const syncPane = addTab('sync', '同步与数据');
+      // 2026-11-29 (Rev.2 §3.5): 备料台推送到 13
+      const pushPane = addTab('push', '服务器推送');
       // J9 (2026-08-11): 五个 tab 定名 —— 模型中心并入依赖成为「模型与依赖」
       const modelsPane = addTab('models', '模型与依赖');
       if (global.ModelsView) {
@@ -73,6 +75,7 @@
       new global.SettingsModelsCompSec().render(modelsPane);
       new global.SettingsProfilesTab().render(learningPane);
       new global.SettingsSyncTab().render(syncPane);
+      if (global.SettingsRemotePushTab) new global.SettingsRemotePushTab().render(pushPane);
       new global.SettingsReadingTab().render(readingPane);
 
       container.appendChild(wrap);

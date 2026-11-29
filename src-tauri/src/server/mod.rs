@@ -9,6 +9,7 @@ pub mod dispatch_sync;
 pub mod dispatch_system;
 pub mod dispatch_vocab;
 pub mod media;
+pub mod v1_books;
 
 use axum::{
     extract::{DefaultBodyLimit, Extension, Path as AxumPath, State},
@@ -18,7 +19,7 @@ use axum::{
         sse::{Event, KeepAlive, Sse},
         IntoResponse,
     },
-    routing::{get, post},
+    routing::{get, post, put},
     Json, Router,
 };
 use serde_json::{json, Value};
@@ -166,6 +167,14 @@ pub fn build_router(state: Arc<ServerState>, reader_dir: PathBuf) -> Router {
         .route(
             "/api/transfer/import",
             post(media::import_transfer).layer(DefaultBodyLimit::max(64 * 1024 * 1024)),
+        )
+        // Rev.2 §3.5 / §五: 外部客户端稳定契约 (备料台推书 / App 读清单)
+        .route("/api/v1/books", get(v1_books::list_books))
+        .route(
+            "/api/v1/books/:id",
+            put(v1_books::put_book)
+                .delete(v1_books::delete_book)
+                .layer(DefaultBodyLimit::max(1024 * 1024 * 1024)),
         )
         .layer(middleware::from_fn_with_state(
             state.clone(),

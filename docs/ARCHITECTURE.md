@@ -191,6 +191,10 @@ reader open → load_bookpack(meta) → settings_get(profile) → _loadChapter
 与 aidu v3 备份格式兼容; 导入按 updatedAt 合并(新者胜), 不覆盖本地更新的条目。
 书包 zip(book_transfer_service.rs): 压缩方式 Stored(音频已是 Opus, Deflate 白费 CPU), 内含
 bookpack.json + audio/ + images/; 导入时校验含 bookpack.json 才登记, `enclosed_name()` 防路径穿越。
+`audio_raw/` 与 `checkpoints/` **导出和导入两侧都剔掉**(同一条 `is_intermediate` 判据, 2026-11-29):
+它们是备料中间产物, 带上的话 zip 能大几十倍, 还会顶穿服务端 1 GB 上传上限。
+导出入口只在桌面端(书库 → 译本子卡 ⋯ → 导出 (zip)); 服务端没有对应路由, 网页版按
+`native_file_dialog` 能力隐藏该入口, 反向取回只能上服务器手工打包 `/data/books/<id>`。
 
 ## 6. 关键权衡与决策历史
 

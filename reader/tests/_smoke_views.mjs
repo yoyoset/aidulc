@@ -176,6 +176,8 @@ globalThis.AiduLibraryService = {
   readAudioRange: async () => ({ ok: true, data: { data_b64: '', read: 0, total: 0, end: true } }),
   preview: async () => ({ ok: true, data: {} }), exportBook: async () => ({ ok: true, data: {} }),
   importBook: async () => ({ ok: true, data: {} }),
+  pushBook: async () => ({ ok: true, data: { unchanged: true, message: '已是最新' } }),
+  pushStatus: async () => ({ ok: true, data: { status: 'pushed' } }),
   // V4: 背单词右栏书名查询
   editionLookup: async (id) => ({ ok: true, data: { id, title: '雪国', chapter_count: 12 } }),
 };
@@ -231,6 +233,9 @@ globalThis.AiduMiscService = {
   onlineConfigGet: async () => ({ ok: true, data: { endpoint: '', model: '', key_configured: false, lookup_enabled: false, whole_book_enabled: false } }),
   onlineConfigSet: async () => ({ ok: true, data: { saved: true, key_configured: false, lookup_enabled: false, whole_book_enabled: false } }),
   onlineConfigTest: async () => ({ ok: true, data: { ok: true, reply: 'ok' } }),
+  remotePushGet: async () => ({ ok: true, data: { server_url: 'http://10.1.1.13:8115', token_configured: true, token_hint: '••••abcd' } }),
+  remotePushSet: async () => ({ ok: true, data: { saved: true, token_configured: true, token_hint: '••••abcd' } }),
+  remotePushTest: async () => ({ ok: true, data: { reachable: true, server_version: '0.1.0', scope: 'push', bookpack_schema: { min: 1, max: 1 } } }),
   // 2026-08-21: 词典基底统计/导入 (查词三层重构, 设置里"选择词典文件")
   gpuStatus: async () => ({ ok: true, data: { available: false, shouldWarn: false, foreignProcesses: [] } }),
   dictBaseStats: async () => ({ ok: true, data: [{ source: 'seed', count: 19139 }] }),

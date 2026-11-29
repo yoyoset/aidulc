@@ -34,18 +34,26 @@ pub fn export_book_zip(pack_dir: &Path, dest_zip: &Path) -> Result<(), String> {
     }
     let file = fs::File::create(dest_zip).map_err(|e| format!("建 zip 文件失败: {e}"))?;
     let mut zip = zip::ZipWriter::new(file);
-    let options =
-        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    // 2026-11-29 (Rev.2 §3.5 DoD): 幂等推书按**整包 sha256** 判断"是否已是最新",
+    // 所以导出必须是字节确定性的 —— 固定时间戳 + 固定条目顺序, 否则同一本书
+    // 每次导出 sha 都不同, 服务端永远判定"内容变了"而重复替换。
+    let fixed_time = zip::DateTime::from_date_and_time(2000, 1, 1, 0, 0, 0)
+        .map_err(|_| "构造固定 zip 时间戳失败".to_string())?;
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored)
+        .last_modified_time(fixed_time);
 
     let mut entries: Vec<PathBuf> = vec![];
     collect_files(pack_dir, pack_dir, &mut entries)
         .map_err(|e| format!("遍历书包目录失败: {e}"))?;
+    // Rev.2 §3.5 (2026-11-29): 导出与导入两侧用同一条判据剔掉备料中间产物。
+    // 实测一本书 792 MB, 其中 audio_raw 742.6 MB; 带上它 zip 会大几十倍, 还会顶穿
+    // 服务端 1 GB 上传上限。瘦身后约 45 MB。
+    entries.retain(|rel| !is_intermediate(rel));
+    entries.sort();
 
     let mut buf = Vec::new();
     for rel in &entries {
-        if is_intermediate(rel) {
-            continue;
-        }
         let abs = pack_dir.join(rel);
         let name = rel.to_string_lossy().replace('\\', "/");
         zip.start_file(name, options)
@@ -117,6 +125,93 @@ pub fn import_book_zip(zip_path: &Path, out_dir: &Path, new_id: &str) -> Result<
         return Err(format!("落地书包目录失败: {e}"));
     }
     Ok(dest)
+}
+
+/// Rev.2 §3.5: 幂等推书"原地替换"的落地实现。
+///
+/// 注意: 不能真的 rename 旧目录 —— Windows 上只要有 ffmpeg 转码任务还开着
+/// `audio/*.opus`, 目录 rename 就会 `拒绝访问 (os error 5)` (实测第二次推同一本
+/// 在预转期间必失败)。改为**版本化目录**: 新内容解到 `<id>-v<ts>`, 返回新路径,
+/// DB 的 pack_dir 指过去; 旧目录由调用方稍后重试清理。edition_id 不变, 进度/
+/// 书签/生词出处全部不受影响; 媒体 URL 用 edition_id, 也不受 pack 路径变化影响。
+pub fn replace_book_zip(zip_path: &Path, old_pack: &Path) -> Result<PathBuf, String> {
+    const MAX_ENTRIES: usize = 5_000;
+    const MAX_TOTAL_UNCOMPRESSED: u64 = 2 * 1024 * 1024 * 1024;
+    if !old_pack.is_dir() {
+        return Err(format!("要替换的书包目录不存在: {}", old_pack.display()));
+    }
+    let parent = old_pack.parent().ok_or("书包目录没有父目录")?;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let name = old_pack
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "book".into());
+    let new_dir = parent.join(format!("{name}-v{nanos}"));
+    let staging = parent.join(format!(".staging-{name}-{}-{nanos}", std::process::id()));
+
+    if let Err(e) = extract_into_staging(zip_path, &staging, MAX_ENTRIES, MAX_TOTAL_UNCOMPRESSED) {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(e);
+    }
+    if !staging.join("bookpack.json").exists() {
+        let _ = fs::remove_dir_all(&staging);
+        return Err("zip 内没有找到 bookpack.json, 不是有效的书包".into());
+    }
+    if let Err(e) = validate_bookpack(&staging) {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(e);
+    }
+    if new_dir.exists() {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(format!("目标目录已存在, 换个名字: {}", new_dir.display()));
+    }
+    if let Err(e) = fs::rename(&staging, &new_dir) {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(format!("落地新书包目录失败: {e}"));
+    }
+    Ok(new_dir)
+}
+
+/// 旧 pack 目录的延迟清理: 转码/播放可能还开着文件, Windows 上直接删会失败。
+/// 先尝试 rename 成 `.trash-*` (启动清扫会兜底), 成功后删除。
+pub fn cleanup_old_pack(old_pack: &Path) {
+    for _ in 0..30 {
+        if !old_pack.exists() {
+            return;
+        }
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let trash = old_pack.with_file_name(format!(
+            ".trash-{}-{nanos}",
+            old_pack
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "book".into())
+        ));
+        if fs::rename(old_pack, &trash).is_ok() {
+            let _ = fs::remove_dir_all(&trash);
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    }
+    let _ = fs::remove_dir_all(old_pack);
+}
+
+/// 书的结构指纹 (章节数, 句数, 音频秒数) —— 推书替换后判断 `layout_changed`。
+pub fn bookpack_layout(pack_dir: &Path) -> (i64, i64, i64) {
+    let Ok(text) = fs::read_to_string(pack_dir.join("bookpack.json")) else {
+        return (0, 0, 0);
+    };
+    let chapters = crate::application::library_service::parse_bookpack_meta(&text)
+        .map(|(_, c, _)| c)
+        .unwrap_or(0);
+    let (sentences, audio) = crate::application::library_service::parse_bookpack_counts(&text);
+    (chapters, sentences, audio)
 }
 
 fn validate_bookpack(dir: &Path) -> Result<(), String> {
@@ -388,5 +483,26 @@ mod tests {
         let _ = fs::remove_dir_all(&src);
         let _ = fs::remove_dir_all(zip_path.parent().unwrap());
         let _ = fs::remove_dir_all(&out_dir);
+    }
+
+    #[test]
+    fn export_is_byte_deterministic() {
+        // Rev.2 §3.5: 同一书包两次导出必须字节一致, 否则服务端 sha 幂等永远不命中
+        let src = tmp_dir("src_det");
+        make_sample_pack(&src);
+        let a = tmp_dir("zipdet_a").join("a.zip");
+        let b = tmp_dir("zipdet_b").join("b.zip");
+        export_book_zip(&src, &a).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        export_book_zip(&src, &b).unwrap();
+        assert_eq!(
+            fs::read(&a).unwrap(),
+            fs::read(&b).unwrap(),
+            "导出必须字节确定"
+        );
+
+        let _ = fs::remove_dir_all(&src);
+        let _ = fs::remove_dir_all(a.parent().unwrap());
+        let _ = fs::remove_dir_all(b.parent().unwrap());
     }
 }

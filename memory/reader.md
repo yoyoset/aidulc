@@ -54,6 +54,13 @@
   排除 `dict-panel` 内与正文 `.bubble`(查词入口, 由 _onWordClick 刷新面板)——否则点词收起、
   点面板按钮也收起, 交互全错。smoke 2d3 锁 8 项断言, test stub 补了 closest/contains
   (此前缺失, 真实 DOM 有但 stub 没有)。
+- **书卡入口写在 `kind==='product'` 分支 = 死代码 (2026-08-17 补封面, 2026-11-29 导出书包再犯)**:
+  `main.js` 只挂 `new LibraryView(store, 'original')` 一个视图, 所以 `if (this.kind === 'product')`
+  里面的按钮/菜单项用户永远点不到。补封面那次靠 `_smoke_views` "在 original 视图里真的点一次"
+  抓住; 导出书包(`_openBookMenu(..., { export: true })`)只写在 product 分支, 用户实际在译本
+  子卡上只看到「删除译本」。**修法: 入口挂到 original 视图的译本子卡菜单上(原书没有 pack_dir,
+  导出必须以译本为目标)**, 并在 `_smoke_views` 加"original 视图里的译本 ⋯ 有导出"断言。
+  判断这类 bug 不要看代码里"有没有这段", 要看"这段所在分支在 main.js 里能不能到达"。
 
 ## 待实测验证 (设计 §8 风险清单, 连续使用两周才判)
 
@@ -71,6 +78,11 @@
 - 对照台结构骨架需要 prep 讲解两层拆分(否则永远降级)。
 - 命令面板(Ctrl+K)具体条目与排序未设计。
 - 原书插图在对照台模式的跨栏排版未验证。
+- **服务端(Docker)没有"导出书包"的路**: `book_export` 走 rfd 原生对话框, 服务端 dispatch 白名单
+  里没有它, 也没有 `GET /api/books/{id}/pack.zip` 之类的下载路由(`docs/UPDATE_2026-11-29_MODULAR_ARCH.md`
+  里 Phase 3 的 `PUT /api/v1/books/*` 一键推书也还没开始)。所以书包只能**桌面导出 → 网页上传**单向往
+  回走; 反向(从 13 取回)目前只能上服务器对 `/data/books/<id>` 手工打包。前端已按
+  `native_file_dialog` 能力把导出入口在服务端形态下隐藏, 不再给出"点了必然失败"的按钮。
 
 ---
 

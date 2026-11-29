@@ -335,6 +335,9 @@ pub struct Config {
     /// (服务端恒为 reader-server, 由编译期 feature 决定)。
     #[serde(default = "default_app_mode")]
     pub app_mode: String,
+    /// Rev.2 §3.5 (2026-11-29): 备料台要推送的 13 服务器地址 (令牌在凭据库, 不在这里)。
+    #[serde(default)]
+    pub remote_server_url: String,
 }
 
 fn default_app_mode() -> String {
@@ -356,6 +359,7 @@ impl Default for Config {
             online_whole_book_enabled: false,
             ffmpeg_path: PathBuf::new(),
             app_mode: default_app_mode(),
+            remote_server_url: String::new(),
         }
     }
 }

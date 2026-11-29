@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aidulc.local/contracts/api_v1.schema.json",
+  "title": "aidulc /api/v1 外部契约 (v1)",
+  "description": "备料台/未来 App 使用的稳定接口。v1 内只增不破坏; 破坏性变更开 /api/v2。invoke 面不在本契约内 (无对外兼容承诺)。",
+  "$defs": {
+    "error": {
+      "type": "object",
+      "required": ["ok", "error"],
+      "properties": {
+        "ok": { "const": false },
+        "error": {
+          "type": "object",
+          "required": ["code", "message"],
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "AUTH_REQUIRED", "FORBIDDEN", "NOT_FOUND", "CONFLICT",
+                "PAYLOAD_TOO_LARGE", "UNSUPPORTED_BOOKPACK_VERSION",
+                "BAD_BOOKPACK", "BAD_ORIGIN_ID", "CHECKSUM_MISMATCH",
+                "RATE_LIMITED", "AI_NOT_CONFIGURED", "UPSTREAM_AI_ERROR", "INTERNAL"
+              ]
+            },
+            "message": { "type": "string" },
+            "detail": { "type": "string" }
+          }
+        }
+      }
+    },
+    "push_result": {
+      "type": "object",
+      "required": ["ok", "data"],
+      "properties": {
+        "ok": { "const": true },
+        "data": {
+          "type": "object",
+          "required": ["id", "origin_id", "unchanged", "replaced", "layout_changed"],
+          "properties": {
+            "id": { "type": "string", "description": "服务端 edition_id (稳定; 替换时保持不变)" },
+            "origin_id": { "type": "string", "description": "备料台本机 edition_id" },
+            "unchanged": { "type": "boolean", "description": "sha 相同, 服务端零写入" },
+            "replaced": { "type": "boolean", "description": "原地替换了 pack" },
+            "layout_changed": { "type": "boolean", "description": "章节/句数变化, 阅读位置可能偏移" }
+          }
+        }
+      }
+    },
+    "book": {
+      "type": "object",
+      "required": ["id", "title", "chapter_count", "status"],
+      "properties": {
+        "id": { "type": "string" },
+        "origin_id": { "type": ["string", "null"] },
+        "content_sha256": { "type": ["string", "null"] },
+        "title": { "type": "string" },
+        "status": { "type": "string", "enum": ["ready", "partial", "processing", "pending"] },
+        "chapter_count": { "type": "integer", "minimum": 0 },
+        "sentence_count": { "type": "integer", "minimum": 0 },
+        "audio_seconds": { "type": "integer", "minimum": 0 },
+        "cover_file": { "type": ["string", "null"] },
+        "aac_status": { "type": "string", "enum": ["bundled", "ready", "pending", "failed"] },
+        "reading_chapter": { "type": ["integer", "null"] },
+        "reading_time_ms": { "type": ["integer", "null"] },
+        "last_opened_at": { "type": ["integer", "null"] }
+      }
+    }
+  },
+  "oneOf": [
+    { "$ref": "#/$defs/error" },
+    { "$ref": "#/$defs/push_result" },
+    {
+      "type": "object",
+      "required": ["ok", "data"],
+      "properties": {
+        "ok": { "const": true },
+        "data": { "type": "array", "items": { "$ref": "#/$defs/book" } }
+      }
+    }
+  ]
+}

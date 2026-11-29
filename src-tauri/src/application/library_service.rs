@@ -197,6 +197,8 @@ pub fn register_book(
         nlp_id,
         created_at: now,
         updated_at: now,
+        origin_id: None,
+        content_sha256: None,
     };
     if repo.upsert(&edition).is_err() {
         return None;

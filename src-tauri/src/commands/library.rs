@@ -248,6 +248,8 @@ pub fn library_register(
         nlp_id: None,
         created_at: now,
         updated_at: now,
+        origin_id: None,
+        content_sha256: None,
     };
     store::editions_repo::EditionsRepo::new(db.inner()).upsert(&edition)
 }
@@ -489,6 +491,8 @@ mod library_tests {
                 nlp_id: None,
                 created_at: now,
                 updated_at: now,
+                origin_id: None,
+                content_sha256: None,
             })
             .unwrap();
         drop(db);

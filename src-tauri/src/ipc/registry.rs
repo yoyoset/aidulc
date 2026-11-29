@@ -572,6 +572,32 @@ pub const COMMANDS: &[CommandInfo] = &[
         domain: "服务端",
         desc: "吊销设备令牌; 桌面端只回'仅服务端可用', 实现在 server/auth.rs",
     },
+    // ---- 备料台推书 (commands/remote_push.rs, 2026-11-29 Rev.2 §3.5) ----
+    CommandInfo {
+        path: "commands::remote_push::remote_push_config_get",
+        domain: "推送到服务器",
+        desc: "读远程服务器地址与推送令牌状态 (令牌只报是否已配置+末4位)",
+    },
+    CommandInfo {
+        path: "commands::remote_push::remote_push_config_set",
+        domain: "推送到服务器",
+        desc: "保存服务器地址与推送令牌 (令牌进凭据库, 不进 config.toml)",
+    },
+    CommandInfo {
+        path: "commands::remote_push::remote_push_test",
+        domain: "推送到服务器",
+        desc: "测试连通/令牌作用域/书包版本兼容",
+    },
+    CommandInfo {
+        path: "commands::remote_push::remote_push_book",
+        domain: "推送到服务器",
+        desc: "瘦身打包 + 流式 PUT /api/v1/books/{origin_id} (幂等, 失败分类)",
+    },
+    CommandInfo {
+        path: "commands::remote_push::remote_push_status",
+        domain: "推送到服务器",
+        desc: "卡片状态: never / pushed / stale (本地有更新)",
+    },
     CommandInfo {
         path: "commands::misc::app_version",
         domain: "运行时",

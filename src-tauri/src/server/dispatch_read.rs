@@ -56,19 +56,22 @@ fn load_cached_bookpack(
 fn handle_library_list(state: &ServerState, args: &Value) -> Result<Value, String> {
     let kind = arg_opt_str(args, "kind");
     let user_id = arg_opt_str(args, "userId").unwrap_or_else(|| "me".into());
-    let books_repo = store::books_repo::BooksRepo::new(&state.db);
-    let editions_repo = store::editions_repo::EditionsRepo::new(&state.db);
-    let reading_repo = store::reading_repo::ReadingRepo::new(&state.db);
-
     if kind.as_deref() == Some("original") {
-        let list = books_repo.list_by_kind("original");
+        let list = store::books_repo::BooksRepo::new(&state.db).list_by_kind("original");
         return serde_json::to_value(list).map_err(|e| e.to_string());
     }
+    edition_list_json(state, &user_id)
+}
+
+/// 服务端"可读成品"清单 —— invoke `library_list(kind=product)` 与 `/api/v1/books` 共用。
+pub(crate) fn edition_list_json(state: &ServerState, user_id: &str) -> Result<Value, String> {
+    let editions_repo = store::editions_repo::EditionsRepo::new(&state.db);
+    let reading_repo = store::reading_repo::ReadingRepo::new(&state.db);
     let eds = editions_repo.list();
     let mut out = Vec::with_capacity(eds.len());
     for e in eds {
         let mut v = serde_json::to_value(&e).map_err(|err| err.to_string())?;
-        if let Some(rs) = reading_repo.get(&user_id, &e.id) {
+        if let Some(rs) = reading_repo.get(user_id, &e.id) {
             if let Some(obj) = v.as_object_mut() {
                 obj.insert("reading_chapter".into(), json!(rs.chapter));
                 obj.insert("reading_time_ms".into(), json!(rs.time_spent_ms));

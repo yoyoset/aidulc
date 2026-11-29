@@ -1,7 +1,8 @@
-# Aidulc 2.0 执行记录（2026-11-29）
+# Aidulc 2.0 执行记录（2026-11-29起，追加）
 
-> 目标架构唯一权威：[ARCH_V2_JELLYFIN.md](ARCH_V2_JELLYFIN.md)。本文记录"按计划执行到哪、
-> 与计划有哪些偏离、还剩什么"，不是设计文档。凡与计划不一致处都以这里写明的理由为准。
+> 文档分工：蓝图见 [ARCH_V2_JELLYFIN.md](ARCH_V2_JELLYFIN.md)（冻结），
+> 本文件记"做到哪、偏离什么"（只追加不改历史），下一步见
+> [V2_EVOLUTION_PLAN.md](V2_EVOLUTION_PLAN.md)。
 
 ## 已落地（按阶段）
 
@@ -61,19 +62,31 @@
 - 桌面端模块收敛为 Prep Studio：`library · reader · prep · settings · wizard`（去掉
   个人生词本）；远程推送带上语种/标签请求头。
 
-## 明确未完成 / 已知缺口
+## 后续修复（蓝图落地之后的问题单）
 
-1. **Colab notebook 未同步**：`colab/aidulc_prep_colab.ipynb` 仍是旧推书流程，
-   没有带 `sourceLanguage/targetLanguage/tags` 与 `manifest` 查重。
-2. **旧 CF 同步未退役**：`cloud/worker`、桌面「同步」页与 `dispatch_sync` 仍在，
-   阶段 4 的删除尚未执行（先保留回滚路径）。
-3. **桌面个人生词本只是不挂载**：`#/vocab` 在桌面模块清单里被移除，但视图文件仍在
-   （直接改 hash 仍能进），阶段 4 一并清理。
-4. **设备音频延迟**：`timing_offset_set/reset` 已收归管理员，但校准器尚未把"本机
-   蓝牙延迟"写进 localStorage（目前不持久化设备延迟）。
-5. **离线音频只在断网时启用**：在线时仍走流式；已下载包不会自动优先本地（行为正确，
-   但没有"省流量"模式）。
-6. **管理面板视觉未做窄屏回归**：390×844 的完整走查（计划阶段 4 DoD）未做。
+- **登录页无样式**：浏览器沿用旧 `app.css`（部署同 URL、无缓存头）+ 服务端新类名对不上。
+  修：全部 CSS/JS 加 `?v=` 版本，`/api` 之外静态资源 `Cache-Control: no-cache`。
+- **书架封面只显示占位块**：服务端 `read_image` 返回裸 base64，前端按桌面端契约读
+  `data_b64`。修：`read_image → {data_b64}`，`read_audio_range → {data_b64,offset,read,total,end}`。
+- **服务端查词徽标错标「本地模型」**：服务端在线 AI 结果复用桌面 `unsaved_llm_lookup`
+  导致 `source=llm`。修：服务端在线查词标 `server_ai`，显式现查标 `online`；
+  按钮文案按运行形态区分（服务端不再出现"用本地 AI 再查一次"）。
+- **阅读器打不开书**：服务端 `load_bookpack` 直接返回 bookpack 顶层，前端读
+  `res.data.bookpack.chapters` 抛空。修：与桌面端统一返回 `{bookpack, basePath, bookId}`。
+- **深链接**：`Router.start` 强制回默认页。修：按当前 hash 落点；`#/reader?book=` 可直达。
+- **管理面板版式**：标题过大、动作为椭圆药丸、误导性"未鉴权"红字。修：标题收敛、
+  动作改小圆角、删除红字、Web 端去重顶栏人形入口、支持 `#/dashboard?tab=`。
+
+## 明确未完成 / 已知缺口（已移交进化计划 P0–P3）
+
+> 以下条目不再在本文件推进，状态以 [V2_EVOLUTION_PLAN.md](V2_EVOLUTION_PLAN.md) 为准。
+
+1. **Colab notebook 未同步** → 进化 P0。
+2. **旧 CF 同步未退役** → 进化 P0。
+3. **桌面个人生词本只是不挂载** → 进化 P0。
+4. **设备音频延迟未持久化** → 进化 P1。
+5. **离线音频只在断网时启用** → 进化 P1。
+6. **管理面板窄屏回归未做** → 进化 P3。
 
 ## 验证方式（本轮实际跑过）
 

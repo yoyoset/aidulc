@@ -1,22 +1,25 @@
 # aidulc
 
-本地整本书英语精读 + 跟读工作站。丢一本 EPUB / PDF / TXT 进去, 全自动跑完
-**分词 → 翻译 → 分档讲解 → 高质量朗读 → 逐词时间轴**, 然后你在一套为专注而设计的
-阅读器里精读、查词、收生词、跟读; 生词可经 CF Worker 同步到 [aidu](../aidu) 扩展做复习。
+本地整本书英语精读 + 跟读工作站。丢一本 EPUB / PDF / TXT 进去，全自动跑完
+**分词 → 翻译 → 分档讲解 → 高质量朗读 → 逐词时间轴**，然后你在一套为专注而设计的
+阅读器里精读、查词、收生词、跟读。
 
 架构与强制规约见 [CLAUDE.md](CLAUDE.md)(存储所有权表、contracts 校验、测试门禁、已知坑)。
 当前待办见 [docs/ROADMAP.md](docs/ROADMAP.md); 历史执行记录(已归档, 仅供追溯)在
 [docs/archive/](docs/archive/)。变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
-## Aidulc 2.0: 分体架构(进行中)
+## Aidulc 2.0: 分体架构
 
-2026-11-29 起按 [docs/ARCH_V2_JELLYFIN.md](docs/ARCH_V2_JELLYFIN.md) 重构为三个物理边界:
+2026-11-29 起按 [docs/ARCH_V2_JELLYFIN.md](docs/ARCH_V2_JELLYFIN.md)（蓝图已冻结）重构为三个物理边界，
+落地情况见 [docs/V2_EXECUTION_LOG.md](docs/V2_EXECUTION_LOG.md)，下一步见
+[docs/V2_EVOLUTION_PLAN.md](docs/V2_EVOLUTION_PLAN.md)：
 
 - **Prep Studio(Windows / Colab)**: 只做书 —— 原书体检 → GPU 备料 → 预览 → 查重并带语种/标签推书。不再持有个人阅读数据。
 - **主控服务端(`aidulc-server`, 单端口 :8115)**: 唯一主库(data.db)、书包仓(`/books`)、真实账户与 `#/dashboard` 管理面板、`/api/v1/*` 网关。
 - **Client(电脑/平板/手机 Web & PWA)**: `#/login` 选人登录 → 书架(按账户语言与书库标签下发) → 阅读 → `#/study` 独立学习域; 学习数据与选定书包可离线, 联网按字段级规则回传。
 
-执行进度、与计划的偏离和已知缺口见 [docs/V2_EXECUTION_LOG.md](docs/V2_EXECUTION_LOG.md)。
+执行进度与偏离见 [docs/V2_EXECUTION_LOG.md](docs/V2_EXECUTION_LOG.md)，下一步计划见
+[docs/V2_EVOLUTION_PLAN.md](docs/V2_EVOLUTION_PLAN.md)。
 
 ## 书籍主流程(原书 → 译本)
 

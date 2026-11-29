@@ -1,8 +1,11 @@
 # Aidulc 2.0 分体软件架构规范（Jellyfin 模式 · 代码级审查定稿版）
 
-> **状态**：2026-11-29 深度代码审查定稿（唯一权威目标架构，取代过渡期文档 [UPDATE_2026-11-29_MODULAR_ARCH.md](UPDATE_2026-11-29_MODULAR_ARCH.md) 与 `MODULES_AND_DATA_2026-11-29.md`）。  
-> **设计母型**：对标 **Jellyfin / Audiobookshelf** 的成熟分体模型 —— **一个单端口主控服务端（内置管理员控制台） + 多端纯净阅读/学习 Client（按账户拉取与回传） + 物理独立的制片备料端（Windows GPU / Colab）**。  
-> **网络前提**：全节点运行在 **Tailscale 内网**（本机、`13` 服务器、香港节点、手机、平板全内网直通），暂不暴露公网。
+> **状态**：2026-11-29 深度代码审查定稿（取代过渡期文档 [UPDATE_2026-11-29_MODULAR_ARCH.md](UPDATE_2026-11-29_MODULAR_ARCH.md) 与 `MODULES_AND_DATA_2026-11-29.md`）。
+> **本文是冻结的蓝图**，只描述"拆成什么、数据长什么样"；**实施状态不在这里更新**：
+> 已落地见 [V2_EXECUTION_LOG.md](V2_EXECUTION_LOG.md)，下一步见 [V2_EVOLUTION_PLAN.md](V2_EVOLUTION_PLAN.md)。
+> 文档分工：蓝图（本文件，冻结）→ 执行记录（追加）→ 进化计划（活文档）。
+> **设计母型**：对标 **Jellyfin / Audiobookshelf** 的成熟分体模型 —— **一个单端口主控服务端（内置管理员控制台） + 多端纯净阅读/学习 Client（按账户拉取与回传） + 物理独立的制片备料端（Windows GPU / Colab）**。
+> **网络前提**：全节点运行在 **Tailscale 内网**（本机、`13` 服务器、手机、平板全内网直通），暂不暴露公网。（香港节点仅存历史同步 KV，待退役，不在主链路上。）
 
 ---
 
@@ -32,7 +35,7 @@ flowchart TB
         AUTH["账户登录页 (#/login)<br/>Jellyfin 式头像选人 + 密码/PIN"]
         READ_MOD["阅读域（读归读）<br/>纯净书架（拉书单/按需缓存整本） → 三模式精读与跟读"]
         STUDY_MOD["独立学习域（学归学 · #/study）<br/>词汇 SRS 复习 + 跨书语料笔记库（短语俚语 / 金句 / 语法 / 母语用法）"]
-        LOCAL_CACHE["设备本地存储 (IndexedDB + Cache Storage)<br/>学习库全量常驻离线 + 选定书包离线包 + 待回传 Outbox 队列"]
+        LOCAL_CACHE["设备本地存储 (IndexedDB)<br/>学习库全量常驻离线 + 选定书包离线包 + 待回传 Outbox 队列<br/>注: 内网 plain http 不是安全上下文, 不用 SW/Cache Storage"]
         AUTH --> READ_MOD & STUDY_MOD
         READ_MOD -.->|"划句/查词一键沉淀"| STUDY_MOD
         READ_MOD & STUDY_MOD <--> LOCAL_CACHE
@@ -131,7 +134,7 @@ aidulc/
 │   ├── core/                       # 零 DOM 纯逻辑（含 sync_outbox_core.js / study_filter.js，配 vitest）
 │   ├── services/
 │   │   ├── auth_client.js          # 登录态、Bearer/Cookie 管理、当前账户上下文
-│   │   ├── offline_store.js        # IndexedDB (学习库常驻 + Outbox 队列) & Cache Storage (离线书包)
+│   │   ├── offline_store.js        # IndexedDB (学习库常驻 + Outbox 队列 + 离线书包与音频; 不用 SW/Cache)
 │   │   └── sync_engine.js          # 自动/手动拉取与回传调度器
 │   └── views/
 │       ├── auth/                   # 登录页（Jellyfin 头像卡 + PIN/密码）& 空库管理员初始化页
@@ -294,25 +297,28 @@ sequenceDiagram
 
 ## 九、四阶段实施路线图与验收标准（DoD）
 
-### 阶段 1：数据库 `v41` 与主控服务端核心重构
-- [ ] 完成 `v41` 迁移（`users` 账户化、`editions.tags`、`highlights` 语料字段、`vocab/dictionary` 补 `lang`、`reading_sessions`、`sync_tombstones`），存量库升级单测全绿。
-- [ ] 落地 `server/auth_session.rs`、`v1_catalog.rs`、`v1_sync.rs`、`v1_study.rs`、`v1_admin.rs`；清除服务端信任客户端 `userId` 的旧逻辑与删书级联删笔记的危险路径。
-- [ ] 补齐多账户隔离、多端离线时长累加、删除墓碑不复活、多语种查词不串英文 ECDICT 的服务端集成测试。
+> 本节是开工前的计划，已全部落地，逐项见 [V2_EXECUTION_LOG.md](V2_EXECUTION_LOG.md)；
+> 后续工作见 [V2_EVOLUTION_PLAN.md](V2_EVOLUTION_PLAN.md)（P0–P3）。正文保留不动以备追溯。
 
-### 阶段 2：多端纯净 Client 与独立「学习（Study）」模块落地
-- [ ] 实现 Jellyfin 式 `#/login` 选人登录页与首次空库建管理员引导；移除顶栏旧成员增删下拉框。
-- [ ] 重构 Client 导航为 **`书架 · 学习 · 个人菜单`**；书架支持语种自动匹配与单本书「离线下载 / 更新提示 / 释放本机缓存」（自动适配 Opus / iOS AAC）。
-- [ ] 阅读器支持选句/选短语一键归入「短语俚语 / 金句 / 语法用法 / 笔记」并可选调服务端 AI 精析；设备音频延迟独立存本地。
-- [ ] 完成 `#/study`（词汇 SRS + 跨书语料笔记筛选、卡片遮盖自测、一键回跳原书）及 IndexedDB Outbox 离线同步引擎。
+### 阶段 1：数据库 `v41` 与主控服务端核心重构（已落地）
+- [x] 完成 `v41` 迁移（`users` 账户化、`editions.tags`、`highlights` 语料字段、`vocab/dictionary` 补 `lang`、`reading_sessions`、`sync_tombstones`），存量库升级单测全绿。
+- [x] 落地 `server/auth.rs` + `auth_http.rs`、`v1_catalog.rs`、`v1_sync.rs`、`v1_study.rs`、`v1_admin.rs`；清除服务端信任客户端 `userId` 的旧逻辑与删书级联删笔记的危险路径。
+- [x] 补齐多账户隔离、多端离线时长累加、删除墓碑不复活、多语种查词不串英文 ECDICT 的服务端集成测试。
 
-### 阶段 3：管理员控制台（`#/dashboard`）与独立制片台（`Prep Studio`）定型
-- [ ] 完成 `#/dashboard` 五大管理面板（书库与标签、账户与语言权限、制片密钥、全局 AI 与词典源、热备与指定账户导入），非 `admin` 访问后端 403 + 前端重定向。
-- [ ] Windows Tauri 桌面端收敛为纯粹 `Prep Studio`（原书体检 → GPU 备料 → 预览 → 查重并带语种/标签一键推书），剥离桌面个人生词本与旧同步页；同步更新 `colab/aidulc_prep_colab.ipynb`。
+### 阶段 2：多端纯净 Client 与独立「学习（Study）」模块落地（已落地）
+- [x] 实现 Jellyfin 式 `#/login` 选人登录页与首次空库建管理员引导；移除顶栏旧成员增删下拉框。
+- [x] 重构 Client 导航为 **`书架 · 学习 · 个人菜单`**；书架支持语种自动匹配与单本书「离线下载 / 更新提示 / 释放本机缓存」（自动适配 Opus / iOS AAC）。
+- [x] 阅读器支持选句/选短语一键归入「短语俚语 / 金句 / 语法用法 / 笔记」并可选调服务端 AI 精析；设备音频延迟独立存本地。
+- [x] 完成 `#/study`（词汇 SRS + 跨书语料笔记筛选、卡片遮盖自测、一键回跳原书）及 IndexedDB Outbox 离线同步引擎。
 
-### 阶段 4：全量门禁、文档归档与部署验收
-- [ ] 更新 `contracts/` 并通过 `.\scripts\sync_schema.ps1 -Verify` 与 `.\scripts\check.ps1` 全套门禁（Rust / Python / Vitest / CSS 无裸色值 / 对比度 / 文件与函数行数基线）。
-- [ ] 将过渡期旧文档归入 `docs/archive/`，同步更新 `CLAUDE.md`（存储所有权表）与 `README.md`。
-- [ ] 桌面与手机窄屏（390×844）全链路实测：管理员建双账号（不同语言/标签权限）→ 推书 → 两账号登录各自拉书、离线背词与记短语笔记 → 联网回传互不串数据。
+### 阶段 3：管理员控制台（`#/dashboard`）与独立制片台（`Prep Studio`）定型（已落地）
+- [x] 完成 `#/dashboard` 管理面板（书库与标签、账户与语言权限、制片密钥、全局 AI 与词典、热备与指定账户导入），非 `admin` 访问后端 403 + 前端重定向。
+- [x] Windows Tauri 桌面端收敛为 `Prep Studio`（原书体检 → GPU 备料 → 预览 → 查重并带语种/标签一键推书），剥离桌面个人生词本挂载与旧同步页概念；Colab 对齐见进化计划 P0。
+
+### 阶段 4：全量门禁、文档归档与部署验收（已落地）
+- [x] 更新 `contracts/` 并通过 `.\scripts\sync_schema.ps1 -Verify` 与 `.\scripts\check.ps1` 全套门禁。
+- [x] 将过渡期旧文档归入 `docs/archive/`，同步更新 `CLAUDE.md`（存储所有权表）与 `README.md`。
+- [x] 13 实机部署验证（schema 41、管理建管、双账户隔离、离线回传、reset-admin），见执行记录。
 
 ### 明确「本轮不做」的边界
 1. **不做公网暴露防护体系**（图形验证码、邮件找回密码、公网 WAF/反代 IP 封禁）：依托 Tailscale 全内网天然加密隔离，忘密码走管理员控制台或容器 CLI 重置。

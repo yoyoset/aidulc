@@ -83,3 +83,24 @@ cargo test --no-default-features --features server --lib -- --test-threads=1 ser
 cd reader; npx vitest run; node tests\_smoke_views.mjs; node tests\_smoke_no_silent.mjs
 scripts\sync_schema.ps1 -Verify
 ```
+
+### 实机冒烟（不是只跑单测）
+
+用 `cargo build --release --no-default-features --features server --bin aidulc-server`
+产出的真实二进制, 临时数据目录 + 端口 18115, 依次验证：
+
+| 动作 | 结果 |
+|---|---|
+| `GET /api/health` | `schema_version: 41` |
+| 首启 `GET /api/v1/bootstrap` | `initialized:false`, 成员列表只有待建管的 admin |
+| `POST /api/v1/auth/setup` | 创建管理员并直接下发会话 |
+| `GET /api/v1/me` | 返回当前账户 |
+| 匿名 `GET /api/v1/catalog` | 401 |
+| `GET /api/v1/catalog`（管理员） | 正常返回, `languages:["en"]` |
+| `POST /api/v1/sync` 推一条生词 → `GET ?since=0` | `applied.vocab=1`, 拉取到 1 条 |
+| `POST /api/v1/admin/users` 建 `kid`(ja + 儿童标签) | 成功; `kid` 登录后 catalog 语言为 ja |
+| `kid` 调 `/api/v1/admin/users` | 403 |
+| `runtime_capabilities` 模块 | kid: `bookshelf,study,reader,vocab`；admin 多一个 `admin` |
+| `GET /index.html` | 已包含 `services/auth_client.js` |
+| `aidulc-server reset-admin newsecret123` | 容器内本地重置成功, 旧会话全吊销, 新口令可登录 |
+

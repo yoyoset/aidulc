@@ -315,36 +315,6 @@
     /** 2026-09-05: 摘录成功后原地弹出的小标签选择器——沿用"摘录"按钮同一个位置和
      *  同一套显示/隐藏机制(赋给 this._btn, 点别处/新选区会按原有逻辑自动收起),
      *  不是新开一套浮层管理。选了就存, 不选就是"未分类", 不强制。 */
-    _showCaptureTagPicker(rect, h) {
-      // 必须先摘掉原来的"摘录"按钮: 下面会把 this._btn 覆盖成 wrap, 不先移除的话
-      // 旧按钮失去引用, 之后点别处/滚动/新选区的 _hideButton() 都够不着它,
-      // 永远挂在页面上(2026-09-26 用户报"摘录完褐色按钮不消失")。
-      this._hideButton();
-      const wrap = document.createElement('div');
-      wrap.className = 'hl-tool hl-capture-tag';
-      wrap.style.top = (rect.bottom + 6) + 'px';
-      wrap.style.left = rect.left + 'px';
-      const label = document.createElement('span');
-      label.textContent = '✓ 已摘录';
-      const select = document.createElement('select');
-      select.className = 'hl-kind-select';
-      this._appendKindOptions(select, '');
-      select.onclick = (e) => e.stopPropagation();
-      select.onchange = (e) => {
-        e.stopPropagation();
-        const updated = { ...h, kind: select.value, updated_at: Date.now() };
-        AiduBridge.highlights.save(updated).then((r) => {
-          if (!r.ok) { AiduToast.show('标记失败: ' + r.error, 'error'); return; }
-          const idx = this.items.findIndex((x) => x.id === h.id);
-          if (idx >= 0) this.items[idx] = updated;
-          this._hideButton();
-        });
-      };
-      wrap.append(label, select);
-      document.body.appendChild(wrap);
-      this._btn = wrap;
-    }
-
     /** <select> 填充"未分类" + 全部自定义标签选项, 单条摘录行和刚摘录完的
      *  小标签选择器共用这份逻辑, 不重复写两遍。 */
     _appendKindOptions(select, currentKind) {

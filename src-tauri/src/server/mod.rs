@@ -3,6 +3,7 @@
 pub mod acl;
 pub mod audio;
 pub mod auth;
+pub mod auth_http;
 pub mod dispatch_dict;
 pub mod dispatch_read;
 pub mod dispatch_sync;
@@ -164,7 +165,7 @@ pub fn sweep_upload_artifacts(data_dir: &std::path::Path, out_dir: &std::path::P
 
 pub fn build_router(state: Arc<ServerState>, reader_dir: PathBuf) -> Router {
     let api_routes = Router::new()
-        .merge(auth::router())
+        .merge(auth_http::router())
         .route("/api/health", get(handle_health))
         .route("/api/capabilities", get(handle_capabilities))
         .route("/api/events", get(handle_events))

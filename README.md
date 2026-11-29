@@ -8,6 +8,16 @@
 当前待办见 [docs/ROADMAP.md](docs/ROADMAP.md); 历史执行记录(已归档, 仅供追溯)在
 [docs/archive/](docs/archive/)。变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
+## Aidulc 2.0: 分体架构(进行中)
+
+2026-11-29 起按 [docs/ARCH_V2_JELLYFIN.md](docs/ARCH_V2_JELLYFIN.md) 重构为三个物理边界:
+
+- **Prep Studio(Windows / Colab)**: 只做书 —— 原书体检 → GPU 备料 → 预览 → 查重并带语种/标签推书。不再持有个人阅读数据。
+- **主控服务端(`aidulc-server`, 单端口 :8115)**: 唯一主库(data.db)、书包仓(`/books`)、真实账户与 `#/dashboard` 管理面板、`/api/v1/*` 网关。
+- **Client(电脑/平板/手机 Web & PWA)**: `#/login` 选人登录 → 书架(按账户语言与书库标签下发) → 阅读 → `#/study` 独立学习域; 学习数据与选定书包可离线, 联网按字段级规则回传。
+
+执行进度、与计划的偏离和已知缺口见 [docs/V2_EXECUTION_LOG.md](docs/V2_EXECUTION_LOG.md)。
+
 ## 书籍主流程(原书 → 译本)
 
 精读工作流拆成两个明确阶段, 详见 [docs/BOOK_WORKFLOW.md](docs/BOOK_WORKFLOW.md):

@@ -359,6 +359,90 @@ pub async fn update_book(
     }
 }
 
+/// 导出成品书包 (.zip, 含译文/讲解/全量音频/句级时间轴) 供离线保存或迁移。
+/// 与备料台推书的 `export_book_zip` 同一实现: 排除 audio_raw/checkpoints 等中间产物。
+pub async fn export_book(
+    State(state): State<Arc<ServerState>>,
+    Extension(p): Extension<Principal>,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    if let Some(r) = require_admin(&p) {
+        return r;
+    }
+    let Some(e) = crate::store::editions_repo::EditionsRepo::new(&state.db).get(&id) else {
+        return err(StatusCode::NOT_FOUND, "NOT_FOUND", "书包不存在");
+    };
+    let pack = std::path::PathBuf::from(&e.pack_dir);
+    if !pack.is_dir() {
+        return err(StatusCode::NOT_FOUND, "PACK_MISSING", "书包目录不存在");
+    }
+    let safe_title: String = e
+        .title
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let tmp = state.paths.data_dir.join(format!(
+        "export-{}-{}.zip",
+        safe_title,
+        crate::store::now_ms_for_store()
+    ));
+    let build = {
+        let pack = pack.clone();
+        let tmp = tmp.clone();
+        tokio::task::spawn_blocking(move || {
+            crate::application::book_transfer_service::export_book_zip(&pack, &tmp)
+        })
+        .await
+    };
+    match build {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => return err(StatusCode::INTERNAL_SERVER_ERROR, "EXPORT_FAILED", &e),
+        Err(e) => {
+            return err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "EXPORT_FAILED",
+                &format!("打包任务异常: {e}"),
+            )
+        }
+    }
+    let bytes = match tokio::fs::read(&tmp).await {
+        Ok(b) => b,
+        Err(e) => {
+            return err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "EXPORT_FAILED",
+                &e.to_string(),
+            )
+        }
+    };
+    let _ = tokio::fs::remove_file(&tmp).await;
+    let filename = format!(
+        "{}.zip",
+        if safe_title.is_empty() {
+            "bookpack"
+        } else {
+            &safe_title
+        }
+    );
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(
+        header::CONTENT_TYPE,
+        axum::http::HeaderValue::from_static("application/zip"),
+    );
+    if let Ok(v) =
+        axum::http::HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
+    {
+        headers.insert(header::CONTENT_DISPOSITION, v);
+    }
+    (StatusCode::OK, headers, Body::from(bytes)).into_response()
+}
+
 /// 在线热备: `VACUUM INTO` 一份一致性快照并直接下载 (WAL 下不能直接拷 data.db)。
 pub async fn backup(
     State(state): State<Arc<ServerState>>,

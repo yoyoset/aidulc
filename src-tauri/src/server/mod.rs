@@ -220,6 +220,7 @@ pub fn build_router(state: Arc<ServerState>, reader_dir: PathBuf) -> Router {
             axum::routing::patch(v1_admin::update_book),
         )
         .route("/api/v1/admin/backup", get(v1_admin::backup))
+        .route("/api/v1/admin/books/:id/export", get(v1_admin::export_book))
         // Rev.2 §3.5 / §五: 外部客户端稳定契约 (备料台推书 / App 读清单)
         .route("/api/v1/books", get(v1_books::list_books))
         .route(

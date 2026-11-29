@@ -104,3 +104,27 @@ scripts\sync_schema.ps1 -Verify
 | `GET /index.html` | 已包含 `services/auth_client.js` |
 | `aidulc-server reset-admin newsecret123` | 容器内本地重置成功, 旧会话全吊销, 新口令可登录 |
 
+### 13 上真实部署（2026-11-29）
+
+- 采用**保留数据、替换应用**：旧容器/旧源码移除，`/opt/aidulc/data` 原样保留（升级前整份备份到
+  `/opt/aidulc/backups/data-pre-v2-*`），新源码在 `/opt/aidulc-app`，容器重建。
+- 书包移到 `/mnt/14t/aidulc/books`，通过嵌套挂载 `/mnt/14t/aidulc/books:/data/books` 保持
+  DB 里的 `pack_dir=/data/books/*` 不变（零迁移）。
+- 实测：`/api/health` → `schema_version:41`；`/api/v1/bootstrap` → `initialized:false`（走网页建管）；
+  catalog 能看到原书《Because of Winn-Dixie》(28 章 / 47.8MB / 音频 8105s)。
+- 在线查词：Gemini AI Studio（endpoint `https://generativelanguage.googleapis.com/v1beta/openai`，
+  model `gemini-4-hydrogen`），Key 存 `/opt/aidulc/data/secrets.json`（0600）。实测
+  `gobsmacked` 走在线 AI 返回完整释义/例句/搭配 —— **内网 plain http 下 API 正常**：
+  浏览器不安全上下文只限制 Service Worker / Cache Storage，不限制 fetch/XHR，且 AI 调用在服务端。
+- 新增 `GET /api/v1/admin/books/:id/export`（仅管理员）：把成品书包打回 .zip（含全量音频/
+  译文/讲解/时间轴，排除 audio_raw 等中间产物）。实测导出 46MB / 28 个音频文件。
+
+### 本地交付包（`dist/`，已 gitignore）
+
+| 包 | 内容 | 大小 |
+|---|---|---|
+| `aidulc-reader-local-win64/` (+ .zip) | `aidulc-server.exe` + `reader/` + `start-reader.bat`，免 Docker 直接跑主控+阅读端 | 14MB / zip 5.4MB |
+| `aidulc-prep-studio-win64/` | `aidulc.exe` + `prep/aidulc-prep.exe`(+_internal)，本地跑书备料（PyInstaller 侧车） | 6.3GB |
+| `Because_of_Winn-Dixie.bookpack.zip` | 原书成品翻译包（译文/讲解/全量音频/时间轴） | 46MB |
+
+

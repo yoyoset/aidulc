@@ -446,3 +446,12 @@ scripts\sync_schema.ps1 -Verify
   报告写入 `docs/measurements/v2-mobile-390/P3_BASELINE.md`。
 - 未完成：bundle manifest 的 `hash/required/真实变体/根封面/audio_aac` 字段与 stale prune
   仍属 P2-5 剩余；v1 数据升级为清空策略（已在文件头注明）。
+
+## P2-5 bundle 清单与离线 AAC 播放（2026-12-01）
+
+- `GET /api/v1/books/:id/bundle` 补齐根目录封面 (`cover.jpg/png/webp`) 与打包内 `audio_aac/*`
+  （带 `aac:true`），并返回 `has_bundled_aac`；离线书架不再只有占位块、AAC-only 设备离线有声。
+- `player._offlineAudioUrl`：缓存命中扩展到 server-aac / bundled-aac，bundled-aac 用它自己的
+  `audio_aac/*.m4a` 键；此前 iOS 离线下载了 AAC 却因"只认 Opus 缓存"而重新走网络/无声。
+- 验证：server 编译 + full `check.ps1` 全 PASS；离线下载真实浏览器断言仍为 ready/media/chapters 正常。
+- 未完成：bundle 每文件 hash 与 stale prune 仍待补（当前依赖 content_sha256 判定"译本已更新"）。

@@ -170,6 +170,43 @@ pub async fn get_bundle(
         };
         files.push(json!({ "path": rel, "url": url, "bytes": bytes, "audio": true }));
     }
+    // P2-5: 根目录封面 (cover.jpg/png/webp) 与 audio_aac (若打包内自带) 也要进清单,
+    // 否则离线书架只能显示占位块 / AAC-only 设备离线无声。
+    if let Ok(rd) = std::fs::read_dir(pack) {
+        for entry in rd.flatten() {
+            let p = entry.path();
+            let name = entry.file_name().to_string_lossy().to_string();
+            let is_cover = name.to_lowercase().starts_with("cover")
+                && matches!(
+                    p.extension()
+                        .and_then(|x| x.to_str())
+                        .unwrap_or("")
+                        .to_lowercase()
+                        .as_str(),
+                    "jpg" | "jpeg" | "png" | "webp"
+                );
+            let Ok(m) = entry.metadata() else { continue };
+            if is_cover && m.is_file() {
+                files.push(json!({
+                    "path": name,
+                    "url": format!("/api/books/{}/media/{}", e.id, name),
+                    "bytes": m.len() as i64,
+                }));
+            }
+        }
+    }
+    let has_bundled_aac = pack.join("audio_aac").is_dir();
+    if has_bundled_aac {
+        for (rel, bytes) in rel_files(pack, "audio_aac") {
+            files.push(json!({
+                "path": rel,
+                "url": format!("/api/books/{}/media/{}", e.id, rel),
+                "bytes": bytes,
+                "audio": true,
+                "aac": true,
+            }));
+        }
+    }
     let total: i64 = files
         .iter()
         .filter_map(|f| f.get("bytes").and_then(|b| b.as_i64()))
@@ -186,6 +223,7 @@ pub async fn get_bundle(
                 "tags": e.tags,
                 "aac_status": aac_status,
                 "audio_variant": if use_aac { "aac" } else { "opus" },
+                "has_bundled_aac": has_bundled_aac,
                 "bookpack": bookpack,
                 "files": files,
                 "total_bytes": total,

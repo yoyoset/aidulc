@@ -87,18 +87,21 @@
     }
 
     /** 2.0 (G11): 断网时用本机离线包里的音频 (IndexedDB → blob URL); 没下过返回 null。 */
-    /** P1-3: 优先用本机缓存的音频 (在线时也走缓存, 省流量/秒开)。
-     *  只对 Opus 直出生效: 缓存键是 ch.audioFile, AAC 转码流用同一个 rel 会串味
-     *  (服务端 bundle 的 ?fmt=aac 与 opus 共用文件名)。 */
+    /** P1-3/P2-5: 优先用本机缓存的音频 (在线时也走缓存, 省流量/秒开)。
+     *  缓存键是 ch.audioFile; Opus 与 server-aac 两条路径下载时都用这个 rel
+     *  (bundle 的 ?audio=aac 只是换 URL, 落库键相同), 所以按设备能力下载后,
+     *  离线播放可以直接复用; bundled-aac 是打包内的另一个文件, 不走这个键。 */
     async _offlineAudioUrl(ch, opts) {
       if (!(opts && opts.bookId && ch && ch.audioFile && global.AiduOffline)) return null;
       const plan = (global.AiduAudioFormat && opts.audioOpts)
         ? global.AiduAudioFormat.plan(ch.audioFile, opts.audioOpts)
         : { kind: 'opus' };
-      if (plan.kind !== 'opus') return null;
+      if (plan.kind !== 'opus' && plan.kind !== 'server-aac' && plan.kind !== 'bundled-aac') return null;
+      // bundled-aac 是打包内另一份文件 (audio_aac/*.m4a), 缓存键用它自己的 rel。
+      const rel = plan.kind === 'bundled-aac' ? plan.file : ch.audioFile;
       try {
-        if (!(await AiduOffline.hasMedia(opts.bookId, ch.audioFile))) return null;
-        return await AiduOffline.audioUrl(opts.bookId, ch.audioFile);
+        if (!(await AiduOffline.hasMedia(opts.bookId, rel))) return null;
+        return await AiduOffline.audioUrl(opts.bookId, rel);
       } catch (_) {
         return null;
       }

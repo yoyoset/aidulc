@@ -17,12 +17,25 @@ use crate::store::editions_repo::{Edition, EditionsRepo};
 use crate::store::users_repo::{UsersRepo, ROLE_ADMIN};
 use crate::store::Db;
 
+/// 目录递归体积 (供 catalog 统计/管理台存储用量共用)。
+pub fn dir_size(path: &std::path::Path) -> i64 {
+    let Ok(rd) = std::fs::read_dir(path) else {
+        return 0;
+    };
+    rd.flatten()
+        .map(|e| {
+            let p = e.path();
+            match e.metadata() {
+                Ok(m) if m.is_dir() => dir_size(&p),
+                Ok(m) => m.len() as i64,
+                Err(_) => 0,
+            }
+        })
+        .sum()
+}
+
 /// 读者可见性 (纯函数): 不涉及角色, 只看账户的语言白名单与标签白名单。
-pub fn reader_can_view(
-    edition: &Edition,
-    languages: &[String],
-    allowed_tags: &[String],
-) -> bool {
+pub fn reader_can_view(edition: &Edition, languages: &[String], allowed_tags: &[String]) -> bool {
     let lang_ok = languages.is_empty()
         || languages
             .iter()

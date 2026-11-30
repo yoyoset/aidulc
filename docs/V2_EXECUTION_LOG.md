@@ -353,3 +353,19 @@ scripts\sync_schema.ps1 -Verify
 - 首轮基线：全部视口横向溢出 0；阅读器打开再返回 body 无浮层残留；
   390×844 触控目标从 12/6/4 降到 0；仅 800×900 鼠标视口仍有小控件（非触控，记录不阻断）。
 - 报告：`docs/measurements/v2-mobile-390/P3_BASELINE.md`、`p3-mobile-baseline.json`。
+
+## P2-6 / P2-7 批量标签与存储用量（2026-12-01）
+
+- `editions_repo` 新增 `apply_tag_operation`（add/remove/replace）：先校验全部 id 再单事务应用，
+  未知 id 全失败不部分写；trim + 大小写不敏感去重，单标签 ≤32 字符、每本 ≤32 个；
+  新增 `tag_counts` 从 `editions.tags` 聚合，不加表。
+- 新增 `server/v1_admin_books.rs`（从 `v1_admin.rs` 拆出书域，人域继续留在原文件）：
+  `GET /api/v1/admin/book-tags`、`POST /api/v1/admin/books/batch-tags`（admin-only，
+  成功后发 `library-changed`）、单本 PATCH 现在也会发同一事件。
+- `GET /api/v1/admin/storage`：按 `pack_dir` 去重计真实体积、每本标 `shared/pack_present`，
+  磁盘剩余读不到时 `disk_free_known=false` 而不是伪造 0 成功；`GET /admin/books/:id/export`
+  改为 1MB 分块流式回传，临时 zip 在流结束后删除。
+- `delete_edition` 补删 `reading_sessions`（离线时长账本按 book_key 归属），单测覆盖。
+- 验证：`server::` 全量 **34 passed**（新增批量标签原子/幂等/权限、存储权限与去重两组）；
+  `cargo fmt --check`、file-size 通过。
+- 未完成：P2-6b 管理台批量选择 UI、P2-7 客户端存储面板/删除确认 UI 仍待做。

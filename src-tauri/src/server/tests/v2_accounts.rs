@@ -177,10 +177,8 @@ async fn reading_progress_is_per_account_not_per_edition() {
         .iter()
         .find(|b| b["id"] == "p1")
         .expect("管理员应看到这本书");
-    assert!(
-        card.get("last_opened_at")
-            .map(|v| v.is_null())
-            .unwrap_or(true),
+    assert_eq!(
+        card["last_opened_at"], 0,
         "管理员没读过这本书, 不能因为 kid 读过就排到自己书架前面: {card}"
     );
 
@@ -346,8 +344,14 @@ async fn hidden_book_is_404_on_every_reader_entry() {
     for (cmd, args) in [
         ("library_open", json!({ "id": "ja1" })),
         ("load_bookpack", json!({ "bookId": "ja1" })),
-        ("load_bookpack_chapter", json!({ "bookId": "ja1", "chapterIndex": 0 })),
-        ("read_image", json!({ "basePath": ja.to_string_lossy(), "file": "cover.png" })),
+        (
+            "load_bookpack_chapter",
+            json!({ "bookId": "ja1", "chapterIndex": 0 }),
+        ),
+        (
+            "read_image",
+            json!({ "basePath": ja.to_string_lossy(), "file": "cover.png" }),
+        ),
     ] {
         let (st, body, _) = call(
             app.clone(),
@@ -395,6 +399,163 @@ async fn visible_book_media_still_served_for_owner() {
     )
     .await;
     assert_eq!(st, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn batch_tags_are_admin_only_atomic_and_idempotent() {
+    let state = temp_state("v2_batch_tags", Some("boot-secret"));
+    let p1 = state.paths.data_dir.join("books/t1");
+    let p2 = state.paths.data_dir.join("books/t2");
+    insert_edition(&state, "t1", &p1);
+    insert_edition(&state, "t2", &p2);
+    let app = router(&state);
+    let (admin_cookie, _) = admin_login(app.clone()).await;
+    let (_, kid_token) = login_password(app.clone(), "kid", "123456").await;
+
+    // 读者不能批量改标签
+    let (st, _, _) = call(
+        app.clone(),
+        Method::POST,
+        "/api/v1/admin/books/batch-tags",
+        json!({ "op": "add", "ids": ["t1"], "tags": ["kids"] }),
+        Some(&kid_token),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    // 批量加标签 → 两本都更新
+    let (st, body, _) = call(
+        app.clone(),
+        Method::POST,
+        "/api/v1/admin/books/batch-tags",
+        json!({ "op": "add", "ids": ["t1", "t2"], "tags": ["kids", " KIDS ", "classic"] }),
+        None,
+        Some(&admin_cookie),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["updated"], 2);
+    let tags = body["data"]["books"][0]["tags"].as_array().unwrap();
+    assert_eq!(tags.len(), 2, "大小写不敏感去重: {tags:?}");
+
+    // 重复 add 幂等
+    let (_, body, _) = call(
+        app.clone(),
+        Method::POST,
+        "/api/v1/admin/books/batch-tags",
+        json!({ "op": "add", "ids": ["t1", "t2"], "tags": ["kids", "classic"] }),
+        None,
+        Some(&admin_cookie),
+    )
+    .await;
+    assert_eq!(
+        body["data"]["books"][0]["tags"].as_array().unwrap().len(),
+        2
+    );
+
+    // 词表按书数聚合
+    let (st, body, _) = call(
+        app.clone(),
+        Method::GET,
+        "/api/v1/admin/book-tags",
+        json!({}),
+        None,
+        Some(&admin_cookie),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let kids = body["data"]["tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["tag"] == "kids")
+        .unwrap();
+    assert_eq!(kids["books"], 2);
+
+    // 未知 id → 404 且一本都不写
+    let (st, _, _) = call(
+        app.clone(),
+        Method::POST,
+        "/api/v1/admin/books/batch-tags",
+        json!({ "op": "add", "ids": ["t1", "nope"], "tags": ["oops"] }),
+        None,
+        Some(&admin_cookie),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let e = crate::store::editions_repo::EditionsRepo::new(&state.db)
+        .get("t1")
+        .unwrap();
+    assert!(
+        !e.tags.iter().any(|t| t == "oops"),
+        "失败不得部分写入: {:?}",
+        e.tags
+    );
+
+    // remove / replace
+    let (st, body, _) = call(
+        app.clone(),
+        Method::POST,
+        "/api/v1/admin/books/batch-tags",
+        json!({ "op": "remove", "ids": ["t1", "t2"], "tags": ["kids"] }),
+        None,
+        Some(&admin_cookie),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["removed_tags"][0], "kids");
+
+    let (st, body, _) = call(
+        app,
+        Method::POST,
+        "/api/v1/admin/books/batch-tags",
+        json!({ "op": "replace", "ids": ["t2"], "tags": ["poetry"] }),
+        None,
+        Some(&admin_cookie),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["data"]["books"][0]["tags"].as_array().unwrap(),
+        &vec![json!("poetry")]
+    );
+}
+
+#[tokio::test]
+async fn storage_usage_is_admin_only_and_dedupes_shared_packs() {
+    let state = temp_state("v2_storage", Some("boot-secret"));
+    let pack = state.paths.data_dir.join("books/s1");
+    std::fs::create_dir_all(&pack).unwrap();
+    std::fs::write(pack.join("bookpack.json"), b"{}").unwrap();
+    insert_edition(&state, "s1", &pack);
+    let app = router(&state);
+    let (_, kid_token) = login_password(app.clone(), "kid", "123456").await;
+    let (st, _, _) = call(
+        app.clone(),
+        Method::GET,
+        "/api/v1/admin/storage",
+        json!({}),
+        Some(&kid_token),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    let (admin_cookie, _) = admin_login(app.clone()).await;
+    let (st, body, _) = call(
+        app,
+        Method::GET,
+        "/api/v1/admin/storage",
+        json!({}),
+        None,
+        Some(&admin_cookie),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert!(body["data"]["total_bytes"].as_i64().unwrap() > 0);
+    assert_eq!(body["data"]["books"][0]["id"], "s1");
+    assert_eq!(body["data"]["books"][0]["pack_present"], true);
 }
 
 #[tokio::test]

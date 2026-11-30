@@ -108,7 +108,11 @@ async fn push_is_idempotent_and_replaces_in_place() {
     assert_eq!(rows[0]["id"], id);
     assert_eq!(rows[0]["title"], "Because of Winn-Dixie v2");
     assert_eq!(rows[0]["chapter_count"], 3);
-    let pack_dir = rows[0]["pack_dir"].as_str().unwrap().to_string();
+    // P2-2a: catalog 不再下发 pack_dir (内部路径); 删除断言改为从库内取真实路径。
+    let pack_dir = crate::store::editions_repo::EditionsRepo::new(&state.db)
+        .get(&id)
+        .expect("edition 应存在")
+        .pack_dir;
 
     // 管理员删除
     let (admin_cookie, _) = admin_login(app.clone()).await;

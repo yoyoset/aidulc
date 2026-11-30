@@ -146,6 +146,12 @@ pub fn delete_edition(db: &store::Db, edition_id: &str) -> Result<Vec<String>, S
             .map_err(|e| e.to_string())?;
         conn.execute("DELETE FROM reading_daily WHERE book_key=?1", [edition_id])
             .map_err(|e| e.to_string())?;
+        // P2-7: 离线阅读时长账本同样按 book_key 归属; 不清会留下永远无法到达的孤儿行。
+        conn.execute(
+            "DELETE FROM reading_sessions WHERE book_key=?1",
+            [edition_id],
+        )
+        .map_err(|e| e.to_string())?;
         // G12 (2026-11-29, 2.0): **绝不**级联删 highlights —— 摘录在 v41 起是跨书学习
         // 笔记库, 笔记里冗余保存了 book_title/selected_text/translation 快照, 原书删除后
         // 卡片依然完整可用。旧行为是"管理员撤下一本旧书, 全家整理进学习中心的金句/
@@ -398,12 +404,14 @@ mod tests {
         .unwrap();
         c.execute("INSERT INTO highlights(id,book_key,chapter,sentence_index,selected_text,note,created_at,updated_at) VALUES('h','e',0,0,'x','',1,1)", []).unwrap();
         c.execute("INSERT INTO jobs(id,edition_id,book_path,output_dir,created_at,updated_at) VALUES('j','e','x','p',1,1)", []).unwrap();
+        c.execute("INSERT INTO reading_sessions(session_id,user_id,book_key,day,delta_ms,created_at) VALUES('s','me','e',1,2,1)", []).unwrap();
         drop(c);
         assert_eq!(delete_edition(&db, "e").unwrap(), vec!["p"]);
         let c = db.conn.lock().unwrap();
         for (t, key) in [
             ("reading_state", "book_key"),
             ("reading_daily", "book_key"),
+            ("reading_sessions", "book_key"),
             ("jobs", "edition_id"),
         ] {
             assert_eq!(

@@ -62,7 +62,8 @@ pub async fn serve_book_media(
     let Ok(user_id) = p.require_user() else {
         return StatusCode::FORBIDDEN.into_response();
     };
-    let Some(ed) = crate::application::catalog_service::visible_edition(&state.db, user_id, &edition_id)
+    let Some(ed) =
+        crate::application::catalog_service::visible_edition(&state.db, user_id, &edition_id)
     else {
         return StatusCode::NOT_FOUND.into_response();
     };

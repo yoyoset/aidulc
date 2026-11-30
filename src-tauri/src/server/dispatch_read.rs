@@ -174,11 +174,7 @@ fn handle_edition_lookup(
     }))
 }
 
-fn resolve_pack_dir(
-    state: &ServerState,
-    user_id: &str,
-    book_id: &str,
-) -> Result<String, String> {
+fn resolve_pack_dir(state: &ServerState, user_id: &str, book_id: &str) -> Result<String, String> {
     // P2-1b: 只有当前读者可见的成品才能取到 pack_dir。
     if let Some(e) = application::catalog_service::visible_edition(&state.db, user_id, book_id) {
         if !e.pack_dir.is_empty() {
@@ -227,11 +223,7 @@ fn handle_load_bookpack_chapter(
 }
 
 /// 媒体/章节读取的兜底: 这个 pack_dir 是否属于当前读者可见的某本书。
-fn ensure_pack_readable(
-    state: &ServerState,
-    user_id: &str,
-    base_path: &str,
-) -> Result<(), String> {
+fn ensure_pack_readable(state: &ServerState, user_id: &str, base_path: &str) -> Result<(), String> {
     if application::catalog_service::pack_dir_visible(&state.db, user_id, base_path) {
         Ok(())
     } else {

@@ -233,6 +233,100 @@ impl<'a> EditionsRepo<'a> {
         Ok(())
     }
 
+    /// P2-6a: 批量标签操作 (add/remove/replace) —— 先校验全部 id, 再单事务应用。
+    /// 未知 id 直接报错且**一个都不写** (不做部分成功); 结果做 trim/大小写不敏感去重,
+    /// 单标签 ≤32 字符、每本 ≤32 个, 超限报错而不是截断。
+    pub fn apply_tag_operation(
+        &self,
+        op: &str,
+        ids: &[String],
+        tags: &[String],
+    ) -> Result<Vec<Edition>, String> {
+        let op = op.trim().to_ascii_lowercase();
+        if !matches!(op.as_str(), "add" | "remove" | "replace") {
+            return Err("op 只能是 add/remove/replace".into());
+        }
+        let mut normalized: Vec<String> = Vec::new();
+        for raw in tags {
+            let t = raw.trim();
+            if t.is_empty() || t.chars().count() > 32 {
+                return Err(format!("标签不合法: {raw:?} (1-32 字符)"));
+            }
+            if !normalized.iter().any(|x| x.eq_ignore_ascii_case(t)) {
+                normalized.push(t.to_string());
+            }
+        }
+        if normalized.len() > 32 {
+            return Err("单本书最多 32 个标签".into());
+        }
+        if ids.is_empty() {
+            return Err("ids 不能为空".into());
+        }
+        let mut current: Vec<Edition> = Vec::with_capacity(ids.len());
+        for id in ids {
+            match self.get(id) {
+                Some(e) => current.push(e),
+                None => return Err(format!("书包不存在: {id}")),
+            }
+        }
+        let now = crate::store::now_ms_for_store();
+        let conn = self.db.conn.lock_or_recover();
+        let tx = conn
+            .unchecked_transaction()
+            .map_err(|e| format!("开标签事务失败: {e}"))?;
+        let mut out = Vec::with_capacity(current.len());
+        for mut e in current {
+            let next = match op.as_str() {
+                "add" => {
+                    let mut v = e.tags.clone();
+                    for t in &normalized {
+                        if !v.iter().any(|x| x.eq_ignore_ascii_case(t)) {
+                            v.push(t.clone());
+                        }
+                    }
+                    v
+                }
+                "remove" => e
+                    .tags
+                    .iter()
+                    .filter(|x| !normalized.iter().any(|t| t.eq_ignore_ascii_case(x)))
+                    .cloned()
+                    .collect(),
+                _ => normalized.clone(),
+            };
+            tx.execute(
+                "UPDATE editions SET tags=?1, updated_at=?2 WHERE id=?3",
+                params![
+                    serde_json::to_string(&next).unwrap_or_else(|_| "[]".into()),
+                    now,
+                    e.id
+                ],
+            )
+            .map_err(|err| format!("更新标签失败: {err}"))?;
+            e.tags = next;
+            e.updated_at = now;
+            out.push(e);
+        }
+        tx.commit().map_err(|e| format!("提交标签事务失败: {e}"))?;
+        Ok(out)
+    }
+
+    /// 标签词表: 从 editions.tags 聚合 (不新增表), 返回 (标签, 书数), 按书数降序。
+    pub fn tag_counts(&self) -> Vec<(String, i64)> {
+        let mut map: std::collections::BTreeMap<String, (String, i64)> =
+            std::collections::BTreeMap::new();
+        for e in self.list() {
+            for t in e.tags {
+                let key = t.to_lowercase();
+                let entry = map.entry(key).or_insert((t, 0));
+                entry.1 += 1;
+            }
+        }
+        let mut out: Vec<(String, i64)> = map.into_values().collect();
+        out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        out
+    }
+
     /// 书包体积 (推送/导入时记录; 缺值时按需补算一次, 供离线下载前预知大小)。
     pub fn set_pack_size(&self, id: &str, size: i64) -> Result<(), String> {
         let conn = self.db.conn.lock_or_recover();

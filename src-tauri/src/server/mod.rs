@@ -10,6 +10,7 @@ pub mod dispatch_system;
 pub mod dispatch_vocab;
 pub mod media;
 pub mod v1_admin;
+pub mod v1_admin_books;
 pub mod v1_books;
 pub mod v1_catalog;
 pub mod v1_data;
@@ -231,10 +232,22 @@ pub fn build_router(state: Arc<ServerState>, reader_dir: PathBuf) -> Router {
         )
         .route(
             "/api/v1/admin/books/:id",
-            axum::routing::patch(v1_admin::update_book),
+            axum::routing::patch(v1_admin_books::update_book),
+        )
+        .route(
+            "/api/v1/admin/book-tags",
+            get(v1_admin_books::list_book_tags),
+        )
+        .route(
+            "/api/v1/admin/books/batch-tags",
+            post(v1_admin_books::batch_book_tags),
         )
         .route("/api/v1/admin/backup", get(v1_admin::backup))
-        .route("/api/v1/admin/books/:id/export", get(v1_admin::export_book))
+        .route("/api/v1/admin/storage", get(v1_admin_books::storage))
+        .route(
+            "/api/v1/admin/books/:id/export",
+            get(v1_admin_books::export_book),
+        )
         // Rev.2 §3.5 / §五: 外部客户端稳定契约 (备料台推书 / App 读清单)
         .route("/api/v1/books", get(v1_books::list_books))
         .route(

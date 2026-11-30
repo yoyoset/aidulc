@@ -20,7 +20,7 @@ use super::ServerState;
 use crate::store::sessions_repo::SessionsRepo;
 use crate::store::users_repo::{User, UsersRepo, ROLE_ADMIN};
 
-fn err(status: StatusCode, code: &str, msg: &str) -> Response {
+pub(super) fn err(status: StatusCode, code: &str, msg: &str) -> Response {
     (
         status,
         Json(json!({ "ok": false, "error": { "code": code, "message": msg } })),
@@ -28,7 +28,7 @@ fn err(status: StatusCode, code: &str, msg: &str) -> Response {
         .into_response()
 }
 
-fn require_admin(p: &Principal) -> Option<Response> {
+pub(super) fn require_admin(p: &Principal) -> Option<Response> {
     if p.is_admin() {
         None
     } else {
@@ -40,6 +40,7 @@ fn require_admin(p: &Principal) -> Option<Response> {
     }
 }
 
+/// `GET /api/v1/admin/book-tags` —— 标签词表 (从 editions.tags 聚合, 不新增表)。
 fn user_json(u: &User) -> Value {
     json!({
         "id": u.id,
@@ -312,138 +313,6 @@ pub async fn revoke_key(
     }
 }
 
-pub async fn update_book(
-    State(state): State<Arc<ServerState>>,
-    Extension(p): Extension<Principal>,
-    AxumPath(id): AxumPath<String>,
-    Json(body): Json<Value>,
-) -> Response {
-    if let Some(r) = require_admin(&p) {
-        return r;
-    }
-    let repo = crate::store::editions_repo::EditionsRepo::new(&state.db);
-    if repo.get(&id).is_none() {
-        return err(StatusCode::NOT_FOUND, "NOT_FOUND", "书包不存在");
-    }
-    if let Some(tags) = body.get("tags").and_then(|v| v.as_array()) {
-        let list: Vec<String> = tags
-            .iter()
-            .filter_map(|x| x.as_str())
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect();
-        if let Err(e) = repo.set_tags(&id, &list) {
-            return err(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL", &e);
-        }
-    }
-    if let Some(author) = body.get("author").and_then(|v| v.as_str()) {
-        if let Some(mut e) = repo.get(&id) {
-            e.author = author.trim().to_string();
-            e.updated_at = crate::store::now_ms_for_store();
-            if let Err(e2) = repo.upsert(&e) {
-                return err(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL", &e2);
-            }
-        }
-    }
-    match repo.get(&id) {
-        Some(e) => (
-            StatusCode::OK,
-            Json(json!({ "ok": true, "data": { "id": e.id, "tags": e.tags, "author": e.author } })),
-        )
-            .into_response(),
-        None => err(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "INTERNAL",
-            "更新后读取失败",
-        ),
-    }
-}
-
-/// 导出成品书包 (.zip, 含译文/讲解/全量音频/句级时间轴) 供离线保存或迁移。
-/// 与备料台推书的 `export_book_zip` 同一实现: 排除 audio_raw/checkpoints 等中间产物。
-pub async fn export_book(
-    State(state): State<Arc<ServerState>>,
-    Extension(p): Extension<Principal>,
-    AxumPath(id): AxumPath<String>,
-) -> Response {
-    if let Some(r) = require_admin(&p) {
-        return r;
-    }
-    let Some(e) = crate::store::editions_repo::EditionsRepo::new(&state.db).get(&id) else {
-        return err(StatusCode::NOT_FOUND, "NOT_FOUND", "书包不存在");
-    };
-    let pack = std::path::PathBuf::from(&e.pack_dir);
-    if !pack.is_dir() {
-        return err(StatusCode::NOT_FOUND, "PACK_MISSING", "书包目录不存在");
-    }
-    let safe_title: String = e
-        .title
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    let tmp = state.paths.data_dir.join(format!(
-        "export-{}-{}.zip",
-        safe_title,
-        crate::store::now_ms_for_store()
-    ));
-    let build = {
-        let pack = pack.clone();
-        let tmp = tmp.clone();
-        tokio::task::spawn_blocking(move || {
-            crate::application::book_transfer_service::export_book_zip(&pack, &tmp)
-        })
-        .await
-    };
-    match build {
-        Ok(Ok(())) => {}
-        Ok(Err(e)) => return err(StatusCode::INTERNAL_SERVER_ERROR, "EXPORT_FAILED", &e),
-        Err(e) => {
-            return err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "EXPORT_FAILED",
-                &format!("打包任务异常: {e}"),
-            )
-        }
-    }
-    let bytes = match tokio::fs::read(&tmp).await {
-        Ok(b) => b,
-        Err(e) => {
-            return err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "EXPORT_FAILED",
-                &e.to_string(),
-            )
-        }
-    };
-    let _ = tokio::fs::remove_file(&tmp).await;
-    let filename = format!(
-        "{}.zip",
-        if safe_title.is_empty() {
-            "bookpack"
-        } else {
-            &safe_title
-        }
-    );
-    let mut headers = axum::http::HeaderMap::new();
-    headers.insert(
-        header::CONTENT_TYPE,
-        axum::http::HeaderValue::from_static("application/zip"),
-    );
-    if let Ok(v) =
-        axum::http::HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
-    {
-        headers.insert(header::CONTENT_DISPOSITION, v);
-    }
-    (StatusCode::OK, headers, Body::from(bytes)).into_response()
-}
-
-/// 在线热备: `VACUUM INTO` 一份一致性快照并直接下载 (WAL 下不能直接拷 data.db)。
 pub async fn backup(
     State(state): State<Arc<ServerState>>,
     Extension(p): Extension<Principal>,

@@ -1461,6 +1461,7 @@ body.auth-mode { overflow: auto; }
 .me-value { color: var(--md-sys-color-on-surface); font-size: 0.9rem; text-align: right; word-break: break-word; }
 .book-offline { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
 .book-offline-badge { font-size: var(--md-sys-font-size-xs, 0.75rem); color: var(--md-sys-color-success, var(--md-sys-color-primary)); }
+.book-offline-badge--warn { color: var(--md-sys-color-warning, var(--md-sys-color-error)); }
 .book-offline-size { font-size: var(--md-sys-font-size-xs, 0.75rem); color: var(--md-sys-color-on-surface-variant); }
 
 /* ---- 管理面板: 更像控制台, 不是一排彩色药丸 ---- */

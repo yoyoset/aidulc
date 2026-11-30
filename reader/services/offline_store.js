@@ -6,6 +6,11 @@
  * 规范直接抛错)。所以离线书包一律用 IndexedDB 存, 音频存 ArrayBuffer, 播放时转
  * blob URL 交给 <audio>。
  *
+ * P2-5 (2026-12-01) v2: 所有书包键按 **当前登录账户** 命名空间 (`uid|...`), 换账号不串缓存,
+ * A 账户释放不影响 B; 新增 manifest 记录下载状态 (downloading/ready/partial/incomplete)
+ * 与失败文件清单, 不再用"books 里有一行"当 ready。旧 v1 书包是共享键、无法判断归属,
+ * 升级时一次性清空 (离线包是派生物, 可重新下载; 学习数据镜像在 kv, 不受影响)。
+ *
  * 分级策略 (G11):
  *  - 学习数据 (生词/笔记/进度): 体积只有 MB 级, 登录后即全量镜像到 `kv`, 断网可背词;
  *  - 书包 (~45MB/本): 书架里显式「离线下载」才拉, 可单独「释放本机缓存」。
@@ -14,7 +19,8 @@
   'use strict';
 
   const DB_NAME = 'aidulc_offline_v1';
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;
+  const SEP = '|';
   let _db = null;
 
   function available() {
@@ -25,19 +31,40 @@
     }
   }
 
+  /** 当前账户命名空间; 未登录时用 'me' (与旧数据/桌面单机一致)。 */
+  function uid() {
+    try {
+      const u = global.AiduAuth && AiduAuth.user && AiduAuth.user();
+      if (u && u.id) return u.id;
+    } catch (_) { /* 忽略 */ }
+    return 'me';
+  }
+
   function open() {
     if (!available()) return Promise.reject(new Error('当前浏览器不支持离线存储'));
     if (_db) return Promise.resolve(_db);
     return new Promise((resolve, reject) => {
       const req = indexedDB.open(DB_NAME, DB_VERSION);
-      req.onupgradeneeded = () => {
+      req.onupgradeneeded = (ev) => {
         const db = req.result;
         if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
-        if (!db.objectStoreNames.contains('books')) db.createObjectStore('books', { keyPath: 'id' });
-        if (!db.objectStoreNames.contains('chapters')) db.createObjectStore('chapters');
-        if (!db.objectStoreNames.contains('media')) db.createObjectStore('media');
         if (!db.objectStoreNames.contains('outbox')) {
           db.createObjectStore('outbox', { keyPath: 'id', autoIncrement: true });
+        }
+        // v1 → v2: 书包/章节/媒体从共享键改为 uid 命名空间, 无法判断旧包归属,
+        // 一次性丢弃 (可重新下载); 新库重建 + 新增 manifest。
+        if ((ev && ev.oldVersion) < 2) {
+          ['books', 'chapters', 'media'].forEach((name) => {
+            if (db.objectStoreNames.contains(name)) db.deleteObjectStore(name);
+          });
+        }
+        if (!db.objectStoreNames.contains('books')) {
+          db.createObjectStore('books', { keyPath: 'key' });
+        }
+        if (!db.objectStoreNames.contains('chapters')) db.createObjectStore('chapters');
+        if (!db.objectStoreNames.contains('media')) db.createObjectStore('media');
+        if (!db.objectStoreNames.contains('manifest')) {
+          db.createObjectStore('manifest', { keyPath: 'key' });
         }
       };
       req.onsuccess = () => { _db = req.result; resolve(_db); };
@@ -56,6 +83,13 @@
     });
   }
 
+  function doneTransaction(store) {
+    return new Promise((resolve, reject) => {
+      store.transaction.oncomplete = () => resolve();
+      store.transaction.onerror = () => reject(store.transaction.error);
+    });
+  }
+
   function kvGet(key) {
     return tx('kv').then((s) => wrap(s.get(key)));
   }
@@ -68,7 +102,7 @@
     return tx('kv', 'readwrite').then((s) => wrap(s.delete(key)));
   }
 
-  /* ---------- Outbox (待回传队列) ---------- */
+  /* ---------- Outbox (待回传队列, 全账户共用; 每条 data 自带身份) ---------- */
 
   function outboxAdd(op) {
     return tx('outbox', 'readwrite').then((s) => wrap(s.add(Object.assign({ at: Date.now() }, op))));
@@ -108,18 +142,23 @@
     return kvGet(mirrorKey(userId, kind)).then((v) => (v && v.rows) || []);
   }
 
-  /* ---------- 离线书包 ---------- */
+  /* ---------- 离线书包 (按 uid 命名空间) ---------- */
 
-  function bookList() {
-    return tx('books').then((s) => wrap(s.getAll())).then((rows) => rows || []);
+  function bookKey(id) { return [uid(), 'book', id].join(SEP); }
+  function chapterKey(id, idx) { return [uid(), 'ch', id, idx].join(SEP); }
+  function mediaKey(id, rel) { return [uid(), 'media', id, rel].join(SEP); }
+  function packKey(id) { return 'bookpack:' + uid() + ':' + id; }
+  function manifestKey(id) { return [uid(), 'manifest', id].join(SEP); }
+
+  async function bookList() {
+    const rows = await tx('books').then((s) => wrap(s.getAll())).then((r) => r || []);
+    const me = uid();
+    return rows.filter((b) => b.user_id === me);
   }
 
   function bookGet(id) {
-    return tx('books').then((s) => wrap(s.get(id)));
+    return tx('books').then((s) => wrap(s.get(bookKey(id))));
   }
-
-  function chapterKey(id, idx) { return id + ':' + idx; }
-  function mediaKey(id, rel) { return id + ':' + rel; }
 
   function chapterGet(id, idx) {
     return tx('chapters').then((s) => wrap(s.get(chapterKey(id, idx))));
@@ -129,25 +168,41 @@
     return tx('media').then((s) => wrap(s.get(mediaKey(id, rel))));
   }
 
+  function manifestGet(id) {
+    return tx('manifest').then((s) => wrap(s.get(manifestKey(id))));
+  }
+
+  function manifestPut(record) {
+    return tx('manifest', 'readwrite').then((s) => {
+      s.put(Object.assign({ updated_at: Date.now() }, record));
+      return doneTransaction(s);
+    });
+  }
+
   async function bookRemove(id) {
-    const db = await open();
-    await tx('books', 'readwrite').then((s) => wrap(s.delete(id)));
-    // P2-5: 释放必须清掉 bookpack:<id>, 否则下次 bookpack() 仍命中、书“删了还在”。
-    await kvDel('bookpack:' + id).catch(() => {});
-    // 章节/媒体按前缀删 (IndexedDB 没有前缀删除, 遍历一次)
-    for (const store of ['chapters', 'media']) {
+    await tx('books', 'readwrite').then((s) => {
+      s.delete(bookKey(id));
+      return doneTransaction(s);
+    });
+    await kvDel(packKey(id)).catch(() => {});
+    await tx('manifest', 'readwrite').then((s) => {
+      s.delete(manifestKey(id));
+      return doneTransaction(s);
+    });
+    // 章节/媒体按 `uid|ch|id|` / `uid|media|id|` 前缀删 (IndexedDB 没有前缀删除)
+    const prefixes = {
+      chapters: [uid(), 'ch', id].join(SEP) + SEP,
+      media: [uid(), 'media', id].join(SEP) + SEP,
+    };
+    for (const store of Object.keys(prefixes)) {
       const keys = await tx(store).then((s) => wrap(s.getAllKeys()));
-      const mine = (keys || []).filter((k) => String(k).indexOf(id + ':') === 0);
+      const mine = (keys || []).filter((k) => String(k).indexOf(prefixes[store]) === 0);
       if (!mine.length) continue;
       await tx(store, 'readwrite').then((s) => {
         mine.forEach((k) => s.delete(k));
-        return new Promise((resolve, reject) => {
-          s.transaction.oncomplete = () => resolve();
-          s.transaction.onerror = () => reject(s.transaction.error);
-        });
+        return doneTransaction(s);
       });
     }
-    void db;
   }
 
   function authHeaders() {
@@ -156,83 +211,97 @@
   }
 
   /**
-   * 下载整本书: `GET /api/v1/books/:id/bundle` (bookpack + 文件清单) →
-   * 章节拆进 chapters, 音频/封面存 media, 书本元数据存 books。
-   * `opts.audio`: 'aac' | 'opus' (iOS 15/16 选 aac)。
-   * 返回 {id, bytes}。
+   * 下载整本书: `GET /api/v1/books/:id/bundle` → 章节/媒体/书头落库 +
+   * manifest 状态。单文件失败不再"看起来成功": status=partial/incomplete,
+   * 失败文件列进 manifest.failed, 详情抽屉据此提示。
+   * 返回 {id, bytes, files, status, failed}。
    */
   async function downloadBook(id, opts, onProgress) {
+    const me = uid();
     const options = opts || {};
     const q = options.audio ? '?audio=' + options.audio : '';
     const headers = authHeaders();
-    const res = await fetch('/api/v1/books/' + encodeURIComponent(id) + '/bundle' + q, { headers });
-    if (!res.ok) throw new Error('下载离线包失败 (' + res.status + ')');
-    const payload = await res.json();
-    if (!payload || !payload.ok) throw new Error((payload && payload.error && payload.error.message) || '离线包格式不对');
-    const bundle = payload.data || {};
-    const bookpack = bundle.bookpack || {};
-    const chapters = bookpack.chapters || [];
+    await manifestPut({
+      key: manifestKey(id), user_id: me, book_id: id,
+      status: 'downloading', expected: 0, failed: [], bytes: 0,
+      audio_variant: options.audio || 'opus', hash: '',
+    });
+    try {
+      const res = await fetch('/api/v1/books/' + encodeURIComponent(id) + '/bundle' + q, { headers });
+      if (!res.ok) throw new Error('下载离线包失败 (' + res.status + ')');
+      const payload = await res.json();
+      if (!payload || !payload.ok) throw new Error((payload && payload.error && payload.error.message) || '离线包格式不对');
+      const bundle = payload.data || {};
+      const bookpack = bundle.bookpack || {};
+      const chapters = bookpack.chapters || [];
 
-    await tx('books', 'readwrite').then((s) =>
-      wrap(s.put({
-        id: id,
-        title: bookpack.title || id,
-        author: bookpack.author || '',
-        source_language: bundle.source_language || 'en',
-        tags: bundle.tags || [],
-        content_sha256: bundle.content_sha256 || '',
-        audio_variant: bundle.audio_variant || 'opus',
-        total_bytes: bundle.total_bytes || 0,
-        saved_at: Date.now(),
-        chapters: chapters.length,
-      }))
-    );
-
-    for (let i = 0; i < chapters.length; i += 1) {
-      await tx('chapters', 'readwrite').then((s) => wrap(s.put(chapters[i], chapterKey(id, i))));
-    }
-    // 书头 (不含 chapters) 供书架/阅读器离线打开
-    const head = Object.assign({}, bookpack);
-    delete head.chapters;
-    await kvSet('bookpack:' + id, { head: head, chapter_count: chapters.length });
-
-    const files = bundle.files || [];
-    let done = 0;
-    let bytes = 0;
-    for (const f of files) {
-      try {
-        const fr = await fetch(f.url, { headers });
-        if (!fr.ok) continue;
-        const blob = await fr.blob();
-        await tx('media', 'readwrite').then((s) =>
-          wrap(s.put({ blob: blob, type: blob.type || '' }, mediaKey(id, f.path)))
-        );
-        bytes += blob.size;
-      } catch (_) {
-        // 单个文件失败不阻断整本: 阅读器会按需再拉
+      for (let i = 0; i < chapters.length; i += 1) {
+        await tx('chapters', 'readwrite').then((s) => wrap(s.put(chapters[i], chapterKey(id, i))));
       }
-      done += 1;
-      if (onProgress) onProgress(done, files.length, bytes);
+      // 书头 (不含 chapters) 供书架/阅读器离线打开
+      const head = Object.assign({}, bookpack);
+      delete head.chapters;
+      await kvSet(packKey(id), { head: head, chapter_count: chapters.length });
+
+      const files = bundle.files || [];
+      let done = 0;
+      let bytes = 0;
+      const failed = [];
+      for (const f of files) {
+        try {
+          const fr = await fetch(f.url, { headers });
+          if (!fr.ok) { failed.push(f.path); done += 1; continue; }
+          const blob = await fr.blob();
+          await tx('media', 'readwrite').then((s) => wrap(s.put({ blob: blob, type: blob.type || '' }, mediaKey(id, f.path))));
+          bytes += blob.size;
+        } catch (_) {
+          failed.push(f.path);
+        }
+        done += 1;
+        if (onProgress) onProgress(done, files.length, bytes);
+      }
+      const status = failed.length === 0 ? 'ready' : (failed.length >= files.length ? 'incomplete' : 'partial');
+      if (failed.length < files.length) {
+        await tx('books', 'readwrite').then((s) => {
+          s.put({
+            key: bookKey(id),
+            user_id: me,
+            id: id,
+            title: bookpack.title || id,
+            author: bookpack.author || '',
+            source_language: bundle.source_language || 'en',
+            tags: bundle.tags || [],
+            content_sha256: bundle.content_sha256 || '',
+            audio_variant: bundle.audio_variant || 'opus',
+            total_bytes: bundle.total_bytes || 0,
+            saved_at: Date.now(),
+            chapters: chapters.length,
+            downloaded_bytes: bytes,
+            status: status,
+          });
+          return doneTransaction(s);
+        });
+      }
+      await manifestPut({
+        key: manifestKey(id), user_id: me, book_id: id, status: status,
+        expected: files.length, failed: failed, bytes: bytes,
+        audio_variant: bundle.audio_variant || 'opus',
+        hash: bundle.content_sha256 || '',
+      });
+      return { id: id, bytes: bytes, files: files.length, status: status, failed: failed };
+    } catch (e) {
+      await manifestPut({
+        key: manifestKey(id), user_id: me, book_id: id, status: 'incomplete',
+        expected: 0, failed: [], bytes: 0,
+        audio_variant: options.audio || 'opus', hash: '', error: String(e && e.message || e),
+      }).catch(() => {});
+      throw e;
     }
-    await tx('books', 'readwrite').then((s) => wrap(s.put({
-      id: id,
-      title: bookpack.title || id,
-      author: bookpack.author || '',
-      source_language: bundle.source_language || 'en',
-      tags: bundle.tags || [],
-      content_sha256: bundle.content_sha256 || '',
-      audio_variant: bundle.audio_variant || 'opus',
-      total_bytes: bundle.total_bytes || 0,
-      saved_at: Date.now(),
-      chapters: chapters.length,
-      downloaded_bytes: bytes,
-    })));
-    return { id: id, bytes: bytes, files: files.length };
   }
 
   /** 离线打开用: 书头 + 章节序号 */
   async function bookpack(id) {
-    const head = await kvGet('bookpack:' + id);
+    const head = await kvGet(packKey(id));
     if (!head) return null;
     const meta = await bookGet(id);
     return { head: head.head, chapter_count: head.chapter_count, meta: meta };
@@ -241,7 +310,7 @@
   /** P2-5: 离线打开需要和在线同形的 bookpack.chapters (标题/audioFile 决定能否播缓存音频)。
    *  章节元数据本来就在 chapters store 里, 按序号重组即可, 不额外占空间。 */
   async function bookpackWithChapters(id) {
-    const head = await kvGet('bookpack:' + id);
+    const head = await kvGet(packKey(id));
     if (!head) return null;
     const total = Number(head.chapter_count) || 0;
     const chapters = [];
@@ -283,9 +352,7 @@
       const res = await fetch(url, { headers: authHeaders() });
       if (!res.ok) return false;
       const blob = await res.blob();
-      await tx('media', 'readwrite').then((s) =>
-        wrap(s.put({ blob: blob, type: blob.type || '' }, mediaKey(id, rel)))
-      );
+      await tx('media', 'readwrite').then((s) => wrap(s.put({ blob: blob, type: blob.type || '' }, mediaKey(id, rel))));
       return true;
     } catch (_) {
       return false;
@@ -296,20 +363,35 @@
     return audioUrl(id, rel);
   }
 
+  /** 当前账户已缓存书单 (含 manifest 状态; 旧记录无 manifest 时按 ready 兼容)。 */
   async function stats() {
     const books = await bookList();
-    return books.map((b) => ({
-      id: b.id,
-      title: b.title,
-      bytes: b.downloaded_bytes || 0,
-      saved_at: b.saved_at,
-      content_sha256: b.content_sha256 || '',
-      audio_variant: b.audio_variant || 'opus',
-    }));
+    const out = [];
+    for (const b of books) {
+      const m = await manifestGet(b.id).catch(() => null);
+      out.push({
+        id: b.id,
+        title: b.title,
+        bytes: b.downloaded_bytes || (m && m.bytes) || 0,
+        saved_at: b.saved_at,
+        content_sha256: b.content_sha256 || '',
+        audio_variant: b.audio_variant || 'opus',
+        status: (m && m.status) || b.status || 'ready',
+        failed: (m && m.failed) || [],
+        expected: (m && m.expected) || 0,
+      });
+    }
+    return out;
+  }
+
+  async function offlineStatus(id) {
+    const m = await manifestGet(id).catch(() => null);
+    return m ? m.status : 'none';
   }
 
   global.AiduOffline = {
     available,
+    uid,
     kvGet,
     kvSet,
     kvDel,
@@ -331,5 +413,6 @@
     hasMedia,
     prefetchMedia,
     stats,
+    offlineStatus,
   };
 })(window);

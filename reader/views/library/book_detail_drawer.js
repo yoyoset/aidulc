@@ -69,7 +69,10 @@
     bits.push(row('服务器体积', mb(book.pack_size_bytes)));
     bits.push(row('进度', progressText(book) + (book.reading_time_ms ? ' · 已读 ' + Math.round(book.reading_time_ms / 60000) + ' 分钟' : '')));
     bits.push(row('最近打开', timeText(book.last_opened_at)));
-    bits.push(row('离线', o.cached ? '已缓存 ' + mb(o.cached.bytes) : (o.offline ? '未缓存 (离线时不可打开)' : '未缓存')));
+    const cachedLabel = o.cached
+      ? (o.cached.status === 'ready' || !o.cached.status ? '已缓存 ' + mb(o.cached.bytes) : '部分缓存 ' + mb(o.cached.bytes))
+      : (o.offline ? '未缓存 (离线时不可打开)' : '未缓存');
+    bits.push(row('离线', cachedLabel));
     if (book.content_sha256) bits.push(row('内容校验', String(book.content_sha256).slice(0, 16) + '…'));
     bits.forEach((b) => body.appendChild(b));
 

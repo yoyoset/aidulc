@@ -1,6 +1,6 @@
 # 390×844 移动端基线 (P3-1)
 
-- 生成: 2026-11-30T17:53:48.353Z
+- 生成: 2026-11-30T18:38:43.059Z
 - 浏览器: Chrome/158.0.8127.88
 - fixture: scripts/p3_fixture_books.json
 - headless: 安全区为 0, 真机 safe-area 需 Android/iOS 设备复核
@@ -46,6 +46,14 @@
 - <44px 触控目标: 0
 - 底部工具条: 可见 52px
 - 截图: `reader-390x844.png`
+
+## 离线下载 (真实 IndexedDB)
+
+- manifest 状态: ready
+- 字节: 4 · 失败文件: 0
+- 书架缓存记录: [["b1","ready"]]
+- bookpack 章节重组: 1 · 音频落库: 是
+- 命名空间 uid: u-reader
 
 ## 阅读器返回后 body 浮层残留
 

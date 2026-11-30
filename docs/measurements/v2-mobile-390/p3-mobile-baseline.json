@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-30T17:53:48.353Z",
+  "generated_at": "2026-11-30T18:38:43.059Z",
   "fixture": "scripts/p3_fixture_books.json",
   "chrome": "Chrome/158.0.8127.88",
   "note": "headless: 安全区为 0, 真机 safe-area 需 Android/iOS 设备复核",
@@ -564,6 +564,20 @@
       "visible": true,
       "height": 52
     }
+  },
+  "offline": {
+    "status": "ready",
+    "bytes": 4,
+    "failed": 0,
+    "books": [
+      [
+        "b1",
+        "ready"
+      ]
+    ],
+    "chapters": 1,
+    "media": true,
+    "uid": "u-reader"
   },
   "overlayLeakAfterReader": []
 }

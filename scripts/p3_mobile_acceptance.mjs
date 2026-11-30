@@ -93,6 +93,17 @@ function initScript() {
         if (u.indexOf('/api/v1/bootstrap') === 0) return Promise.resolve(json({ ok: true, data: { initialized: true, users: [${JSON.stringify(USER)}] } }));
         if (u.indexOf('/api/capabilities') === 0) return Promise.resolve(json({ ok: true, data: { runtime: 'server', version: 'fixture' } }));
         if (u.indexOf('/api/v1/catalog') === 0) return Promise.resolve(json({ ok: true, data: { languages: ['en'], allowed_tags: [], books: fixture.books } }));
+        if (u.indexOf('/api/v1/books/b1/bundle') === 0) {
+          return Promise.resolve(json({ ok: true, data: {
+            id: 'b1', content_sha256: 'sha-b1', source_language: 'en', target_language: 'zh-CN',
+            tags: ['kids'], audio_variant: 'opus', bookpack: fixture.bookpack,
+            files: [{ path: 'audio/ch01.opus', url: '/mock/audio1', bytes: 4, audio: true }],
+            total_bytes: 4,
+          } }));
+        }
+        if (u.indexOf('/mock/audio1') === 0) {
+          return Promise.resolve(new Response(new Uint8Array([1, 2, 3, 4]), { status: 200, headers: { 'Content-Type': 'audio/ogg' } }));
+        }
         if (u.indexOf('/api/invoke/') === 0) {
           const cmd = decodeURIComponent(u.slice('/api/invoke/'.length).split('?')[0]);
           const data = Object.prototype.hasOwnProperty.call(invokeData, cmd) ? invokeData[cmd] : null;
@@ -239,6 +250,22 @@ async function main() {
       const bar = await page.eval("(() => { const b = document.querySelector('.rd-mobile-bar'); if (!b) return null; const r = b.getBoundingClientRect(); return { visible: getComputedStyle(b).display !== 'none', height: Math.round(r.height) }; })()");
       report.reader390 = { ...m, mobileBar: bar };
       if (m.overflowX > 1) report.blocking.push(`390x844 reader: 横向溢出 ${m.overflowX}px`);
+      // P2-5a: 真实 IndexedDB 离线下载 → manifest 状态 → 命名空间读取
+      const offline = await page.eval(`(async () => {
+        const r = await AiduOffline.downloadBook('b1', {});
+        const rows = await AiduOffline.stats();
+        const status = await AiduOffline.offlineStatus('b1');
+        const pack = await AiduOffline.bookpackWithChapters('b1');
+        const media = await AiduOffline.hasMedia('b1', 'audio/ch01.opus');
+        const uid = AiduOffline.uid();
+        return { status: status, bytes: r.bytes, failed: (r.failed || []).length,
+          books: rows.map((x) => [x.id, x.status]), chapters: pack ? pack.bookpack.chapters.length : 0,
+          media: media, uid: uid };
+      })()`);
+      report.offline = offline;
+      if (offline.status !== 'ready') report.blocking.push(`离线下载状态=${offline.status} (期望 ready)`);
+      if (!offline.media) report.blocking.push('离线音频未落库 (hasMedia=false)');
+      if (!offline.chapters) report.blocking.push('离线 bookpack 未重组出章节');
       await page.shot(join(OUT, 'reader-390x844.png'));
       await page.close();
     }
@@ -288,6 +315,14 @@ async function main() {
     md.push(`- <44px 触控目标: ${report.reader390.smallCount}`);
     md.push(`- 底部工具条: ${report.reader390.mobileBar ? (report.reader390.mobileBar.visible ? '可见 ' + report.reader390.mobileBar.height + 'px' : '隐藏') : '未渲染'}`);
     md.push(`- 截图: \`reader-390x844.png\``);
+  }
+  md.push('', '## 离线下载 (真实 IndexedDB)', '');
+  if (report.offline) {
+    md.push(`- manifest 状态: ${report.offline.status}`);
+    md.push(`- 字节: ${report.offline.bytes} · 失败文件: ${report.offline.failed}`);
+    md.push(`- 书架缓存记录: ${JSON.stringify(report.offline.books)}`);
+    md.push(`- bookpack 章节重组: ${report.offline.chapters} · 音频落库: ${report.offline.media ? '是' : '否'}`);
+    md.push(`- 命名空间 uid: ${report.offline.uid}`);
   }
   md.push('', '## 阅读器返回后 body 浮层残留', '');
   md.push(report.overlayLeakAfterReader && report.overlayLeakAfterReader.length

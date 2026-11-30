@@ -431,3 +431,18 @@ scripts\sync_schema.ps1 -Verify
   `GET /api/v1/admin/books/:id`（admin-only，管理视角 + `origin_id`，仍不下发 `pack_dir`）。
 - 前端 `AiduLibraryService.detail` 接入：书详情抽屉优先取详情接口，失败回退列表条目。
 - 验证：`server::` **36 passed**（新增详情可见性/物化断言、隐藏书详情 404）；`store::` 108 passed。
+
+## P2-5a 离线 v2: 账户命名空间与 manifest 状态（2026-12-01）
+
+- IndexedDB 升到 v2：books/chapters/media/manifest 全部按 `uid|...` 命名空间，换取账号不串缓存、
+  A 释放不影响 B；v1 共享键无法判断归属，升级时一次性清空（离线包可重下，学习镜像不受影响）。
+- 新增 `manifest` store：`downloading/ready/partial/incomplete` + expected/failed/bytes/hash；
+  单文件失败不再"看起来成功"，书架显示"部分缓存"并可补全下载。
+- `bookRemove` 只删当前账户前缀键 + bookpack + manifest；`stats` 带 status/failed；
+  `offlineStatus(id)` 供详情抽屉/后续 UI 使用。
+- 清理/打开/播放全部隐式使用当前账户（`AiduOffline.uid()`），调用方无需传 uid。
+- 验证（真实 Chrome + 真实 IndexedDB，不是 mock）：P3 脚本执行 `downloadBook('b1')` →
+  `status=ready`、`media=true`、`bookpack chapters=1`、书架记录 `[["b1","ready"]]`、uid=`u-reader`；
+  报告写入 `docs/measurements/v2-mobile-390/P3_BASELINE.md`。
+- 未完成：bundle manifest 的 `hash/required/真实变体/根封面/audio_aac` 字段与 stale prune
+  仍属 P2-5 剩余；v1 数据升级为清空策略（已在文件头注明）。

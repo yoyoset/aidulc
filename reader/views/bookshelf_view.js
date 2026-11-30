@@ -405,7 +405,14 @@
         && cached.content_sha256 !== book.content_sha256;
       const eb = (global.AiduAudioFormat && AiduAudioFormat.canPlayOggOpus && !AiduAudioFormat.canPlayOggOpus()) ? 'aac' : 'opus';
       if (cached) {
-        row.appendChild(el('span', 'book-offline-badge', '已离线 · ' + this._mb(cached.bytes)));
+        const bad = cached.status === 'partial' || cached.status === 'incomplete';
+        row.appendChild(el('span', 'book-offline-badge' + (bad ? ' book-offline-badge--warn' : ''),
+          (bad ? '部分缓存' : '已离线') + ' · ' + this._mb(cached.bytes)));
+        if (bad) {
+          const retry = el('button', 'btn-small', '补全下载');
+          retry.onclick = (e) => { e.stopPropagation(); this._download(book, eb); };
+          row.appendChild(retry);
+        }
         if (stale) {
           const upd = el('button', 'btn-small', '译本已更新 · 点此刷新');
           upd.onclick = (e) => { e.stopPropagation(); this._download(book, eb); };
@@ -467,8 +474,9 @@
       AiduToast.show('开始下载《' + (book.title || book.id) + '》…', 'info');
       try {
         const r = await AiduOffline.downloadBook(book.id, { audio: audio });
-        this._offline.set(book.id, { id: book.id, bytes: r.bytes, content_sha256: book.content_sha256 });
-        AiduToast.show('已离线: ' + this._mb(r.bytes), 'success');
+        this._offline.set(book.id, { id: book.id, bytes: r.bytes, content_sha256: book.content_sha256, status: r.status });
+        if (r.status === 'ready') AiduToast.show('已离线: ' + this._mb(r.bytes), 'success');
+        else AiduToast.show('部分文件下载失败 (' + (r.failed || []).length + ' 个), 可稍后补全', 'error');
         this._renderList();
       } catch (e) {
         AiduToast.show('离线下载失败: ' + (e && e.message ? e.message : e), 'error');

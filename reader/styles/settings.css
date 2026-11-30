@@ -173,6 +173,19 @@
 }
 .admin-book-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .admin-book-title { font-weight: 600; overflow-wrap: anywhere; }
+/* P2-6b/P2-7b: 选择框 / 标签 chip / 存储摘要 */
+.admin-book-row > input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
+.admin-book-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.admin-book-tag {
+  font-size: var(--md-sys-font-size-label-l);
+  color: var(--md-sys-color-on-secondary-container);
+  background: var(--md-sys-color-secondary-container);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+.admin-storage-summary { margin-top: 8px; }
+.admin-tag-warning { margin-top: 6px; }
+.admin-book-info { flex: 1; }
 
 /* 2026-11-29 (Phase 4): 设置页里的小分区 (运行形态) —— 与上方系统区隔开但不抢视觉 */
 .settings-section {

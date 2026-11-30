@@ -165,7 +165,8 @@
   .study-tab,
   .bookshelf-tools select,
   .bookshelf-search,
-  .study-search { min-height: 44px; }
+  .study-search,
+  .auth-submit { min-height: 44px; }
   .shelf-tag, .shelf-progress, .btn-small, .btn-primary { min-width: 44px; }
   .dict-panel { overscroll-behavior: contain; }
 }

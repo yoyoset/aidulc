@@ -133,7 +133,8 @@
 
       const recent = el('div', 'bookshelf-recent hidden');
       this._recentEl = recent;
-      wrap.appendChild(recent);
+      this._offlineNotice = el('div', 'bookshelf-offline hidden', '');
+      wrap.append(this._offlineNotice, recent);
 
       const list = el('div', 'book-list');
       this._listEl = list;
@@ -157,21 +158,45 @@
     _load() {
       // P2-4b: 请求代数守卫 —— SSE 刷新/转码刷新/手动重进并发时, 旧响应不得覆盖新书单。
       const gen = (this._loadGen = (this._loadGen || 0) + 1);
+      const uid = (global.AiduAuth && AiduAuth.user && AiduAuth.user()) ? AiduAuth.user().id : 'me';
       const offlineP = (global.AiduOffline && AiduOffline.available && AiduOffline.available())
         ? AiduOffline.stats().then((rows) => {
           this._offline = new Map((rows || []).map((r) => [r.id, r]));
         }).catch(() => {})
         : Promise.resolve();
-      return offlineP.then(() => AiduLibraryService.list('product')).then((res) => {
+      return offlineP.then(() => AiduLibraryService.list('product')).then(async (res) => {
         if (gen !== this._loadGen) return;
         if (!res.ok) {
+          // P2-5b: 断网/服务端不可达时用上次成功书单快照, 飞行模式仍能找书、开已缓存书。
+          const snap = global.AiduOffline && AiduOffline.kvGet
+            ? await AiduOffline.kvGet('catalog:' + uid).catch(() => null)
+            : null;
+          const rows = snap && Array.isArray(snap.rows) ? snap.rows : null;
+          if (rows && rows.length) {
+            this._books = rows;
+            this._offlineMode = true;
+            this._renderList();
+            return;
+          }
           this._renderError(res.error || '读取书架失败');
           return;
         }
         this._books = res.data || [];
+        this._offlineMode = false;
+        if (global.AiduOffline && AiduOffline.kvSet) {
+          AiduOffline.kvSet('catalog:' + uid, { rows: this._books, at: Date.now() }).catch(() => {});
+        }
         this._renderList();
-      }).catch((err) => {
+      }).catch(async (err) => {
         if (gen !== this._loadGen) return;
+        const snap = global.AiduOffline && AiduOffline.kvGet
+          ? await AiduOffline.kvGet('catalog:' + uid).catch(() => null) : null;
+        if (snap && Array.isArray(snap.rows) && snap.rows.length) {
+          this._books = snap.rows;
+          this._offlineMode = true;
+          this._renderList();
+          return;
+        }
         this._renderError(String(err && err.message || err));
       });
     }
@@ -267,6 +292,9 @@
         if (m) stats.appendChild(el('span', 'book-stat', m));
         if (stats.childElementCount) card.appendChild(stats);
         card.appendChild(this._offlineRow(book));
+        const detail = el('button', 'btn-small book-detail-btn', '详情');
+        detail.onclick = (e) => { e.stopPropagation(); this._detail(book); };
+        card.appendChild(detail);
       }
       card.onclick = () => this._open(book);
       card.setAttribute('role', 'button');
@@ -279,6 +307,12 @@
       if (!this._listEl) return;
       this._renderTagBar();
       this._renderProgressBar();
+      if (this._offlineNotice) {
+        this._offlineNotice.classList.toggle('hidden', !this._offlineMode);
+        this._offlineNotice.textContent = this._offlineMode
+          ? '当前离线: 显示上次同步的书单, 只有下载过的书能打开。'
+          : '';
+      }
       const books = this._filtered();
       this._listEl.innerHTML = '';
       this._listEl.classList.toggle('book-list--compact', false);
@@ -400,6 +434,25 @@
       const n = Number(bytes || 0);
       if (n <= 0) return '—';
       return n > 1024 * 1024 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB';
+    }
+
+    _detail(book) {
+      if (!global.AiduBookDetail) return;
+      const cached = this._offline.get(book.id) || null;
+      const eb = (global.AiduAudioFormat && AiduAudioFormat.canPlayOggOpus && !AiduAudioFormat.canPlayOggOpus()) ? 'aac' : 'opus';
+      global.AiduBookDetail.open(book, {
+        cached: cached,
+        offline: !!this._offlineMode,
+        onOpen: (b) => this._open(b),
+        onDownload: () => this._download(book, eb),
+        onRelease: async () => {
+          if (!global.AiduOffline) return;
+          await AiduOffline.bookRemove(book.id);
+          this._offline.delete(book.id);
+          if (global.AiduToast) AiduToast.show('已释放本机缓存', 'info');
+          this._renderList();
+        },
+      });
     }
 
     async _download(book, audio) {

@@ -1417,7 +1417,25 @@ body.auth-mode { overflow: auto; }
   padding: 4px 12px; border-radius: 999px; cursor: pointer; font: inherit;
 }
 .shelf-lang.active { background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); border-color: transparent; }
+/* P2-5b: 书详情抽屉与离线提示 */
+.bookshelf-offline {
+  margin: 6px 0 10px;
+  padding: 8px 12px;
+  border-radius: var(--md-sys-radius-sm);
+  background: var(--md-sys-color-warning-container, var(--md-sys-color-surface-container-high));
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-sys-font-size-body-s);
+}
+.book-detail { display: flex; flex-direction: column; gap: 2px; max-height: 52vh; overflow-y: auto; margin: 8px 0; }
+.book-detail-row { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; border-bottom: 1px solid var(--md-sys-color-outline-variant); }
+.book-detail-row:last-child { border-bottom: 0; }
+.book-detail-label { color: var(--md-sys-color-on-surface-variant); font-size: 0.82rem; flex: none; }
+.book-detail-value { color: var(--md-sys-color-on-surface); font-size: 0.85rem; text-align: right; overflow-wrap: anywhere; }
+.book-detail-actions { display: flex; gap: 8px; flex-wrap: wrap; padding-top: 8px; }
+.book-detail-btn { margin-top: 6px; }
+
 /* P2-4: 标签 / 阅读进度筛选条 (与语种胶囊同一视觉语言, 44px 触控高度在移动端补) */
+
 .bookshelf-tags, .bookshelf-progress { display: flex; gap: 4px; margin: 4px 0 8px; flex-wrap: wrap; }
 .shelf-tag, .shelf-progress {
   border: 1px solid var(--md-sys-color-outline-variant);

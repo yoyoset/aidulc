@@ -105,6 +105,20 @@ function initScript() {
   })();`;
 }
 
+function loginInitScript() {
+  return `(() => {
+    try { localStorage.removeItem('aidulc.session.v2'); } catch (_) {}
+    const json = (v) => new Response(JSON.stringify(v), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const user = ${JSON.stringify({ id: 'u-reader', username: 'kid', name: '小明', role: 'user', languages: ['en'], allowed_tags: [] })};
+    window.fetch = (url, opts) => {
+      const u = String(url);
+      if (u.indexOf('/api/v1/bootstrap') === 0) return Promise.resolve(json({ ok: true, data: { initialized: true, users: [user] } }));
+      if (u.indexOf('/api/capabilities') === 0) return Promise.resolve(json({ ok: true, data: { runtime: 'server' } }));
+      return Promise.resolve(json({ ok: true, data: null }));
+    };
+  })();`;
+}
+
 async function measure(page) {
   return page.eval(`(() => {
     const de = document.documentElement;
@@ -200,6 +214,19 @@ async function main() {
       await page.close();
     }
 
+    // 登录页 (无会话) 390×844: 只量溢出/触控目标, 截图归档
+    {
+      const page = await browser.page({ width: 390, height: 844, dpr: 3, mobile: true });
+      await page.addInitScript(loginInitScript());
+      await page.goto(INDEX, "!!document.querySelector('.auth-view, .login-view, #app')");
+      const ok = await page.eval("!!document.querySelector('.auth-mode') || !!document.querySelector('.auth-input') || !!document.querySelector('.login-card')");
+      const m = await measure(page);
+      report.login390 = { mounted: ok, ...m };
+      if (m.overflowX > 1) report.blocking.push(`390x844 login: 横向溢出 ${m.overflowX}px`);
+      await page.shot(join(OUT, 'login-390x844.png'));
+      await page.close();
+    }
+
     // 阅读器 390×844 基线 (P3-4 布局证据): 打开真实 reader_view, 量根溢出 + 底部工具条
     {
       const page = await browser.page({ width: 390, height: 844, dpr: 3, mobile: true });
@@ -248,6 +275,13 @@ async function main() {
   }));
   md.push('', '## 阻断项', '');
   md.push(report.blocking.length ? report.blocking.map((x) => '- ' + x).join('\n') : '- 无');
+  md.push('', '## 登录页 390×844', '');
+  if (report.login390) {
+    md.push(`- 挂载: ${report.login390.mounted ? '✓' : '✗'}`);
+    md.push(`- 横向溢出: ${report.login390.overflowX}px`);
+    md.push(`- <44px 触控目标: ${report.login390.smallCount}`);
+    md.push('- 截图: `login-390x844.png`');
+  }
   md.push('', '## 阅读器 390×844', '');
   if (report.reader390) {
     md.push(`- 横向溢出: ${report.reader390.overflowX}px`);

@@ -405,3 +405,17 @@ scripts\sync_schema.ps1 -Verify
   并补写 tags/author/pack_size（此前上传书这些字段全空）。
 - 推书 `PushMeta::merge_pack` 改为复用 `PackDeclared`，两条路径的键名/去空白规则只有一份。
 - 验证：`book_ingest_service` 单测 2 项；`server::` **35 passed**（push 幂等/替换仍通过）。
+
+## P2-5b / P2-6b / P2-7b / P3-3b UI 收口（2026-12-01）
+
+- 书架：新增 `views/library/book_detail_drawer.js`（作者/语种/标签/章节句数/音频时长/服务器体积/
+  进度/最近打开/离线状态/内容哈希 + 下载/释放/开始阅读），只读信息，不出现管理动作。
+- 断网：书架成功加载后写 `catalog:<user>` 快照；请求失败时读快照进入只读离线书架并显示提示，
+  飞行模式仍能找书/打开已缓存书。
+- 管理台「书库与标签」：多选 + 全选 + 批量标签对话框（add/remove/replace、词表 datalist、
+  移除影响警告）；存储摘要来自 `/api/v1/admin/storage`（总量/磁盘剩余/共享目录数），每行显示体积与标签。
+- P3 基线新增登录页 390×844 捕获：溢出 0、`<44px` 目标 0（`.auth-submit` 补 44px），
+  登录/书架/学习/我的/阅读器五个页面截图与报告同目录。
+- 验证：`_smoke_views` / `_smoke_no_silent` exit 0；P3 基线 0 阻断；full `check.ps1` 全 PASS。
+- 未完成：离线 manifest v2 的 hash/staging 状态机与按 user 命名空间仍是 P2-5 剩余；
+  管理台批量标签的 UI 自动化（真实浏览器点选）未纳入 P3 fixture。

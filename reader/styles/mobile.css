@@ -83,7 +83,16 @@
     padding-bottom: calc(72px + env(safe-area-inset-bottom));
     max-width: none;
   }
+  /* iOS 地址栏收缩: 100vh 会多出一截, 用 dvh 兜底 (旧 WebView 回退 100vh) */
+  #app { height: 100vh; height: 100dvh; }
   body { min-height: 100dvh; }
+  .toast-container {
+    bottom: calc(72px + env(safe-area-inset-bottom));
+    max-width: calc(100vw - 24px);
+  }
+  .app-nav { padding-top: env(safe-area-inset-top); height: calc(48px + env(safe-area-inset-top)); }
+  /* iOS 输入框 <16px 会在聚焦时自动放大页面, 移动端统一到 16px */
+  input, select, textarea { font-size: 16px; }
 
   /* ---- 阅读器: 窄屏只留 返回/标题/设置, 其余收进页面设置 ---- */
   .rd-top {

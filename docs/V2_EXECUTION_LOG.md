@@ -455,3 +455,12 @@ scripts\sync_schema.ps1 -Verify
   `audio_aac/*.m4a` 键；此前 iOS 离线下载了 AAC 却因"只认 Opus 缓存"而重新走网络/无声。
 - 验证：server 编译 + full `check.ps1` 全 PASS；离线下载真实浏览器断言仍为 ready/media/chapters 正常。
 - 未完成：bundle 每文件 hash 与 stale prune 仍待补（当前依赖 content_sha256 判定"译本已更新"）。
+
+## P3-4 Android 真机复核（2026-12-01）
+
+- Pixel 6 (`1B171FDF6002WG`) 仍在 adb 设备列表；重装后的 APK 启动并保留会话，WebView 加载
+  13 的登录/书架页，`uiautomator dump` 可见「aidulc 精读工作台 / R ravi / 书架 / 继续阅读 /
+  Because of Winn-Dixie / 离线下载 45.6 MB / 底部 书架·学习」。
+- 说明：13 上仍是旧镜像，因此真机看到的是旧版 UI；新阅读器布局/触控目标/听书定时需要先部署
+  新版本到 13 才能做最终真机签字（部署属于对外环境变更，本轮未自行执行）。
+- 截图：`docs/measurements/v2-mobile-390/apk-login-390x844.png`（本次复核覆盖）。

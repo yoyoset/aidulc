@@ -828,6 +828,35 @@ mod tests {
     }
 
     #[test]
+    fn p0_mixed_package_rehearsal_imports_all_to_explicit_target() {
+        let db = temp_db();
+        let backup = serde_json::json!({
+            "version": 3,
+            "data": {
+                "highlights": { "highlights_book_a": [
+                    highlight("h-me", "me", 100),
+                    highlight("h-kid", "kid", 200)
+                ] },
+                "reading_state": { "reading_state_book-a": {
+                    "chapter": 4, "position_ms": 4000, "verified": {},
+                    "time_spent_ms": 120000, "position_updated_at": 9000, "last_opened_at": 9000
+                } }
+            }
+        });
+        let report = import_aidu_data(&db, &backup, "target").unwrap();
+        assert_eq!(report["imported_highlights"], 2, "{report}");
+        assert_eq!(report["failed_highlights"], 0, "{report}");
+        let hrepo = crate::store::highlights_repo::HighlightsRepo::new(&db);
+        assert_eq!(hrepo.list_by_book("target", "book_a").len(), 2);
+        assert_eq!(hrepo.list_by_book("me", "book_a").len(), 0);
+        assert_eq!(hrepo.list_by_book("kid", "book_a").len(), 0);
+        let reading = crate::store::reading_repo::ReadingRepo::new(&db)
+            .get("target", "book-a")
+            .expect("阅读进度应落到目标账户");
+        assert_eq!((reading.chapter, reading.position_ms), (4, 4000));
+    }
+
+    #[test]
     fn import_preserves_srs_fields_and_interval_ms_from_days() {
         // P1-D (2026-08-10): 旧 AIDU 扩展数据的 SRS 字段必须无损进库 ——
         // stage/easeFactor/nextReview/interval 原样; intervalMs 由 scripts/import_old_aidu.mjs

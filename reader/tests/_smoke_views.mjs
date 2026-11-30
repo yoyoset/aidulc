@@ -3194,6 +3194,7 @@ console.log('== 21. E2 (2026-11-15): 阅读器内「重试失败句」—— 说
 console.log('== 22. Rev.2 (2026-11-29): 纯净书架 / 「我的」管理中心 / 查词面板按形态降级 ==');
 {
   load('core/runtime_modules.js');
+  load('core/transfer_backup.js');
   load('views/bookshelf_view.js');
   load('views/admin/ai_lookup_section.js');
   load('views/admin/books_section.js');

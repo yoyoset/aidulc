@@ -184,6 +184,9 @@ scripts\sync_schema.ps1 -Verify
   服务端 `transfer_import` 缺省目标从 legacy `DEFAULT_USER_ID` 改为当前登录账户。
 - 验证：`cargo test --release -p aidulc transfer_service::tests:: -- --test-threads=1` = 19 passed / 1 ignored；
   `cargo check --no-default-features --features server --bin aidulc-server` 通过；`node scripts\check_contracts.mjs` 通过。
-- 未完成：P0-1c 的旧混合包 UI 确认/迁移演练；P0-2 全链路；未跑全量 `check.ps1`，既有 `_smoke_views` 旧文案失败未改。
+- P0-1c：管理台导入改为显式目标账户 + 混合包警告 + 导入结果计数；新增 `reader/core/transfer_backup.js`
+  与 vitest 覆盖；`docs/SMOKE_NEW_USER.md` 增加跨账户迁移演练步骤；后端补混合包演练单测。
+- 未完成：P0-1c 的真实 13 临时环境迁移演练（步骤已写入 SMOKE 清单，尚未有人走）；P0-2 全链路；
+  未跑全量 `check.ps1`，既有 `_smoke_views` 旧文案失败未改。
 
 

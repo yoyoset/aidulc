@@ -144,16 +144,14 @@
 
 ## 已知未接线的功能(写了测试但没有 command/前端调用)
 
-`#[allow(dead_code)]` + `TODO(未接线)` 标注在源码里,2026-08-09 复核后剩余:
-CF 同步断开连接(`credentials.rs::delete_cf_token`)、旧单 token 读取(`credentials.rs::get_cf_token`,
-2026-08-13 移除其生产调用后仅测试用)、首次下载 URL 构造
-(`infrastructure/downloader/mod.rs::github_release_asset_url`)。改这几处附近代码前先看 `TODO(未接线)` 注释,
-别假设它们已经在跑。(`hf_resolve_url` 已接线——2026-08-13 审计确认 `normalize_hf_url` 用到了它,
-早先把它列进未接线清单已过时。)
+`#[allow(dead_code)]` + `TODO(未接线)` 标注在源码里,2026-12-01 复核后剩余:
+首次下载 URL 构造(`infrastructure/downloader/mod.rs::github_release_asset_url`)与
+在线核对句子(`infrastructure/online_client.rs` 的 TODO,阅读器支撑区按钮未接 UI)。
+改这两处附近代码前先看 `TODO(未接线)` 注释,别假设它们已经在跑。
 
-历史清单里另两项——model bundle 完整性检查(`model_service.rs::bundle_complete`/`book_bundle_complete`)
-和首次运行向导完成状态判断(`wizard_service.rs::is_done`)——已按 R2-2 作为"仅测试引用的死代码"删除
-(`memory/maturity.md` 有记录),不再列出;不要回去找不存在的函数。
+历史清单里 CF 相关两项(`credentials.rs::delete_cf_token` / `get_cf_token`)已随 P0-4 删除 CF
+凭据函数一起移除,不再存在;model bundle 完整性检查与 wizard 完成判断已按 R2-2 删除
+(`memory/maturity.md` 有记录)。不要回去找不存在的函数。
 
 ## 项目记忆
 

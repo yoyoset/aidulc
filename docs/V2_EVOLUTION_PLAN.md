@@ -2,7 +2,8 @@
 
 > 文档分工：[ARCH_V2_JELLYFIN.md](ARCH_V2_JELLYFIN.md) 是冻结蓝图，
 > [V2_EXECUTION_LOG.md](V2_EXECUTION_LOG.md) 只追加实施结果，
-> 本文件是下一步总览与勾选清单；详细实施卡见 [V2_MODULE_PLANS.md](V2_MODULE_PLANS.md)。
+> 本文件是下一步总览与勾选清单；详细实施卡、接口契约与 work package 见 [V2_MODULE_PLANS.md](V2_MODULE_PLANS.md)。
+> 模块按 Phase → Module → Work Package 三级拆分：21 个模块、57 个可单独合并的 WP；每个 WP 必须有契约、测试与回滚。
 >
 > 一句话：**一台主库（13）+ N 个客户端**。书库、账户、生词、笔记全在主库；
 > 备料、阅读、学习都是独立客户端连主库。香港/CF 同步服务器与 `ROOT_SECRET` 工作流退役，
@@ -34,6 +35,7 @@
 4. 多端同步是字段级合并 + 幂等时长账单 + LWW/墓碑，不再整包覆盖。
 5. 内网 `http://` 下离线走 IndexedDB，不使用 Service Worker / Cache Storage。
 6. 薄客户端不承载备料、转码、全局删除等管理职责；管理动作留在 `#/dashboard`。
+7. 模块连接走 Provider/Consumer 契约：外部 `/api/v1`，内部 application service，前端 service facade；内部模块之间不互相发 HTTP。
 
 ## 二、审计后的默认决策
 
@@ -54,24 +56,28 @@
 ## 三、必须记住的审计修正
 
 1. **新同步还没全接线**：目前只有 highlights 入 Outbox，reading/vocab/SRS 仍直连 invoke；P0-2 未完成前不能撤旧同步兜底。
-2. **`.aidu-data` 有账户隔离缺口**：导出可能包含全库摘录，导入可能写错账户；先修再用作迁移保证。
-3. **P2 是安全问题，不只是 UI 缺口**：活跃 list/open/chapter/media 未统一执行账户可见性，网页上传缺 admin 校验。
-4. **离线“已缓存”不可信**：部分下载失败也会写 ready；离线 bookpack 返回形状与阅读器不一致；AAC 包可能缺音频。
-5. **P3 有触控阻断**：复习卡不能触摸翻面、编辑模态输入不挂载、阅读器隐藏操作但无替代、body 浮层退出不清理；reader 角色还没有可达的“我的”页。
-6. **后台播放不能靠 JS 定时器保证**：P1 必须用媒体事件 + 预载 + 真机矩阵，明确 iOS/Safari 限制。
-7. **“全站搜不到旧术语”不可作为字面 DoD**：只检查活跃运行时代码、测试和当前文档；archive 与执行历史豁免。
-8. **仓库 compose 与 13 实机路径不一致**：按保留 `/data/books/*` 数据路径的原则统一。
+2. **同步游标会截断**：pull 每实体最多 2000 条但 `server_time=now`，客户端直接推进 cursor 会漏数据；P0-2a 必须改 `next_since/has_more`。
+3. **阅读时长会双计**：`reading_save` 仍写 `reading_daily`，再接 `reading_sessions` 会重复；P0-2b 必须收敛为唯一记账路径。
+4. **`.aidu-data` 有账户隔离缺口**：导出可能包含全库摘录，导入可能写错账户；先修再用作迁移保证。
+5. **P2 是安全问题，不只是 UI 缺口**：活跃 list/open/chapter/media 未统一执行账户可见性，网页上传缺 admin 校验。
+6. **离线“已缓存”不可信**：部分下载失败也会写 ready；离线 bookpack 返回形状与阅读器不一致；AAC 包可能缺音频。
+7. **P3 有触控阻断**：复习卡不能触摸翻面、编辑模态输入不挂载、阅读器隐藏操作但无替代、body 浮层退出不清理；reader 角色还没有可达的“我的”页。
+8. **六位配对码还有新服分支**：`api_pairing_create`、登录第②步、`devices_section`、`bridge.promptWebLogin` 仍在；P0-4c 负责删干净。
+9. **后台播放不能靠 JS 定时器保证**：P1 必须用媒体事件 + 预载 + 真机矩阵，明确 iOS/Safari 限制。
+10. **“全站搜不到旧术语”不可作为字面 DoD**：只检查活跃运行时代码、测试和当前文档；archive 与执行历史豁免。
+11. **仓库 compose 与 13 实机路径不一致**：按保留 `/data/books/*` 数据路径的原则统一。
 
 ## 四、模块清单
 
-> 状态全部未开始。每个模块独立验收、部署、回滚，内部按逻辑拆分提交；真实完成后在本表勾选，并向执行记录追加证据。
+> 状态全部未开始。每个模块独立验收、部署、回滚；模块内按 work package 逐个合并，每个 WP 都要有契约、测试、开关和回滚。真实完成后在本表勾选，并向执行记录追加证据。
 
-### P0 · 退役香港/CF 同步概念
+### P0 · 契约基线 + 退役香港/CF 同步概念
 
+- [ ] [P0-0 · 契约基线、F29 与 golden fixtures](V2_MODULE_PLANS.md#p0-0)
 - [ ] [P0-1 · `.aidu-data` 账户隔离与导入合并修复](V2_MODULE_PLANS.md#p0-1)
 - [ ] [P0-2 · 新同步全链路接线与部分失败确认](V2_MODULE_PLANS.md#p0-2)
 - [ ] [P0-3 · 连接状态面板替换旧同步 UI](V2_MODULE_PLANS.md#p0-3)
-- [ ] [P0-4 · 原子删除旧同步运行时与命令](V2_MODULE_PLANS.md#p0-4)
+- [ ] [P0-4 · 原子删除旧同步运行时、六位配对与命令](V2_MODULE_PLANS.md#p0-4)
 - [ ] [P0-5 · 云代码归档、门禁与部署/当前文档收口](V2_MODULE_PLANS.md#p0-5)
 - [ ] [P0-6 · 外部 CF/VPS 资源退役](V2_MODULE_PLANS.md#p0-6)
 
@@ -95,13 +101,13 @@
 
 - [ ] [P3-1 · 390×844 CDP 验收基线与截图报告](V2_MODULE_PLANS.md#p3-1)
 - [ ] [P3-2 · 触控语义、模态与阅读器浮层生命周期](V2_MODULE_PLANS.md#p3-2)
-- [ ] [P3-3 · 登录/书架/学习/管理页响应式收口](V2_MODULE_PLANS.md#p3-3)
+- [ ] [P3-3 · 登录/书架/学习/管理页响应式收口与 me](V2_MODULE_PLANS.md#p3-3)
 - [ ] [P3-4 · 阅读器移动布局、触控入口与真机签字](V2_MODULE_PLANS.md#p3-4)
 
 ## 五、推荐执行顺序
 
-1. **P0-1 + P0-2**：先修数据安全与同步接线，再考虑退役旧路径。
-2. **P0-3 → P0-4 → P0-5**：先上替代面板，再原子删旧运行时，最后归档/部署收口；P0-6 观察期后执行。
+1. **P0-0 → P0-1 + P0-2**：先冻结契约/F29/golden fixtures，再修数据安全与同步接线；P0-2 先做 2a 契约与分页，再逐域接线。
+2. **P0-3 → P0-4 → P0-5**：先上替代面板，再原子删旧运行时与六位配对，最后归档/部署收口；P0-6 观察期后执行。
 3. **P1-1 → P1-2**：先连续播放与定时；**P1-3 完成后再做 P2-5**，避免 IndexedDB 迁移冲突。
 4. **P2-1 → P2-2/P2-3 → P2-4～P2-7**：先授权和契约，再 UI。
 5. **P3-1 的 fixture/断言可提前准备**，P0-5 提取 CDP helper 后跑正式 baseline；P3-2～P3-4 在对应新 UI 稳定后收口，最终 admin/reader 双角色真机签字。
@@ -124,7 +130,8 @@ cargo test --no-default-features --features server --lib -- --test-threads=1 ser
 ```
 
 - 每个模块先跑临时数据目录/临时端口的真实二进制冒烟，再上 13。
-- Rust 测试必须 `--test-threads=1`；schema 改动跑 `sync_schema.ps1 -Verify`。
+- Rust 测试必须 `--test-threads=1`；schema 改动跑 `sync_schema.ps1 -Verify`；每个 WP 至少一条可执行验收命令。
+- 新增/修改 API 必须验证：未登录、越权、隐藏资源、重复重放、部分失败、分页边界。
 - P1 记录桌面 Chrome / Android Chrome PWA / iPhone Safari 与 standalone PWA 的后台播放结果。
 - P3 记录“角色 × 页面 × 状态 × 视口”截图和 JSON 测量；headless 与真机证据分开。
 - 13 部署前热备 SQLite、`.aidu-data`、书包与旧 KV；只换应用，不临时搬库。

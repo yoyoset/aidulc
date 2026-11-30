@@ -15,9 +15,10 @@
 
 - 蓝图（冻结）: [ARCH_V2_JELLYFIN.md](ARCH_V2_JELLYFIN.md) —— 三大边界 / v41 / G1–G14。
 - 已落地（追加）: [V2_EXECUTION_LOG.md](V2_EXECUTION_LOG.md) —— 阶段 1–4 完成情况、与计划的偏离、实机验证。
-- 下一步（活文档）: [V2_EVOLUTION_PLAN.md](V2_EVOLUTION_PLAN.md) —— 20 个可独立交付模块的总览与勾选清单。
-- 模块实施卡: [V2_MODULE_PLANS.md](V2_MODULE_PLANS.md) —— 2026-11-30 静态审计拆解，含依赖、文件/函数、契约、测试、风险与 DoD；
-  推荐先做 P0 数据安全/同步接线，再做 P0 退役、P1 听书、P2 书库、P3 390 走查。
+- 下一步（活文档）: [V2_EVOLUTION_PLAN.md](V2_EVOLUTION_PLAN.md) —— 21 个可独立交付模块的总览与勾选清单。
+- 模块实施卡: [V2_MODULE_PLANS.md](V2_MODULE_PLANS.md) —— 2026-11-30 全量细化：21 个模块、57 个 work package，
+  含 Provider/Consumer 契约、依赖、文件/函数、测试、风险与 DoD；先做 P0-0 契约基线，再做 P0 数据安全/同步接线、
+  P0 退役、P1 听书、P2 书库、P3 390 走查。
 
 ## 历史执行计划: 评估改进方案(来源 [EVALUATION_2026-11-15.md](EVALUATION_2026-11-15.md))
 

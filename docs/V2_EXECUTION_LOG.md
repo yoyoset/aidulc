@@ -158,4 +158,18 @@ scripts\sync_schema.ps1 -Verify
   本次只提交规划文档，未修改该既有测试或生产代码。
 - 文档结构校验：20 个模块、20 个锚点链接、20 条依赖，无重复/断链/占位文本；`git diff --check` 通过。
 
+## 进化计划全量细化（2026-11-30，未实施）
+
+- 对上一版模块卡做了逐项复核，修正 22 处事实/范围/路径问题；重点包括：
+  P0-1 `.aidu-data` 导入实际是 upsert、没有 LWW；P0-2 `reading_session.js` 不存在、`PULL_LIMIT` 截断会漏数据、`reading_save` 仍记日累计会双计；
+  P0-4 新服六位配对码仍在；P2-1 读路径漏 `read_audio_range` 等；P2-5 离线缓存键不能只加 `user_id`；P2-7 `book_export` 桌面存在、Web 需走 admin 端点；
+  P3-3 `me` 未进 `runtime_modules`。
+- 结构升级为 Phase → Module → Work Package：保留 20 个业务模块，新增 P0-0 契约基线，共 **21 个模块、57 个 WP**。
+- 每个模块补齐 Provider/Consumer、数据所有权、非目标、现状、不变量、WP 表、DoD、发布顺序；
+  每个 WP 补齐行为、文件/函数、契约/数据、测试、开关/回滚。
+- 新增 Contract-first 模块化单体约定：外部 `/api/v1` + JSON Schema，内部 application service，前端 service facade，
+  SSE 事件；明确错误/幂等/分页/逐项结果/事件 payload；内部模块之间不互相发 HTTP。
+- 本轮只改规划文档，**未实施、未跑浏览器/真机、未重新跑全量门禁**；上一轮已知 `_smoke_views.mjs` 旧文案失败仍在，
+  `pytest` 串行 360 passed 的事实不变。各 WP 实施时按 DoD 补实测。
+
 

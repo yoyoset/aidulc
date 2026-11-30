@@ -51,7 +51,8 @@
 
 ## 还没做
 
-活跃清单见 `docs/V2_EVOLUTION_PLAN.md`，20 个模块的实施卡见 `docs/V2_MODULE_PLANS.md`。
+活跃清单见 `docs/V2_EVOLUTION_PLAN.md`；`docs/V2_MODULE_PLANS.md` 已全量细化为 21 个模块、57 个 work package，
+含 Provider/Consumer 契约、错误/幂等/分页、F29 与 golden fixtures 基线。
 2026-11-30 静态审计新增的前置认知：
 
 - 新 `/api/v1/sync` 骨架已在，但生产端只有 highlights 入 Outbox；reading/vocab/SRS 仍直连 invoke，退役旧同步前必须补齐。

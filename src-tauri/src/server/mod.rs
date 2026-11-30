@@ -6,7 +6,6 @@ pub mod auth;
 pub mod auth_http;
 pub mod dispatch_dict;
 pub mod dispatch_read;
-pub mod dispatch_sync;
 pub mod dispatch_system;
 pub mod dispatch_vocab;
 pub mod media;
@@ -37,7 +36,7 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::StreamExt;
 use tower_http::services::ServeDir;
 
-use crate::{infrastructure, AppServices, DataPaths, PrepConfig};
+use crate::{infrastructure, DataPaths, PrepConfig};
 
 #[derive(Clone, Debug)]
 pub struct ServerEvent {
@@ -49,14 +48,12 @@ pub struct ServerState {
     pub db: crate::store::Db,
     pub paths: DataPaths,
     pub cfg: PrepConfig,
-    pub svc: AppServices,
     pub bookpack_cache: infrastructure::bookpack_cache::BookpackCache,
     pub auth_token: Option<String>,
     pub events_tx: broadcast::Sender<ServerEvent>,
     /// `AIDULC_TRUST_PROXY=1` 时信任 X-Forwarded-For 最右一跳 (VPS 反代场景)
     pub trust_proxy: bool,
     pub login_limiter: std::sync::Mutex<auth::RateLimiter>,
-    pub pairings: std::sync::Mutex<auth::PairingStore>,
     /// AI 代调限流 (push 令牌可能被脚本高频调用; 60 次/分钟)
     pub ai_limiter: std::sync::Mutex<auth::RateLimiter>,
     /// ffmpeg 可用时才有 AAC 转码能力 (启动时探测一次)
@@ -379,9 +376,6 @@ fn dispatch_command(
     if let Some(r) = dispatch_system::try_dispatch(state, cmd, args, ctx) {
         return r.map_err(CmdError::from);
     }
-    if let Some(r) = dispatch_sync::try_dispatch(state, cmd, args, ctx) {
-        return r.map_err(CmdError::from);
-    }
     match cmd {
         // 作用域来自鉴权中间件解析出的 Principal (Rev.2 §四)
         "runtime_capabilities" => Ok(runtime_capabilities(state, Some(scope))),
@@ -394,7 +388,7 @@ fn dispatch_command(
         "api_token_revoke" => {
             auth::api_token_revoke(state, &arg_str(args, "id", "")).map_err(CmdError::from)
         }
-        "api_pairing_create" => {
+        "api_ingest_key_create" => {
             let scope_str = arg_str(args, "scope", "reader");
             let scope = acl::Scope::parse(&scope_str)
                 .ok_or_else(|| CmdError::from("未知作用域 (只支持 reader / push)"))?;
@@ -404,7 +398,7 @@ fn dispatch_command(
             } else {
                 user_id
             };
-            auth::api_pairing_create(state, &arg_str(args, "name", ""), scope, &user_id)
+            auth::api_ingest_key_create(state, &arg_str(args, "name", ""), scope, &user_id)
                 .map_err(CmdError::from)
         }
         "app_version" => Ok(json!(env!("CARGO_PKG_VERSION"))),

@@ -238,7 +238,7 @@ globalThis.AiduMiscService = {
   remotePushTest: async () => ({ ok: true, data: { reachable: true, server_version: '0.1.0', scope: 'push', bookpack_schema: { min: 1, max: 1 } } }),
   appModeGet: async () => ({ ok: true, data: { mode: 'desktop-full', restart_required: false } }),
   appModeSet: async (mode) => ({ ok: true, data: { mode, restart_required: true } }),
-  // 2026-08-21: 词典基底统计/导入 (查词三层重构, 设置里"选择词典文件")
+  // 2026-08-21: 基础词典统计/导入 (查词三层重构, 设置里"选择词典文件")
   gpuStatus: async () => ({ ok: true, data: { available: false, shouldWarn: false, foreignProcesses: [] } }),
   dictBaseStats: async () => ({ ok: true, data: [{ source: 'seed', count: 19139 }] }),
   dictBaseImportFile: async () => ({ ok: true, data: { imported: 0, skipped_existing: 0, total_rows: 0 } }),
@@ -270,9 +270,6 @@ load('views/prep_view.js');
 load('views/settings/system_tab.js');
 load('views/settings/models_tab.js');
 load('views/settings/profiles_tab.js');
-load('core/sync_credential.js');
-load('views/settings/sync_connect.js');
-load('views/settings/sync_tab.js');
 load('views/settings/reading_tab.js');
 load('views/settings_view.js');
 
@@ -523,85 +520,6 @@ console.log('== 2. settings_view 直达"模型中心" tab ==');
   check('无 settingsTab 时第二次 render 不抛错', true);
 }
 
-console.log('== 2b. settings 同步区: 邀请新成员 (invite-user, 三项已定 ①) ==');
-{
-  const makeCalls = [];
-  globalThis.AiduSyncService.makeCode = async (userId, type, name) => { makeCalls.push([type, name]); return { ok: true, data: { code: '123456' } }; };
-  globalThis.window.prompt = () => '孩子';
-  const sv2 = new globalThis.SettingsView(store);
-  const container2 = makeElement('div');
-  sv2.render(container2);
-  // 找到"邀请新成员"按钮
-  const buttons = queryAll(container2, 'button');
-  const inviteBtn = buttons.find((b) => b.textContent.includes('邀请新成员'));
-  check('设置页有"邀请新成员"按钮', !!inviteBtn, 'buttons=' + buttons.map((b) => b.textContent).join(','));
-  if (inviteBtn) {
-    inviteBtn.onclick();
-    await new Promise((r) => setTimeout(r, 30));
-    check('点击邀请 → 调 makeCode(invite-user, 名字)', makeCalls.some(([t, n]) => t === 'invite-user' && n === '孩子'), JSON.stringify(makeCalls));
-  }
-  // 还原 makeCode (后续测试可能用到默认行为)
-  globalThis.window.prompt = undefined;
-  globalThis.AiduSyncService.makeCode = async () => ({ ok: true, data: { code: '654321' } });
-}
-
-console.log('== 2b2. 同步「连接」引导卡 (2026-11-16: 填完地址后不知道下一步) ==');
-{
-  const authCalls = [];
-  const savedAuth = globalThis.AiduSyncService.authDevice;
-  const savedStatus = globalThis.AiduSyncService.status;
-  globalThis.AiduSyncService.status = async () => ({ ok: true, data: { configured: false } });
-  globalThis.AiduSyncService.authDevice = async (...a) => { authCalls.push(a); return { ok: true, data: { user_id: 'me', device_id: 'd' } }; };
-  const svC = new globalThis.SettingsView(store);
-  const cC = makeElement('div');
-  svC.render(cC);
-  await new Promise((r) => setTimeout(r, 30));
-  const connectBtn = queryAll(cC, 'button').find((b) => b.textContent === '连接');
-  check('同步页有「连接」按钮', !!connectBtn);
-  check('没填地址和凭据时「连接」禁用', connectBtn && connectBtn.disabled === true);
-  const inputs = queryAll(cC, 'input').filter((i) => (i.placeholder || '').includes('同步地址') || (i.placeholder || '').includes('凭据'));
-  check('有同步地址、凭据两个输入框', inputs.length === 2, 'inputs=' + inputs.length);
-  const [urlIn, credIn] = inputs;
-  urlIn.value = 'https://sync.example.com';
-  urlIn.oninput();
-  const hintText = () => queryAll(cC, '.import-tip').map((e) => e.textContent).join('|');
-  check('填了地址没填凭据: 提示说明首台用 ROOT_SECRET / 其它用 6 位码', hintText().includes('ROOT_SECRET') && hintText().includes('6 位码'), hintText());
-  credIn.value = '123456';
-  credIn.oninput();
-  check('填 6 位数字: 识别为邀请码, 连接可点', hintText().includes('识别为 6 位邀请码') && connectBtn.disabled === false, hintText());
-  connectBtn.onclick();
-  await new Promise((r) => setTimeout(r, 30));
-  check('点连接 → authDevice(url, 邀请码通道, 密钥为空)', authCalls.length === 1 && authCalls[0][0] === 'https://sync.example.com' && authCalls[0][2] === null && authCalls[0][3] === '123456', JSON.stringify(authCalls));
-  check('连上后出现「添加另一台电脑」「手机扫码连接」', queryAll(cC, 'button').some((b) => b.textContent === '添加另一台电脑') && queryAll(cC, 'button').some((b) => b.textContent === '手机扫码连接'));
-  const addBtn = queryAll(cC, 'button').find((b) => b.textContent === '添加另一台电脑');
-  addBtn.onclick();
-  await new Promise((r) => setTimeout(r, 30));
-  check('点「添加另一台电脑」直接显示 6 位码和怎么用', hintText().includes('654321') && hintText().includes('10 分钟'), hintText());
-  // 粘贴手机配对链接 (和 13 上卡片同格式): 直接用链接里的令牌, 不走 ROOT_SECRET/邀请码
-  const tokCalls = [];
-  const savedTok = globalThis.AiduSyncService.connectToken;
-  globalThis.AiduSyncService.connectToken = async (...a) => { tokCalls.push(a); return { ok: true, data: { ok: true, worker_url: 'https://sync.example.com' } }; };
-  const changeBtn = queryAll(cC, 'button').find((b) => b.textContent.includes('换一个服务器'));
-  changeBtn.onclick();
-  urlIn.value = '';
-  credIn.value = 'https://m.pages.dev/#t=tok999&u=https%3A%2F%2Fsync.example.com';
-  credIn.oninput();
-  check('粘贴配对链接: 不填地址也能点连接, 提示说明共用令牌', connectBtn.disabled === false && hintText().includes('配对链接'), hintText());
-  connectBtn.onclick();
-  await new Promise((r) => setTimeout(r, 30));
-  check('配对链接 → connectToken(地址, 令牌), 不调 authDevice', tokCalls.length === 1 && tokCalls[0][0] === 'https://sync.example.com' && tokCalls[0][1] === 'tok999', JSON.stringify(tokCalls));
-  globalThis.AiduSyncService.connectToken = savedTok;
-  // 连接失败要说原因和下一步
-  globalThis.AiduSyncService.authDevice = async () => ({ ok: false, error: 'invalid code' });
-  credIn.value = 'wrong-secret';
-  credIn.oninput();
-  connectBtn.onclick();
-  await new Promise((r) => setTimeout(r, 30));
-  check('连接失败: 显示原因 + 检查 ROOT_SECRET 的指引', hintText().includes('连接失败') && hintText().includes('ROOT_SECRET'), hintText());
-  globalThis.AiduSyncService.authDevice = savedAuth;
-  globalThis.AiduSyncService.status = savedStatus;
-}
-
 console.log('== 2c. L9 (2026-08-11): 阅读显示 tab 是全局设置 (主题/主题色/儿童模式+说明) ==');
 {
   // 切到阅读显示 tab
@@ -763,22 +681,22 @@ console.log('== 2d2. L8 (2026-08-11): 查词失败面板 —— 开关①开才�
   load('components/dictionary_panel.js');
   globalThis.AiduDictionaryService.lookup = async () => ({ ok: true, data: { word: 'reticent', pos: '', phonetic: '', meanings: ['词义查询失败: 词典守护超时'], examples: [], example_zh: '', usage: '', phrases: [] } });
   globalThis.AiduDictionaryService.lookupOnline = async (w) => ({ ok: true, data: ['NOUN', '', ['在线释义'], [], [], '', []] });
-  // ① 关: 面板无「用在线 AI 查一次」
+  // ① 关: 面板无「让服务端 AI 现查一次」
   globalThis.AiduMiscService.onlineConfigGet = async () => ({ ok: true, data: { endpoint: 'https://x/v1', model: 'm', key_configured: true, lookup_enabled: false, whole_book_enabled: false } });
   const p1 = new globalThis.DictionaryPanel();
   p1.body = makeElement('div');
   p1._word = 'reticent'; p1._context = 'He was reticent.';
   p1._setError('词义查询失败: 词典守护超时');
   await new Promise((r) => setTimeout(r, 40));
-  check('L8: 开关①关 → 面板无在线入口', !queryAll(p1.body, 'button').some((b) => b.textContent === '用在线 AI 查一次'), 'btns=' + queryAll(p1.body, 'button').map((b) => b.textContent).join(','));
-  // ① 开: 面板出现「用在线 AI 查一次」+ 点它发前显示将发送内容
+  check('L8: 开关①关 → 面板无在线入口', !queryAll(p1.body, 'button').some((b) => b.textContent === '让服务端 AI 现查一次'), 'btns=' + queryAll(p1.body, 'button').map((b) => b.textContent).join(','));
+  // ① 开: 面板出现「让服务端 AI 现查一次」+ 点它发前显示将发送内容
   globalThis.AiduMiscService.onlineConfigGet = async () => ({ ok: true, data: { endpoint: 'https://x/v1', model: 'm', key_configured: true, lookup_enabled: true, whole_book_enabled: false } });
   const p2 = new globalThis.DictionaryPanel();
   p2.body = makeElement('div');
   p2._word = 'reticent'; p2._context = 'He was reticent.';
   p2._setError('词义查询失败: 词典守护超时');
   await new Promise((r) => setTimeout(r, 40));
-  const onlineBtn = queryAll(p2.body, 'button').find((b) => b.textContent === '用在线 AI 查一次');
+  const onlineBtn = queryAll(p2.body, 'button').find((b) => b.textContent === '让服务端 AI 现查一次');
   check('L8: 开关①开 → 面板有在线入口', !!onlineBtn);
   onlineBtn && onlineBtn.onclick();
   await new Promise((r) => setTimeout(r, 20));
@@ -828,14 +746,14 @@ console.log('== 2d3. UX6 #4 (2026-08-13): 词典面板治理 —— 点正文收
   globalThis.AiduMiscService.onlineConfigGet = async () => ({ ok: true, data: { lookup_enabled: false } });
   p4._render({ word: 'reticent', pos: 'NOUN', phonetic: '/rɛtɪsnt/', meanings: ['含蓄的'], examples: ['x'], example_zh: ['y'], usage: 'z', phrases: [], in_vocab: false, source: 'llm' });
   await new Promise((r) => setTimeout(r, 20));
-  check('开关①关: 查词成功也无在线入口', !queryAll(p4.body, 'button').some((b) => b.textContent === '用在线 AI 查一次'), queryAll(p4.body, 'button').map((b) => b.textContent).join(','));
+  check('开关①关: 查词成功也无在线入口', !queryAll(p4.body, 'button').some((b) => b.textContent === '让服务端 AI 现查一次'), queryAll(p4.body, 'button').map((b) => b.textContent).join(','));
   // 2026-08-21 拍板改动: 开关①开启时, 查词成功(不管是 local/base/llm 哪个来源)
   // 也该出现在线入口——"本地给了答案、用户还是不确定"时不必等到彻底查不到
-  // 才能点"用在线 AI 查一次"。旧版本 UX6 #3 的"绝不在成功路径出现"已不再成立。
+  // 才能点"让服务端 AI 现查一次"。旧版本 UX6 #3 的"绝不在成功路径出现"已不再成立。
   globalThis.AiduMiscService.onlineConfigGet = async () => ({ ok: true, data: { lookup_enabled: true } });
   p4._render({ word: 'reticent', pos: 'NOUN', phonetic: '/rɛtɪsnt/', meanings: ['含蓄的'], examples: ['x'], example_zh: ['y'], usage: 'z', phrases: [], in_vocab: false, source: 'llm' });
   await new Promise((r) => setTimeout(r, 20));
-  check('开关①开: 查词成功也提供在线入口(本地给了答案仍可再确认)', queryAll(p4.body, 'button').some((b) => b.textContent === '用在线 AI 查一次'), queryAll(p4.body, 'button').map((b) => b.textContent).join(','));
+  check('开关①开: 查词成功也提供在线入口(本地给了答案仍可再确认)', queryAll(p4.body, 'button').some((b) => b.textContent === '让服务端 AI 现查一次'), queryAll(p4.body, 'button').map((b) => b.textContent).join(','));
 
   // 2026-08-21 (查词三层重构): 基底命中(source='base')只有稳定字段, 面板要
   // 给一个手动按钮触发本地小模型补全语境例句。
@@ -853,16 +771,7 @@ console.log('== 2d3. UX6 #4 (2026-08-13): 词典面板治理 —— 点正文收
   pBase._word = 'zebra'; pBase._profileId = 'default'; pBase._context = 'A zebra ran past.';
   pBase._render({ word: 'zebra', pos: 'NOUN', phonetic: '/ˈziː.brə/', meanings: ['斑马'], examples: [], example_zh: [], usage: '', phrases: ['zebra crossing'], in_vocab: false, source: 'base' });
   const srcBadge = queryAll(pBase.body, '.dict-source-base')[0];
-  check('基底命中: 来源徽章显示"词典基底"', srcBadge && srcBadge.textContent === '词典基底', srcBadge && srcBadge.textContent);
-  const enrichBtn = queryAll(pBase.body, 'button').find((b) => b.textContent === '用本地 AI 再查一次');
-  check('基底命中: 有"用本地 AI 再查一次"按钮', !!enrichBtn);
-  enrichBtn.onclick();
-  await new Promise((r) => setTimeout(r, 20));
-  check('点按钮 → 强制走 LLM (forceLlm=true)', enrichCalls.length === 1 && enrichCalls[0].forceLlm === true, JSON.stringify(enrichCalls));
-  check('点按钮后重新渲染出语境例句', queryAll(pBase.body, '.dict-examples').length > 0);
-  // 对照组: 非基底命中(llm/local)也该有这个按钮 (常驻, 不分来源) —— 模型可能已更新
-  pBase._render({ word: 'zebra', pos: 'NOUN', phonetic: '/x/', meanings: ['斑马'], examples: ['e'], example_zh: ['y'], usage: 'u', phrases: [], in_vocab: false, source: 'llm' });
-  check('非基底命中: 仍有"用本地 AI 再查一次"按钮(常驻)', queryAll(pBase.body, 'button').some((b) => b.textContent === '用本地 AI 再查一次'));
+  check('基底命中: 来源徽章显示"基础词典"', srcBadge && srcBadge.textContent === '基础词典', srcBadge && srcBadge.textContent);
 
   // 2026-09-04: 在线查词结果需要显式"存入我的词典"才落库, 不自动写。
   globalThis.AiduDictionaryService.confirmOnlineSave = async () => ({ ok: true });
@@ -925,100 +834,6 @@ console.log('== 2e. L7 (2026-08-11): 加载已有书库 —— 扫描→确认�
   confirmCaptured && confirmCaptured.onConfirm && confirmCaptured.onConfirm();
   await new Promise((r) => setTimeout(r, 40));
   check('L7: 确认后调 import (只登记)', importCalls.length === 1 && importCalls[0].length === 1, JSON.stringify(importCalls));
-}
-
-console.log('== 2f. L11 (2026-08-11): 多后端列表 —— 当前高亮 / 切换 / 新增 ==');
-{
-  store.state.settingsTab = 'sync';
-  const backendCalls = { list: [], add: [], sw: [], rm: [] };
-  globalThis.AiduSyncService.backendsList = async () => {
-    backendCalls.list.push(1);
-    return { ok: true, data: [
-      { name: '默认后端', url: 'https://a.workers.dev', active: true, connected: true },
-      { name: '家里', url: 'https://b.workers.dev', active: false, connected: false },
-    ] };
-  };
-  globalThis.AiduSyncService.backendAdd = async (name, url) => { backendCalls.add.push([name, url]); return { ok: true }; };
-  globalThis.AiduSyncService.backendSwitch = async (name) => { backendCalls.sw.push(name); return { ok: true }; };
-  globalThis.AiduSyncService.backendRemove = async (name) => { backendCalls.rm.push(name); return { ok: true }; };
-  const sv = new globalThis.SettingsView(store);
-  const container = makeElement('div');
-  sv.render(container);
-  await new Promise((r) => setTimeout(r, 80));
-  store.state.settingsTab = null;
-  const rows = queryAll(container, '.sync-backend-row');
-  check('L11: 后端列表渲染 2 行', rows.length === 2, 'rows=' + rows.length);
-  const activeRow = rows[0];
-  check('L11: 当前后端高亮 (active)', activeRow && activeRow.className.includes('active'));
-  check('L11: 当前后端无「切换/删除」按钮', rows[0] && queryAll(rows[0], 'button').length === 0);
-  const homeRow = rows[1];
-  const swBtn = homeRow && queryAll(homeRow, 'button').find((b) => b.textContent === '切换');
-  const rmBtn = homeRow && queryAll(homeRow, 'button').find((b) => b.textContent === '删除');
-  check('L11: 非当前后端有「切换/删除」', !!swBtn && !!rmBtn);
-  swBtn && swBtn.onclick();
-  await new Promise((r) => setTimeout(r, 20));
-  check('L11: 点切换 → backendSwitch(家里)', backendCalls.sw.join(',') === '家里', backendCalls.sw.join(','));
-  rmBtn && rmBtn.onclick();
-  await new Promise((r) => setTimeout(r, 20));
-  check('L11: 点删除 → backendRemove(家里)', backendCalls.rm.join(',') === '家里', backendCalls.rm.join(','));
-  // 新增
-  const nameInput = queryAll(container, 'input').find((i) => i.placeholder === '名称 (如 家里的 / 单位 的)');
-  const urlInput2 = queryAll(container, 'input').find((i) => i.placeholder === 'Worker URL');
-  const addBtn2 = queryAll(container, 'button').find((b) => b.textContent === '新增后端');
-  nameInput && (nameInput.value = '单位');
-  urlInput2 && (urlInput2.value = 'https://c.workers.dev');
-  addBtn2 && addBtn2.onclick();
-  await new Promise((r) => setTimeout(r, 20));
-  check('L11: 新增 → backendAdd(单位, url)', backendCalls.add.some(([n, u]) => n === '单位' && u === 'https://c.workers.dev'), JSON.stringify(backendCalls.add));
-}
-
-console.log('== 2f2. M3 (2026-08-13): 后端「同步此后端」勾选 + 所属主体 + 多后端同步 ==');
-{
-  store.state.settingsTab = 'sync';
-  const toggles = [];
-  const syncCalls = [];
-  globalThis.AiduSyncService.backendsList = async () => ({ ok: true, data: [
-    { name: '默认后端', url: 'https://a.workers.dev', active: true, connected: true, enabled: true, subject: '我' },
-    { name: '家里', url: 'https://b.workers.dev', active: false, connected: true, enabled: false, subject: '我' },
-    { name: '单位', url: 'https://c.workers.dev', active: false, connected: false, enabled: false, subject: '我' },
-  ] });
-  globalThis.AiduSyncService.backendToggle = async (name, enabled) => { toggles.push([name, enabled]); return { ok: true }; };
-  globalThis.AiduSyncService.now = async () => { syncCalls.push(1); return { ok: true, data: [
-    { name: '默认后端', worker_url: 'https://a.workers.dev', ok: true, status: 'synced', pending_count: 0, last_wrote: 2, last_pulled: 0, last_error: null },
-    { name: '家里', worker_url: 'https://b.workers.dev', ok: true, status: 'synced', pending_count: 0, last_wrote: 5, last_pulled: 0, last_error: null },
-  ] }; };
-  const svM3 = new globalThis.SettingsView(store);
-  const cM3 = makeElement('div');
-  svM3.render(cM3);
-  await new Promise((r) => setTimeout(r, 80));
-  store.state.settingsTab = null;
-  const rowsM3 = queryAll(cM3, '.sync-backend-row');
-  check('M3: 后端列表渲染 3 行', rowsM3.length === 3, 'rows=' + rowsM3.length);
-  // 每个后端有「同步此后端」勾选 (有 token 才可点) + 所属主体
-  const cbOf = (row) => {
-    const lab = queryAll(row, '.sync-backend-enable')[0];
-    if (!lab) return null;
-    return (lab._children || []).find((c) => c.type === 'checkbox');
-  };
-  const subjOf = (row) => queryAll(row, '.sync-backend-subject')[0];
-  check('M3: 有「同步此后端」勾选', rowsM3.every((r) => !!cbOf(r)));
-  check('M3: 已连接后端勾选可点', cbOf(rowsM3[0]) && cbOf(rowsM3[0]).disabled === false && cbOf(rowsM3[1]) && cbOf(rowsM3[1]).disabled === false);
-  check('M3: 未连接后端勾选置灰', cbOf(rowsM3[2]) && cbOf(rowsM3[2]).disabled === true);
-  check('M3: 勾选状态回显 (a=启用, b=停用)', cbOf(rowsM3[0]).checked === true && cbOf(rowsM3[1]).checked === false);
-  check('M3: 每项显示所属主体', rowsM3.every((r) => subjOf(r) && textOf(subjOf(r)).includes('我')));
-  // 勾选「家里」→ backendToggle(name, true)
-  cbOf(rowsM3[1]).checked = true;
-  cbOf(rowsM3[1]).onchange();
-  await new Promise((r) => setTimeout(r, 30));
-  check('M3: 勾选 → backendToggle(家里, true)', toggles.some(([n, e]) => n === '家里' && e === true), JSON.stringify(toggles));
-  // 立即同步 → 聚合每个已启用后端的结果
-  const syncBtnM3 = queryAll(cM3, 'button').find((b) => b.textContent === '立即同步');
-  syncBtnM3.onclick();
-  await new Promise((r) => setTimeout(r, 60));
-  const statusM3 = queryAll(cM3, '.sync-status').map((s) => s.textContent).join('\n');
-  check('M3: 立即同步 → 调 sync_now', syncCalls.length === 1, 'calls=' + syncCalls.length);
-  check('M3: 结果聚合展示「已同步 2 / 2 个后端」', statusM3.includes('已同步 2 / 2 个后端'), statusM3.slice(0, 100));
-  check('M3: 各自推 N 条 (默认 2 / 家里 5)', statusM3.includes('推 2') && statusM3.includes('推 5'), statusM3.slice(0, 160));
 }
 
 console.log('== 2g. M5 + UX5 #4 (2026-08-12/13): 书库位置三按钮 + 整根迁移 + 绿色徽章 ==');
@@ -1727,40 +1542,6 @@ console.log('== 5. 顶栏切人 (V1 身份模型, 2026-08-09) ==');
   check('新建后当前 user 切到新成员', globalThis.AiduUserService.currentId() === 'u-son', 'current=' + globalThis.AiduUserService.currentId());
   // 新成员同步状态应显示"同步未连接" (没 token) —— 由 users_service 无 token + sync chip 兜底
   check('新建成员后 currentName 解析', globalThis.AiduUserService.currentName([{ id: 'u-son', name: '儿子' }, { id: 'me', name: '我' }]) === '儿子');
-}
-
-console.log('== 5b. 顶栏同步四态 (V6, 2026-08-09; L6 图标+tooltip) ==');
-{
-  //  stub sync_status 返回四态之一, 验证顶栏同步图标 tooltip (L6: 不再用文字块)
-  const chipStates = ['synced', 'pending', 'offline', 'failed'];
-  for (const st of chipStates) {
-    globalThis.AiduSyncService.status = async () => ({ ok: true, data: { status: st, configured: true, pending_count: 3, user_id: 'me' } });
-    const appEl = makeElement('div');
-    const shell = new globalThis.ShellView(appEl);
-    shell.render();
-    await new Promise((r) => setTimeout(r, 30));
-    const chip = queryAll(appEl, '.nav-sync')[0];
-    const tip = chip && chip.title;
-    if (st === 'synced') check('已同步 tooltip', chip && tip === '已同步', tip);
-    if (st === 'pending') check('N 条待推 tooltip (不转圈)', chip && tip === '3 条待推', tip);
-    if (st === 'offline') check('离线 tooltip', chip && tip === '离线', tip);
-    if (st === 'failed') check('失败 tooltip', chip && tip === '同步失败', tip);
-  }
-  // P0-B (2026-08-10): unconfigured 文案改"同步未连接" + 点击直达设置同步区
-  globalThis.AiduSyncService.status = async () => ({ ok: true, data: { status: 'unconfigured', configured: false, pending_count: 0, user_id: 'me' } });
-  const appElU = makeElement('div');
-  const shellU = new globalThis.ShellView(appElU);
-  const storeU = new globalThis.AiduStore();
-  shellU.setStore(storeU);
-  let routedU = null;
-  shellU.setRouter({ navigate: (r) => { routedU = r; } });
-  shellU.render();
-  await new Promise((r) => setTimeout(r, 30));
-  const chipU = queryAll(appElU, '.nav-sync')[0];
-  check('未配置 tooltip 是 同步未连接', chipU && chipU.title === '同步未连接', 'title=' + (chipU && chipU.title));
-  chipU.onclick();
-  check('点击 chip → settingsTab=sync 意图', storeU.state.settingsTab === 'sync', 'settingsTab=' + storeU.state.settingsTab);
-  check('点击 chip → 跳设置页', routedU === 'settings', 'routed=' + routedU);
 }
 
 console.log('== 5b. H1/L6 (2026-08-11): 顶栏两个每日目的地, 无「背单词」无「导入」 ==');
@@ -2616,16 +2397,6 @@ console.log('== 9b. L5 (2026-08-11): 页头动作按钮成组 (.page-toolbar + g
   await new Promise((r) => setTimeout(r, 60));
   const phv = vc5.querySelector && vc5.querySelector('.page-header');
   check('L5: 生词本页头也用 .page-toolbar (备份/恢复/导出成组)', phv && !!phv.querySelector('.page-toolbar'));
-  // 同步页动作按钮 (立即同步/拉取合并/更多) 也在 .page-toolbar (三处中的第三处)
-  store.state.settingsTab = 'sync';
-  const sv5 = new globalThis.SettingsView(store);
-  const sc5 = makeElement('div');
-  sv5.render(sc5);
-  await new Promise((r) => setTimeout(r, 60));
-  store.state.settingsTab = null;
-  const syncToolbars = queryAll(sc5, '.page-toolbar');
-  const syncToolbar = syncToolbars.find((tb) => (tb._children || []).map((x) => String(x.textContent)).join('').includes('拉取合并'));
-  check('L5: 同步动作按钮也用 .page-toolbar (立即同步/拉取合并/更多)', !!syncToolbar, 'toolbars=' + syncToolbars.length);
 }
 
 console.log('== 10. N1 (2026-08-12): 向导完成页三选一 + 代价告知 + 可重入 ==');

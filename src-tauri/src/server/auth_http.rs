@@ -182,21 +182,7 @@ pub async fn handle_login(
         }
     }
 
-    // ② 一次性配对码 (管理员在后台为某成员生成) —— 免去在电视/手机上敲长口令
-    if provided.len() == 6 && provided.chars().all(|c| c.is_ascii_digit()) {
-        let pairing = state
-            .pairings
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take(&provided, now);
-        if let Some(p) = pairing {
-            if let Some(user) = users.get(&p.user_id) {
-                return finish_login(&state, &headers, &key, &user, &p.name);
-            }
-        }
-    }
-
-    // ③ 用户名 + 口令/PIN
+    // ② 用户名 + 口令/PIN（六位配对码已退役）
     let username = payload.username.trim();
     if username.is_empty() {
         return login_failed(&state, &key, now);

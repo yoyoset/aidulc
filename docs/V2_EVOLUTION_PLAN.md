@@ -62,7 +62,7 @@
 5. **P2 是安全问题，不只是 UI 缺口**：活跃 list/open/chapter/media 未统一执行账户可见性，网页上传缺 admin 校验。
 6. **离线“已缓存”不可信**：部分下载失败也会写 ready；离线 bookpack 返回形状与阅读器不一致；AAC 包可能缺音频。
 7. **P3 有触控阻断**：复习卡不能触摸翻面、编辑模态输入不挂载、阅读器隐藏操作但无替代、body 浮层退出不清理；reader 角色还没有可达的“我的”页。
-8. **六位配对码还有新服分支**：`api_pairing_create`、登录第②步、`devices_section`、`bridge.promptWebLogin` 仍在；P0-4c 负责删干净。
+8. **六位配对码已退役**：新服登录第②步、`PairingStore`、读者配对 UI 已删除；push token 改为 `api_ingest_key_create`。
 9. **后台播放不能靠 JS 定时器保证**：P1 必须用媒体事件 + 预载 + 真机矩阵，明确 iOS/Safari 限制。
 10. **“全站搜不到旧术语”不可作为字面 DoD**：只检查活跃运行时代码、测试和当前文档；archive 与执行历史豁免。
 11. **仓库 compose 与 13 实机路径不一致**：按保留 `/data/books/*` 数据路径的原则统一。
@@ -77,11 +77,11 @@
 - [ ] [P0-1 · `.aidu-data` 账户隔离与导入合并修复](V2_MODULE_PLANS.md#p0-1)
 - [ ] [P0-2 · 新同步全链路接线与部分失败确认](V2_MODULE_PLANS.md#p0-2)
 - [ ] [P0-3 · 连接状态面板替换旧同步 UI](V2_MODULE_PLANS.md#p0-3)
-- [ ] [P0-4 · 原子删除旧同步运行时、六位配对与命令](V2_MODULE_PLANS.md#p0-4)
+- [x] [P0-4 · 原子删除旧同步运行时、六位配对与命令](V2_MODULE_PLANS.md#p0-4)
 - [ ] [P0-5 · 云代码归档、门禁与部署/当前文档收口](V2_MODULE_PLANS.md#p0-5)
 - [x] [P0-6 · 外部 CF/VPS 资源退役](V2_MODULE_PLANS.md#p0-6)
 
-> 2026-11-30：P0-0a/0b 契约基线已落地，P0-0c 的 golden fixtures 与解析门禁已落地（服务端双向契约断言待各 API 落地时补）；P0-1a/1b 已落地（导出隔离、导入目标/LWW、服务端目标账户修正）；P0-1c 的显式目标账户 UI、混合包警告、混合包单测与演练清单已落地，真实 13 临时环境演练待走；P0-2a 的逐项结果、entity cursor、has_more 与客户端保守清 Outbox 已落地；P0-2b 的阅读位置 Outbox、阅读时长账单和 Web 双计收敛已落地；P0-2c/2d 未接线。P0-3 的服务端连接面板、顶栏真实状态与 last-success 持久化已落地，桌面 Prep Studio 旧同步 tab 归 P0-4。P0-6 已实测 13：无旧 CF/Worker/KV 目录，13 即主库。其余模块仍不勾选。
+> 2026-11-30：P0-0a/0b 契约基线已落地，P0-0c 的 golden fixtures 与解析门禁已落地（服务端双向契约断言待各 API 落地时补）；P0-1a/1b 已落地（导出隔离、导入目标/LWW、服务端目标账户修正）；P0-1c 的显式目标账户 UI、混合包警告、混合包单测与演练清单已落地，真实 13 临时环境演练待走；P0-2a 的逐项结果、entity cursor、has_more 与客户端保守清 Outbox 已落地；P0-2b 的阅读位置 Outbox、阅读时长账单和 Web 双计收敛已落地；P0-2c/2d 未接线。P0-3 的服务端连接面板、顶栏真实状态与 last-success 持久化已落地。P0-4 已删除旧同步 Rust 运行时、legacy 命令、前端旧同步 UI、六位配对；push token 改名 `api_ingest_key_create`。P0-6 已实测 13：无旧 CF/Worker/KV 目录，13 即主库。其余模块仍不勾选。
 
 ### P1 · 听书模式（连播 + 睡眠定时）
 

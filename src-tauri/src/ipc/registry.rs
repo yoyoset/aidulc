@@ -264,86 +264,6 @@ pub const COMMANDS: &[CommandInfo] = &[
         desc: "撤销评分: 恢复词条评分前完整快照 (V3 三秒撤销后端支撑)",
     },
     CommandInfo {
-        path: "commands::sync_backend::sync_status",
-        domain: "同步",
-        desc: "同步状态 (V6 起按 user)",
-    },
-    CommandInfo {
-        path: "commands::sync_backend::sync_now",
-        domain: "同步",
-        desc: "立即同步(某 user, 先推后拉, V6)",
-    },
-    CommandInfo {
-        path: "commands::sync_backend::sync_pull_now",
-        domain: "同步",
-        desc: "拉取合并(某 user)",
-    },
-    CommandInfo {
-        path: "commands::sync_backend::sync_force_full",
-        domain: "同步",
-        desc: "F4: 强制全量重推(清 sync_state, 服务端数据被清后用)",
-    },
-    CommandInfo {
-        path: "commands::sync_backend::sync_backends_list",
-        domain: "同步",
-        desc: "L11: 后端列表(名称+URL+是否当前生效/已连接)",
-    },
-    CommandInfo {
-        path: "commands::sync_backend::sync_backend_add",
-        domain: "同步",
-        desc: "L11: 新增后端(只加列表不切换)",
-    },
-    CommandInfo {
-        path: "commands::sync_backend::sync_backend_switch",
-        domain: "同步",
-        desc: "切换后端(改当前生效 URL; endpoint_key 不匹配时下次同步全量重推)",
-    },
-    CommandInfo {
-        path: "commands::sync_backend::sync_backend_toggle",
-        domain: "同步",
-        desc: "M3 (UX5 #3): 勾选/取消某后端的「同步此后端」(当前主体×该后端一格)",
-    },
-    CommandInfo {
-        path: "commands::sync_backend::sync_backend_remove",
-        domain: "同步",
-        desc: "L11: 删除后端(不能删当前生效的)",
-    },
-    CommandInfo {
-        path: "commands::sync_backend::sync_auth_device",
-        domain: "同步",
-        desc: "V6: ROOT_SECRET/6 位码 换该 user 的 token (协议 v1)",
-    },
-    CommandInfo {
-        path: "commands::sync_backend::sync_connect_token",
-        domain: "同步",
-        desc: "用现成设备令牌 (手机配对链接里的 t=) 直接连接: 先联网验证再保存",
-    },
-    CommandInfo {
-        path: "commands::sync_backend::sync_make_code",
-        domain: "同步",
-        desc: "V6: 已登录 user 生成 6 位一次性码 (add-device/invite-user)",
-    },
-    CommandInfo {
-        path: "commands::sync_backend::sync_pair_qr",
-        domain: "同步",
-        desc: "P0-C: 手机扫码配对 —— 生成二维码 (独立 device token + worker url)",
-    },
-    CommandInfo {
-        path: "commands::sync_backend::sync_revoke_token",
-        domain: "同步",
-        desc: "P0-C: 踢掉配对设备 token (worker /v1/auth/revoke, 删后即失效)",
-    },
-    CommandInfo {
-        path: "commands::sync_backend::sync_disconnect",
-        domain: "同步",
-        desc: "V6: 断开该 user 的同步 (删该 user 的 token)",
-    },
-    CommandInfo {
-        path: "commands::sync_backend::sync_config_set",
-        domain: "同步",
-        desc: "配置 CF Worker 同步 (URL + token 存凭据库; 旧兼容面)",
-    },
-    CommandInfo {
         path: "commands::reader::bookmarks_list",
         domain: "阅读",
         desc: "书签列表(本书全部书签句子)",
@@ -563,7 +483,7 @@ pub const COMMANDS: &[CommandInfo] = &[
         desc: "设备令牌清单; 桌面端只回'仅服务端可用', 实现在 server/auth.rs",
     },
     CommandInfo {
-        path: "commands::server_only::api_pairing_create",
+        path: "commands::server_only::api_ingest_key_create",
         domain: "服务端",
         desc: "生成手机配对码 (reader) / 备料台推送令牌 (push); 实现在 server/auth.rs",
     },

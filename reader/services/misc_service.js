@@ -12,7 +12,6 @@
     // 2026-11-29 (Rev.2): 运行形态/模块声明; 公开能力只用于启动判定
     runtimeCapabilities() { return AiduBridge.invoke('runtime_capabilities'); },
     publicCapabilities() { return AiduBridge.publicCapabilities(); },
-    ensureWebLogin() { return AiduBridge.ensureWebLogin(); },
     // K11 (2026-08-14): 应用本体版本号——之前界面完全没有出口显示
     appVersion() { return AiduBridge.invoke('app_version'); },
     // D4 (2026-11-15): 检查更新 —— 只在用户点按钮时联网一次, 返回 {current, latest, newer, url}

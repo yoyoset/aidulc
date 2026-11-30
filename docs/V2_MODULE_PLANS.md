@@ -445,7 +445,7 @@ flowchart LR
 - **非目标**：不 drop 物理 `sync_state` 表或历史迁移；不批量吊销既有设备会话；不删除在线 AI/推书凭据。
 - **现状（静态）**：
   - 旧 CF 同步仍在：`commands/sync_backend.rs`、`server/dispatch_sync.rs`、`application/sync_service.rs`、`infrastructure/sync_v1_client.rs`、`domain/sync.rs`、`store/sync_state_repo.rs`。
-  - 新服六位配对仍在：`server/auth.rs::api_pairing_create`、`auth_http.rs` 登录第②步、`server/mod.rs` dispatch、`reader/views/admin/devices_section.js`、`reader/ipc/bridge.js::promptWebLogin`、`server/tests` helper。
+  - 新服六位配对仍在：`server/auth.rs::api_pairing_create`、`auth_http.rs` 登录第②步、`server/mod.rs` dispatch、`reader/views/admin/devices_section.js`、`reader/ipc/bridge.js::promptWebLogin`、`server/tests` helper（已在 P0-4 删除，push token 改名为 `api_ingest_key_create`）。
   - 前端旧同步 UI：`reader/views/settings/sync_tab.js`、`sync_connect.js`、`reader/services/sync_service.js`、`reader/core/sync_credential.js`。
 - **不变量**：
   1. 活跃代码无 legacy 同步符号；旧命令不可用且不静默成功。
@@ -457,7 +457,7 @@ flowchart LR
 |---|---|---|---|---|---|
 | **P0-4a** | 删除前端旧同步 UI/服务 | `reader/views/settings/sync_tab.js`、`sync_connect.js`、`reader/services/sync_service.js`、`reader/core/sync_credential.js`、`reader/index.html`、`reader/services/misc_service.js`、`reader/ipc/bridge.js`、`reader/tests/sync_credential.test.js`、`_smoke_views.mjs`、`_smoke_no_silent.mjs` | 移除 Worker URL/ROOT_SECRET/六位邀请码/多后端入口；`promptWebLogin` 删除六位码文案；保留 `remote_push_tab` | 前端 vitest；`node tests\_smoke_views.mjs`；grep 活跃路径无旧术语 | 先隐藏后删；可回退旧 UI |
 | **P0-4b** | 删除 Rust 旧同步运行时 | `commands/sync_backend.rs`、`server/dispatch_sync.rs`、`application/sync_service.rs`、`infrastructure/sync_v1_client.rs`、`domain/sync.rs`、`store/sync_state_repo.rs`；`main.rs`、`ipc/registry.rs`、`lib.rs`、`server/mod.rs`、`server/acl.rs`、`app_state.rs`、`services/config.rs`、`services/credentials.rs`、`Cargo.toml` 的 `qrcode` | 删 legacy invoke 命令/服务/CF 凭据函数；`config.toml` 未知字段 serde 忽略；`remote_server_url` 保留 | desktop/server 双 feature 编译；F29；旧命令 404/明确不可用；新同步回归 | 无 schema 迁移；回滚镜像即可 |
-| **P0-4c** | 删除新服六位配对 | `server/auth.rs`、`auth_http.rs`、`server/mod.rs`、`server/acl.rs`、`server/tests/`、`reader/views/admin/devices_section.js`、`reader/ipc/bridge.js` | 删 `api_pairing_create`、`PairingStore`、登录第②步；`devices_section` 只保留 push token；测试 helper 改为直接建 reader 会话 | 配对码不可创建/不可登录；push token 仍可用；既有会话不掉线；server tests 全绿 | 先停止生成，再删后端；可回退镜像 |
+| **P0-4c** | 删除新服六位配对 | `server/auth.rs`、`auth_http.rs`、`server/mod.rs`、`server/acl.rs`、`server/tests/`、`reader/views/admin/devices_section.js`、`reader/ipc/bridge.js` | 删 `PairingStore`、登录第②步；push token 入口改名 `api_ingest_key_create`；`devices_section` 只保留 push；测试 helper 改为直接 `reader_login` | 配对码不可创建/不可登录；push token 仍可用；既有会话不掉线；server tests 全绿 | 先停止生成，再删后端；可回退镜像 |
 | **P0-4d** | F29/基线/测试收口 | `ipc/registry.rs`、`scripts/file_size_baseline.json`、`scripts/check.ps1`、`server/tests`、`reader/tests` | 删除命令后同步 `path`；重新测量文件/函数/clippy；只降不升 | `.\scripts\check.ps1`；`cargo test --release -p aidulc -- --test-threads=1`；server feature | 基线按实测下调；不调高 |
 
 - **风险/回滚**：无 schema 迁移，回滚镜像即可恢复代码；旧凭据清理前必须完成备份与迁移核对。六位配对删除会影响手机登录路径，必须确认所有用户已用账户口令/PIN。
@@ -910,7 +910,7 @@ flowchart LR
 | P0-1 | 无公共 HTTP API；`.aidu-data` v3 导入/导出语义修正 | 文件版本不变；新增时间键可选；旧混合包显式确认 |
 | P0-2 | `/api/v1/sync` 请求加 `client_id`；响应加 `results/next_since/has_more` | 加法兼容；旧字段 `applied/rejected` 保留；旧服务端无 `results` 时保守不清批 |
 | P0-3 | 无 HTTP API；`aidulc:sync-state` 前端事件 | 字段只增；旧 UI 可回退 |
-| P0-4 | 删除 legacy `/api/invoke/sync_*` 与 `api_pairing_create` | 先移除 UI 调用；旧命令明确不可用，不静默成功 |
+| P0-4 | 删除 legacy `/api/invoke/sync_*` 与六位配对；push token 改为 `api_ingest_key_create` | 先移除 UI 调用；旧命令明确不可用，不静默成功 |
 | P1-1～P1-3 | 无新增公共 HTTP API | 播放状态机、定时器、设备偏好均在前端；阅读数据仍走 P0-2 |
 | P2-1 | 无新端点；list/open/chapter/media/upload 收紧权限 | 隐藏资源统一 404；先迁移活跃调用方，再移除 basePath 信任 |
 | P2-2 | catalog 改显式 DTO；新增 reader/admin detail；v42 | 移除内部字段属于收紧；先让唯一活跃书架切到 v1，再删 invoke 宽松投影 |

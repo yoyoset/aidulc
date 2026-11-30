@@ -40,51 +40,6 @@
     };
   }
 
-  // ---- Web 模式: 口令登录模态 (401 时自动弹出) ----
-  let _loginPromise = null;
-  function promptWebLogin() {
-    if (_loginPromise) return _loginPromise;
-    _loginPromise = new Promise((resolve) => {
-      const overlay = document.createElement('div');
-      overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.45);';
-      const box = document.createElement('div');
-      box.style.cssText = 'background:var(--md-sys-color-surface);color:var(--md-sys-color-on-surface);padding:24px;border-radius:16px;min-width:300px;box-shadow:0 8px 32px rgba(0,0,0,0.25);display:flex;flex-direction:column;gap:12px;';
-      box.innerHTML = '<h3 style="margin:0;font-size:18px;">aidulc 访问验证</h3><p style="margin:0;font-size:13px;opacity:0.8;">输入管理员口令 (AIDULC_AUTH_TOKEN), 或管理员给的 6 位手机配对码</p>';
-      const input = document.createElement('input');
-      input.type = 'password';
-      input.placeholder = '输入口令…';
-      input.style.cssText = 'padding:10px 12px;border-radius:8px;border:1px solid var(--md-sys-color-outline);background:transparent;color:inherit;font-size:14px;';
-      const err = document.createElement('div');
-      err.style.cssText = 'color:var(--md-sys-color-error);font-size:12px;min-height:16px;';
-      const btn = document.createElement('button');
-      btn.textContent = '登录';
-      btn.style.cssText = 'padding:10px;border:none;border-radius:8px;background:var(--md-sys-color-primary);color:var(--md-sys-color-on-primary);font-size:14px;cursor:pointer;';
-      const submit = async () => {
-        const res = await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token: input.value }),
-        });
-        if (res.ok) {
-          overlay.remove();
-          _loginPromise = null;
-          resolve(true);
-        } else if (res.status === 429) {
-          err.textContent = '尝试次数过多，请 10 分钟后再试';
-        } else {
-          err.textContent = '口令或配对码不正确，请重试';
-        }
-      };
-      btn.onclick = submit;
-      input.onkeydown = (e) => { if (e.key === 'Enter') submit(); };
-      box.append(input, err, btn);
-      overlay.appendChild(box);
-      document.body.appendChild(overlay);
-      input.focus();
-    });
-    return _loginPromise;
-  }
-
   // ---- Web 模式: 浏览器选择 .zip 上传导入书包 ----
   function pickZipAndUpload() {
     return new Promise((resolve) => {
@@ -216,12 +171,6 @@
     }
   }
 
-  /** 登录态确认 (仅 Web): auth_required 时先弹口令框, 避免每个请求都吃一次 401。 */
-  async function ensureWebLogin() {
-    if (isDesktop()) return true;
-    return promptWebLogin();
-  }
-
   async function invoke(cmd, args) {
     const core = getCore();
     if (!core) return webInvoke(cmd, args);
@@ -339,5 +288,5 @@
     restore: (userId, profileId, entry) => invoke('vocab_restore', { userId, profileId, entry }),
   };
 
-  global.AiduBridge = { invoke, listen, pickFiles, openPath, publicCapabilities, ensureWebLogin, library, bookpack, profiles, users, settings, reading, transfer, highlights, highlightTags, srs };
+  global.AiduBridge = { invoke, listen, pickFiles, openPath, publicCapabilities, library, bookpack, profiles, users, settings, reading, transfer, highlights, highlightTags, srs };
 })(window);

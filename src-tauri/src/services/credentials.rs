@@ -1,4 +1,4 @@
-//! services/credentials.rs —— 跨平台凭据存储 (M1: CF token / API key 永不落进 config.toml 与 WebView)
+//! services/credentials.rs —— 跨平台凭据存储 (在线 AI key / 备料台推送令牌永不落进 config.toml 与 WebView)
 //!
 //! - Windows: Windows Credential Manager (`keyring` crate)
 //! - Linux/Docker: 受限权限 JSON 文件 (`0600`, `$AIDULC_SECRETS_FILE` 或 `$DATA_DIR/secrets.json`),
@@ -7,9 +7,6 @@
 //! 失败策略: 无法访问时返回错误而不是静默用空 token (避免"以为已配置实际没配置")。
 
 const SERVICE: &str = "aidulc";
-const TOKEN_ACCOUNT: &str = "cf-worker-token";
-const TOKEN_ACCOUNT_PREFIX: &str = "cf-worker-token-user-";
-const SERVER_USER_ACCOUNT_PREFIX: &str = "cf-server-user-";
 // K3 (2026-08-11): 在线 AI 引擎 API key —— 不落明文、不进 config.toml
 const ONLINE_KEY_ACCOUNT: &str = "online-ai-key";
 /// Rev.2 §3.5 (2026-11-29): 备料台推送令牌 —— 不落 config.toml
@@ -146,163 +143,6 @@ mod backend {
     }
 }
 
-#[allow(dead_code)]
-pub fn save_cf_token(token: &str) -> Result<(), String> {
-    if token.is_empty() {
-        return Err("token 不能为空".into());
-    }
-    backend::set_secret(SERVICE, TOKEN_ACCOUNT, token, " token ")
-}
-
-#[allow(dead_code)]
-pub fn get_cf_token() -> Result<String, String> {
-    backend::get_secret(SERVICE, TOKEN_ACCOUNT, " token ")
-}
-
-// ---- V6 (2026-08-09): 按 user 分账 ----
-
-pub fn save_cf_token_for(user_id: &str, token: &str) -> Result<(), String> {
-    if token.is_empty() {
-        return Err("token 不能为空".into());
-    }
-    let account = format!("{TOKEN_ACCOUNT_PREFIX}{user_id}");
-    backend::set_secret(SERVICE, &account, token, " token ")
-}
-
-pub fn get_cf_token_for(user_id: &str) -> Result<String, String> {
-    let t0 = crate::store::now_ms_for_store();
-    let account = format!("{TOKEN_ACCOUNT_PREFIX}{user_id}");
-    let r = backend::get_secret(SERVICE, &account, " token ");
-    crate::infrastructure::log::info(
-        "keyring",
-        &format!(
-            "get_cf_token_for({user_id}) {}ms",
-            crate::store::now_ms_for_store() - t0
-        ),
-    );
-    r
-}
-
-pub fn delete_cf_token_for(user_id: &str) -> Result<(), String> {
-    let account = format!("{TOKEN_ACCOUNT_PREFIX}{user_id}");
-    backend::delete_secret(SERVICE, &account, " token ", false)
-}
-
-// ---- UX5 #3 (M3, 2026-08-13): token 按 (主体, 后端) 分账 ----
-
-fn fnv1a_hex(s: &str) -> String {
-    let mut h = 0xcbf29ce484222325u64;
-    for b in s.as_bytes() {
-        h ^= *b as u64;
-        h = h.wrapping_mul(0x100000001b3);
-    }
-    format!("{:016x}", h)
-}
-
-fn endpoint_account(user_id: &str, endpoint_key: &str) -> String {
-    format!(
-        "{TOKEN_ACCOUNT_PREFIX}{user_id}-{}",
-        fnv1a_hex(endpoint_key)
-    )
-}
-
-pub fn save_cf_token_for_endpoint(
-    user_id: &str,
-    endpoint_key: &str,
-    token: &str,
-) -> Result<(), String> {
-    if token.is_empty() {
-        return Err("token 不能为空".into());
-    }
-    backend::set_secret(
-        SERVICE,
-        &endpoint_account(user_id, endpoint_key),
-        token,
-        " token ",
-    )
-}
-
-pub fn get_cf_token_for_endpoint(user_id: &str, endpoint_key: &str) -> Result<String, String> {
-    backend::get_secret(SERVICE, &endpoint_account(user_id, endpoint_key), " token ")
-}
-
-pub fn delete_cf_token_for_endpoint(user_id: &str, endpoint_key: &str) -> Result<(), String> {
-    backend::delete_secret(
-        SERVICE,
-        &endpoint_account(user_id, endpoint_key),
-        " token ",
-        false,
-    )
-}
-
-pub fn migrate_cf_token_for(user_id: &str, endpoint_key: &str) -> Result<bool, String> {
-    if endpoint_key.is_empty() {
-        return Ok(false);
-    }
-    let old_account = format!("{TOKEN_ACCOUNT_PREFIX}{user_id}");
-    let old = backend::get_secret(SERVICE, &old_account, "老凭据")?;
-    if old.is_empty() {
-        return Ok(false);
-    }
-    save_cf_token_for_endpoint(user_id, endpoint_key, &old)?;
-    let _ = backend::delete_secret(SERVICE, &old_account, "老凭据", true);
-    Ok(true)
-}
-
-// ---- UX A1 (2026-08-11): 服务端 user_id ----
-
-pub fn save_server_user_for(user_id: &str, server_user_id: &str) -> Result<(), String> {
-    if server_user_id.is_empty() {
-        return Ok(());
-    }
-    let account = format!("{SERVER_USER_ACCOUNT_PREFIX}{user_id}");
-    backend::set_secret(SERVICE, &account, server_user_id, "服务端 user ")
-}
-
-pub fn get_server_user_for(user_id: &str) -> Result<String, String> {
-    let account = format!("{SERVER_USER_ACCOUNT_PREFIX}{user_id}");
-    backend::get_secret(SERVICE, &account, "服务端 user ")
-}
-
-fn server_user_account(user_id: &str, url: &str) -> String {
-    format!("{SERVER_USER_ACCOUNT_PREFIX}{user_id}-{}", fnv1a_hex(url))
-}
-
-pub fn save_server_user_for_endpoint(
-    user_id: &str,
-    url: &str,
-    server_user_id: &str,
-) -> Result<(), String> {
-    if server_user_id.is_empty() {
-        return Ok(());
-    }
-    backend::set_secret(
-        SERVICE,
-        &server_user_account(user_id, url),
-        server_user_id,
-        "服务端 user ",
-    )
-}
-
-pub fn get_server_user_for_endpoint(user_id: &str, url: &str) -> Result<String, String> {
-    backend::get_secret(SERVICE, &server_user_account(user_id, url), "服务端 user ")
-}
-
-#[allow(dead_code)]
-pub fn delete_server_user_for_endpoint(user_id: &str, url: &str) -> Result<(), String> {
-    backend::delete_secret(
-        SERVICE,
-        &server_user_account(user_id, url),
-        "服务端 user ",
-        true,
-    )
-}
-
-#[allow(dead_code)]
-pub fn delete_cf_token() -> Result<(), String> {
-    backend::delete_secret(SERVICE, TOKEN_ACCOUNT, " token ", true)
-}
-
 // ---- K3 (2026-08-11): 在线 AI 引擎 API key ----
 
 pub fn save_online_key(key: &str) -> Result<(), String> {
@@ -348,23 +188,4 @@ pub fn online_key_hint() -> Option<String> {
     let chars: Vec<char> = key.chars().collect();
     let tail: String = chars[chars.len().saturating_sub(4)..].iter().collect();
     Some(format!("••••{tail}"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn empty_token_rejected() {
-        assert!(save_cf_token("").is_err());
-    }
-
-    #[test]
-    fn save_get_delete_roundtrip() {
-        let _ = delete_cf_token();
-        save_cf_token("test-token-123").expect("保存应成功");
-        assert_eq!(get_cf_token().unwrap(), "test-token-123");
-        delete_cf_token().expect("删除应成功");
-        assert_eq!(get_cf_token().unwrap(), "", "删除后应返回空 (未配置)");
-    }
 }

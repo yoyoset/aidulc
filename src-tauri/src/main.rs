@@ -1,8 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use aidulc::{
-    application, commands, infrastructure, ipc, jobs, services, store, AppServices, DataPaths,
-    PrepConfig, PrepState,
+    application, commands, infrastructure, ipc, jobs, services, store, DataPaths, PrepConfig,
+    PrepState,
 };
 use std::sync::Mutex;
 use tauri::Manager;
@@ -445,14 +445,6 @@ fn app_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         commands::vocab::vocab_common_preview, commands::vocab::vocab_remove_common,
         commands::vocab::vocab_backlog_preview, commands::vocab::vocab_backlog_spread,
         commands::srs::srs_preview, commands::srs::srs_grade, commands::srs::vocab_restore,
-        commands::sync_backend::sync_status, commands::sync_backend::sync_now,
-        commands::sync_backend::sync_pull_now, commands::sync_backend::sync_force_full,
-        commands::sync_backend::sync_backends_list, commands::sync_backend::sync_backend_add,
-        commands::sync_backend::sync_backend_switch, commands::sync_backend::sync_backend_toggle,
-        commands::sync_backend::sync_backend_remove, commands::sync_backend::sync_auth_device, commands::sync_backend::sync_connect_token,
-        commands::sync_backend::sync_make_code, commands::sync_backend::sync_pair_qr,
-        commands::sync_backend::sync_revoke_token, commands::sync_backend::sync_disconnect,
-        commands::sync_backend::sync_config_set,
         commands::reader::bookmarks_list,
         commands::log::log_from_frontend, commands::log::log_path,
         commands::jobs::start_prep_job, commands::jobs::batch_start, commands::jobs::batch_import,
@@ -490,7 +482,7 @@ fn app_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         commands::misc::gpu_kill_process, commands::misc::dict_base_import_file,
         commands::misc::dict_base_stats, commands::misc::dict_base_sources_list,
         commands::misc::dict_base_source_delete,
-        commands::server_only::api_token_list, commands::server_only::api_pairing_create,
+        commands::server_only::api_token_list, commands::server_only::api_ingest_key_create,
         commands::server_only::api_token_revoke,
         commands::remote_push::remote_push_config_get,
         commands::remote_push::remote_push_config_set,
@@ -552,10 +544,6 @@ fn main() {
     // 用户在处理台点"继续"才重启, 与"暂停→继续"同一语义。
     let recover_queue = recover_job_queue(&db);
 
-    let svc = AppServices {
-        cf_worker_url: Mutex::new(cfg.cf_worker_url.clone()),
-    };
-
     let prep_cfg = PrepConfig {
         prep_path,
         out_dir,
@@ -574,7 +562,6 @@ fn main() {
             migration: migration.clone(),
             data_root_missing,
         })
-        .manage(svc)
         .manage(PrepState {
             child: Mutex::new(None),
             running_job: Mutex::new(None),

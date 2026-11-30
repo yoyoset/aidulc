@@ -40,15 +40,11 @@ fn temp_state_with(name: &str, auth: Option<&str>, audio_aac: bool) -> Arc<Serve
             out_dir: root.join("books"),
             ffmpeg: PathBuf::new(),
         },
-        svc: AppServices {
-            cf_worker_url: std::sync::Mutex::new(String::new()),
-        },
         bookpack_cache: infrastructure::bookpack_cache::BookpackCache::new(),
         auth_token: auth.map(|s| s.to_string()),
         events_tx,
         trust_proxy: false,
         login_limiter: std::sync::Mutex::new(auth::RateLimiter::default()),
-        pairings: std::sync::Mutex::new(auth::PairingStore::default()),
         ai_limiter: std::sync::Mutex::new(auth::RateLimiter::default()),
         audio_aac,
         transcode_sem: Arc::new(tokio::sync::Semaphore::new(1)),
@@ -193,43 +189,28 @@ async fn bootstrap_login_issues_admin_device_token() {
     assert_eq!(body["data"]["modules"][0], "bookshelf");
 }
 
-/// 管理员发 reader 配对码并登录 → (配对码, reader Cookie)
-async fn issue_reader_pairing(app: Router) -> (String, String) {
-    let (admin_cookie, _) = admin_login(app.clone()).await;
-    let (st, body, _) = call(
-        app.clone(),
-        Method::POST,
-        "/api/invoke/api_pairing_create",
-        json!({ "name": "妈妈的 iPhone", "scope": "reader", "userId": "kid" }),
-        None,
-        Some(&admin_cookie),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK, "{body}");
-    assert_eq!(body["data"]["kind"], "pairing_code");
-    let code = body["data"]["code"].as_str().unwrap().to_string();
-    assert_eq!(code.len(), 6);
-
+/// 直接用 kid 的账户口令登录 → reader Cookie（六位配对码已退役）。
+async fn reader_login(app: Router) -> String {
     let (st, body, headers) = call(
         app,
         Method::POST,
         "/api/auth/login",
-        json!({ "token": code }),
+        json!({ "username": "kid", "password": "123456" }),
         None,
         None,
     )
     .await;
-    assert_eq!(st, StatusCode::OK, "配对码登录失败: {body}");
+    assert_eq!(st, StatusCode::OK, "reader 登录失败: {body}");
     assert_eq!(body["data"]["scope"], "reader");
-    (code, cookie_from(&headers))
+    cookie_from(&headers)
 }
 
 #[tokio::test]
-async fn pairing_code_issues_reader_token() {
+async fn reader_login_issues_reader_token() {
     let state = temp_state("reader_scope", Some("boot-secret"));
     init_reader(&state, "kid", "kid", "123456");
     let app = router(&state);
-    let (_, reader_cookie) = issue_reader_pairing(app.clone()).await;
+    let reader_cookie = reader_login(app.clone()).await;
     let (_, body, _) = call(
         app,
         Method::POST,
@@ -247,7 +228,7 @@ async fn reader_cannot_change_online_config() {
     let state = temp_state("reader_403", Some("boot-secret"));
     init_reader(&state, "kid", "kid", "123456");
     let app = router(&state);
-    let (_, reader_cookie) = issue_reader_pairing(app.clone()).await;
+    let reader_cookie = reader_login(app.clone()).await;
     // DoD: reader 令牌调 online_config_set 必须 403
     let (st, body, _) = call(
         app,
@@ -263,24 +244,6 @@ async fn reader_cannot_change_online_config() {
 }
 
 #[tokio::test]
-async fn pairing_code_is_single_use() {
-    let state = temp_state("pairing_once", Some("boot-secret"));
-    init_reader(&state, "kid", "kid", "123456");
-    let app = router(&state);
-    let (code, _) = issue_reader_pairing(app.clone()).await;
-    let (st, _, _) = call(
-        app,
-        Method::POST,
-        "/api/auth/login",
-        json!({ "token": code }),
-        None,
-        None,
-    )
-    .await;
-    assert_eq!(st, StatusCode::UNAUTHORIZED, "同一配对码不能登录两次");
-}
-
-#[tokio::test]
 async fn push_token_can_probe_but_not_read() {
     let state = temp_state("push_scope", Some("boot-secret"));
     let app = router(&state);
@@ -288,7 +251,7 @@ async fn push_token_can_probe_but_not_read() {
     let (st, body, _) = call(
         app.clone(),
         Method::POST,
-        "/api/invoke/api_pairing_create",
+        "/api/invoke/api_ingest_key_create",
         json!({ "name": "3060 备料台", "scope": "push" }),
         None,
         Some(&admin_cookie),
@@ -330,7 +293,7 @@ async fn revoked_device_gets_401_and_others_survive() {
     let (_, body, _) = call(
         app.clone(),
         Method::POST,
-        "/api/invoke/api_pairing_create",
+        "/api/invoke/api_ingest_key_create",
         json!({ "name": "旧手机", "scope": "push" }),
         None,
         Some(&admin_cookie),
@@ -550,7 +513,7 @@ pub(super) async fn push_token(app: Router) -> String {
     let (st, body, _) = call(
         app,
         Method::POST,
-        "/api/invoke/api_pairing_create",
+        "/api/invoke/api_ingest_key_create",
         json!({ "name": "备料台", "scope": "push" }),
         None,
         Some(&admin_cookie),

@@ -1,22 +1,22 @@
 //! application/users_service.rs —— 删除空用户 (身份模型 V1, 2026-08-14)
 //!
-//! 只允许删除"空用户": 该 user_id 在 7 张数据表里都没有任何行才允许删;
+//! 只允许删除"空用户": 该 user_id 在 6 张数据表里都没有任何行才允许删;
 //! 且至少保留一个用户 (不能删到 0 个)。users 表本身的唯一写者仍是 users_repo,
 //! 这里只做跨表只读校验 (COUNT), 命中哪张表就用人话报哪张。
+//! 物理 sync_state 表为历史迁移保留, 但不再阻挡删除空用户（P0-4）。
 
 use crate::infrastructure::lock::MutexExt;
 use crate::store::{users_repo::UsersRepo, Db};
 
-/// 7 张需要"名下无数据"校验的表: (表名, 人话表名)。人话表名用于错误信息,
+/// 需要"名下无数据"校验的表: (表名, 人话表名)。人话表名用于错误信息,
 /// 不把英文表名暴露给用户。
-const DATA_TABLES: [(&str, &str); 7] = [
+const DATA_TABLES: [(&str, &str); 6] = [
     ("vocab", "生词"),
     ("dictionary", "词典"),
     ("highlights", "摘录"),
     ("reading_state", "阅读进度"),
     ("reading_daily", "阅读时长"),
     ("reader_settings", "阅读器设置"),
-    ("sync_state", "同步状态"),
 ];
 
 /// 删除空用户: 最后剩下的一个用户不能删; 名下任一数据表有行也不能删。

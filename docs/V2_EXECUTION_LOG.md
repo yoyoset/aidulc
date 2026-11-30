@@ -248,4 +248,23 @@ scripts\sync_schema.ps1 -Verify
 - `sync_engine` 把 last success 持久化到 IndexedDB `sync:last`，冷启动可恢复。
 - 未完成：桌面 Prep Studio 的旧“同步与数据”tab 仍在，归 P0-4 原子删除。
 
+## P0-4 旧同步运行时与六位配对退役（2026-11-30）
+
+- 删除 Rust 旧同步：`commands/sync_backend.rs`、`application/sync_service.rs`、
+  `server/dispatch_sync.rs`、`infrastructure/sync_v1_client.rs`、`domain/sync.rs`、
+  `store/sync_state_repo.rs`；`main.rs` 命令注册、`ipc/registry.rs` 清单、`lib.rs` 模块同步删除。
+- 删除 `AppServices.cf_worker_url`、`Config.cf_worker_url/cf_namespace/sync_backends/SyncBackend`、
+  CF token 凭据函数、`qrcode` 依赖；物理 `sync_state` 表保留给历史迁移，但移出
+  `users_service::DATA_TABLES`，不再阻挡删除空用户。
+- 六位配对：删除 `PairingStore`、登录第②步、`api_pairing_create` 读者分支；push token
+  入口改名 `api_ingest_key_create`；`devices_section` 只保留备料台推送；
+  server tests 改为 `reader_login` 直接账户登录。
+- 前端：删除 `services/sync_service.js`、`core/sync_credential.js`、
+  `views/settings/{sync_tab,sync_connect}.js` 与对应 vitest；`settings_view` 移除
+  “同步与数据”tab；`bridge` 移除旧口令/配对弹窗；`_smoke_views`/`_smoke_no_silent`
+  删除旧同步断言。
+- 验证：桌面 `cargo test` **389 passed / 1 ignored**；server 集成 **31 passed**；
+  `cargo test ... every_frontend_invoke_is_registered` 通过；`_smoke_views` 与
+  `_smoke_no_silent` 均 exit 0；vitest 257 passed（P0-4 前最后全量）。
+
 

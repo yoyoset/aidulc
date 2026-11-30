@@ -38,7 +38,7 @@
           '当前未启用鉴权 (AIDULC_AUTH_TOKEN 未设置): 任何能访问这台服务器的人都能改数据。接入公网前必须先设置口令。'));
       }
       form.appendChild(el('div', 'settings-hint',
-        '手机: 生成一个配对码, 在手机的登录框里输入即可 (10 分钟内有效, 只能用一次)。备料台: 生成推送令牌, 填到备料电脑的设置里。'));
+        '备料台: 生成推送令牌, 填到备料电脑的设置里。手机/阅读设备请直接用账户口令或 PIN 登录。'));
 
       // ---- 生成区 ----
       const genRow = el('div', 'prep-row');
@@ -46,7 +46,7 @@
       nameInput.type = 'text';
       nameInput.placeholder = '设备名 (如 妈妈的 iPhone)';
       const scopeSel = el('select', 'prep-select');
-      [['reader', '阅读设备'], ['push', '备料台推送']].forEach(([v, l]) => {
+      [['push', '备料台推送']].forEach(([v, l]) => {
         const o = el('option', null, l);
         o.value = v;
         scopeSel.appendChild(o);
@@ -62,7 +62,7 @@
       genBtn.onclick = () => {
         genBtn.disabled = true;
         result.innerHTML = '';
-        AiduBridge.invoke('api_pairing_create', {
+        AiduBridge.invoke('api_ingest_key_create', {
           name: nameInput.value.trim(),
           scope: scopeSel.value,
         }).then((res) => {
@@ -71,15 +71,7 @@
             return;
           }
           const d = res.data || {};
-          if (d.kind === 'pairing_code') {
-            result.appendChild(el('div', 'settings-hint', '配对码 (10 分钟内有效, 只能用一次):'));
-            const code = el('div', 'devices-code', d.code);
-            result.appendChild(code);
-            const copy = el('button', 'btn-small', '复制配对码');
-            copy.onclick = () => this._copy(d.code, copy);
-            result.appendChild(copy);
-            result.appendChild(el('div', 'settings-hint', '手机打开 aidulc 网址 → 在登录框输入这 6 位数字。'));
-          } else if (d.kind === 'token') {
+          if (d.kind === 'token') {
             const warn = el('div', 'settings-hint settings-warn',
               '推送令牌只显示这一次: 关掉/刷新后无法再查看, 丢了就吊销后重新生成。');
             result.appendChild(warn);

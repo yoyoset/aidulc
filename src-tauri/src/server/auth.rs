@@ -32,7 +32,7 @@ const COOKIE_NAME: &str = "aidulc_token";
 const COOKIE_MAX_AGE: i64 = 60 * 60 * 24 * 30;
 pub const LOGIN_WINDOW_MS: i64 = 10 * 60 * 1000;
 pub const LOGIN_MAX_ATTEMPTS: i64 = 10;
-pub const PAIRING_TTL_MS: i64 = 10 * 60 * 1000;
+
 pub(super) const MIN_PASSWORD_LEN: usize = 6;
 
 /// 鉴权后注入请求的调用者身份。**唯一可信的用户身份来源**。
@@ -153,46 +153,6 @@ impl RateLimiter {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct PendingPairing {
-    pub user_id: String,
-    pub name: String,
-    pub scope: Scope,
-    pub expires_at: i64,
-}
-
-#[derive(Debug, Default)]
-pub struct PairingStore {
-    pending: HashMap<String, PendingPairing>,
-}
-
-impl PairingStore {
-    /// 生成一次性 6 位配对码; 同一时刻不重复。过期项顺手清理。
-    pub fn create(&mut self, user_id: String, name: String, scope: Scope, now: i64) -> String {
-        self.pending.retain(|_, p| p.expires_at > now);
-        loop {
-            let code = random_digits(6);
-            if !self.pending.contains_key(&code) {
-                self.pending.insert(
-                    code.clone(),
-                    PendingPairing {
-                        user_id,
-                        name,
-                        scope,
-                        expires_at: now + PAIRING_TTL_MS,
-                    },
-                );
-                return code;
-            }
-        }
-    }
-
-    /// 取走 (单次使用); 过期/不存在 → None。
-    pub fn take(&mut self, code: &str, now: i64) -> Option<PendingPairing> {
-        self.pending.remove(code).filter(|p| p.expires_at > now)
-    }
-}
-
 // ---- 随机数 / 摘要 / 恒定时间比较 ----
 
 fn random_bytes(len: usize) -> Result<Vec<u8>, String> {
@@ -204,17 +164,6 @@ fn random_bytes(len: usize) -> Result<Vec<u8>, String> {
 pub fn random_hex(len: usize) -> Result<String, String> {
     let bytes = random_bytes(len)?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
-}
-
-/// 6 位数字配对码。模偏差在 1e6 空间里可忽略, 且配合 10 次/10 分钟限流与 10 分钟 TTL。
-fn random_digits(n: usize) -> String {
-    let bytes = random_bytes(n * 2).unwrap_or_else(|_| vec![7u8; n * 2]);
-    let mut out = String::with_capacity(n);
-    for chunk in bytes.chunks(2).take(n) {
-        let v = u16::from_le_bytes([chunk[0], *chunk.get(1).unwrap_or(&0)]) as u32;
-        out.push(char::from_digit(v % 10, 10).unwrap_or('0'));
-    }
-    out
 }
 
 pub fn hash_token(raw: &str) -> String {
@@ -485,7 +434,7 @@ pub(super) fn unauthorized(message: &str) -> Response {
 
 /// 管理页「设备与令牌」的发码入口。
 /// 函数名与前端 invoke 名一致 —— F29 门禁按 COMMANDS.path 最后一段反查 Rust 函数。
-pub fn api_pairing_create(
+pub fn api_ingest_key_create(
     state: &ServerState,
     name: &str,
     scope: Scope,
@@ -506,24 +455,8 @@ pub fn api_pairing_create(
             "scope": scope.as_str(),
         }));
     }
-    let label = if name.trim().is_empty() {
-        "阅读设备"
-    } else {
-        name.trim()
-    };
-    let now = crate::store::now_ms_for_store();
-    let code = state
-        .pairings
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .create(user_id.to_string(), label.to_string(), scope, now);
-    Ok(serde_json::json!({
-        "kind": "pairing_code",
-        "code": code,
-        "expires_at": now + PAIRING_TTL_MS,
-        "scope": scope.as_str(),
-        "user_id": user_id,
-    }))
+    let _ = user_id;
+    Err("六位配对码已退役，请用账户口令/PIN 登录".into())
 }
 
 pub fn api_token_list(state: &ServerState) -> serde_json::Value {
@@ -579,20 +512,6 @@ mod tests {
         assert!(
             r.check("ip", 1000 + LOGIN_WINDOW_MS + 1),
             "成功登录清空计数"
-        );
-    }
-
-    #[test]
-    fn pairing_code_is_single_use_and_expires() {
-        let mut p = PairingStore::default();
-        let code = p.create("me".into(), "手机".into(), Scope::Reader, 1000);
-        assert_eq!(code.len(), 6);
-        assert_eq!(p.take(&code, 1000).unwrap().user_id, "me");
-        assert!(p.take(&code, 1000).is_none(), "配对码只能用一次");
-        let code2 = p.create("me".into(), "手机".into(), Scope::Reader, 1000);
-        assert!(
-            p.take(&code2, 1000 + PAIRING_TTL_MS + 1).is_none(),
-            "过期后不可用"
         );
     }
 

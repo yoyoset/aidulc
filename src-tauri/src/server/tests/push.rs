@@ -90,7 +90,7 @@ async fn push_is_idempotent_and_replaces_in_place() {
         "push 令牌不能读阅读数据: {list}"
     );
 
-    let (_, reader_cookie) = issue_reader_pairing(app.clone()).await;
+    let reader_cookie = reader_login(app.clone()).await;
     let req = Request::builder()
         .method(Method::GET)
         .uri("/api/v1/books")

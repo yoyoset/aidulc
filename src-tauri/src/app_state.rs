@@ -2,11 +2,6 @@
 
 use std::sync::Mutex;
 
-/// 应用级服务 (跨命令共享; I-C: 配置可运行时更新)
-pub struct AppServices {
-    pub cf_worker_url: Mutex<String>,
-}
-
 /// 备料台任务状态: 串行队列
 pub struct PrepState {
     pub child: Mutex<Option<std::process::Child>>,

@@ -168,11 +168,10 @@ mod tests {
             "profile_upsert",
             "profile_delete",
             "dict_base_source_delete",
-            "sync_backend_add",
             "transfer_import",
             "wizard_reset",
             "api_token_list",
-            "api_pairing_create",
+            "api_ingest_key_create",
         ] {
             assert!(!is_allowed(Scope::Reader, cmd), "reader 不应能调 {cmd}");
             assert!(!is_allowed(Scope::Push, cmd), "push 不应能调 {cmd}");

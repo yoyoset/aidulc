@@ -17,7 +17,7 @@ pub fn api_token_list() -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn api_pairing_create(name: String, scope: String) -> Result<Value, String> {
+pub fn api_ingest_key_create(name: String, scope: String) -> Result<Value, String> {
     let _ = (name, scope);
     Err(NOT_SERVER.into())
 }

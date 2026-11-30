@@ -1,8 +1,8 @@
 //! bin/aidulc_server.rs —— 13 Docker 服务端入口 (无 Tauri / 无 GPU 依赖)
 
-use aidulc::{infrastructure, server, services, store, AppServices, DataPaths, PrepConfig};
+use aidulc::{infrastructure, server, store, DataPaths, PrepConfig};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use tokio::sync::broadcast;
 
 fn env_path(key: &str, default: &str) -> PathBuf {
@@ -89,7 +89,6 @@ async fn main() {
     let _ = store::dict_repo::DictRepo::new(&db).cleanup_failed_entries();
     let _ = store::dict_base_repo::DictBaseRepo::new(&db).cleanup_failed_entries();
 
-    let cfg = services::config::Config::load(&data_dir);
     let out_dir = env_path("AIDULC_OUT", &data_dir.join("books").to_string_lossy());
     let _ = std::fs::create_dir_all(&out_dir);
     let ffmpeg = env_path("AIDULC_FFMPEG", "ffmpeg");
@@ -134,15 +133,11 @@ async fn main() {
             out_dir,
             ffmpeg,
         },
-        svc: AppServices {
-            cf_worker_url: Mutex::new(cfg.cf_worker_url.clone()),
-        },
         bookpack_cache: infrastructure::bookpack_cache::BookpackCache::new(),
         auth_token,
         events_tx,
         trust_proxy,
         login_limiter: std::sync::Mutex::new(server::auth::RateLimiter::default()),
-        pairings: std::sync::Mutex::new(server::auth::PairingStore::default()),
         ai_limiter: std::sync::Mutex::new(server::auth::RateLimiter::default()),
         audio_aac,
         transcode_sem: Arc::new(tokio::sync::Semaphore::new(1)),

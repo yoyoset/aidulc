@@ -1,4 +1,4 @@
-//! `/api/v1` 阅读/生词/查词/代调 AI 集成测试 (Rev.2 Phase 4)
+//! `/api/v1` 闃呰/鐢熻瘝/鏌ヨ瘝/浠ｈ皟 AI 闆嗘垚娴嬭瘯 (Rev.2 Phase 4)
 
 use super::*;
 use axum::body::Body;
@@ -10,7 +10,7 @@ use tower::ServiceExt;
 async fn v1_reading_and_vocab_roundtrip() {
     let state = temp_state("v1_data", Some("boot-secret"));
     let app = router(&state);
-    let (_, reader_cookie) = issue_reader_pairing(app.clone()).await;
+    let reader_cookie = reader_login(app.clone()).await;
 
     let (st, body, _) = call(
         app.clone(),
@@ -64,14 +64,14 @@ async fn v1_reading_and_vocab_roundtrip() {
         .iter()
         .filter_map(|v| v["lemma"].as_str())
         .collect();
-    assert!(words.contains(&"reticent"), "词表应含新词: {words:?}");
+    assert!(words.contains(&"reticent"), "璇嶈〃搴斿惈鏂拌瘝: {words:?}");
 }
 
 #[tokio::test]
 async fn v1_dict_lookup_without_ai_is_503() {
     let state = temp_state("v1_dict", Some("boot-secret"));
     let app = router(&state);
-    let (_, reader_cookie) = issue_reader_pairing(app.clone()).await;
+    let reader_cookie = reader_login(app.clone()).await;
     let (st, body, _) = call(
         app,
         Method::POST,
@@ -89,7 +89,7 @@ async fn v1_dict_lookup_without_ai_is_503() {
 async fn v1_ai_chat_scope_and_permission() {
     let state = temp_state("v1_ai", Some("boot-secret"));
     let app = router(&state);
-    let (_, reader_cookie) = issue_reader_pairing(app.clone()).await;
+    let reader_cookie = reader_login(app.clone()).await;
     let (st, body, _) = call(
         app.clone(),
         Method::POST,
@@ -99,9 +99,9 @@ async fn v1_ai_chat_scope_and_permission() {
         Some(&reader_cookie),
     )
     .await;
-    assert_eq!(st, StatusCode::FORBIDDEN, "reader 不能代调 AI: {body}");
+    assert_eq!(st, StatusCode::FORBIDDEN, "reader 涓嶈兘浠ｈ皟 AI: {body}");
 
-    // push 令牌作用域够, 但默认未开启「整本在线外发」→ 403 而不是偷偷花钱
+    // push 令牌作用域够，但默认未开启「整本在线外发」→ 403 而不是偷偷花钱
     let token = push_token(app.clone()).await;
     let req = Request::builder()
         .method(Method::POST)

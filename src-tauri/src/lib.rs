@@ -18,7 +18,6 @@ pub mod application {
     pub mod sample_book;
     #[cfg(feature = "desktop")]
     pub mod standardize_task;
-    pub mod sync_service;
     pub mod sync_v2_service;
     pub mod transfer_service;
     pub mod users_service;
@@ -47,7 +46,6 @@ pub mod commands {
     pub mod server_only;
     pub mod snapshot;
     pub mod srs;
-    pub mod sync_backend;
     pub mod timing;
     pub mod update;
     pub mod vocab;
@@ -59,7 +57,6 @@ pub mod domain {
     pub mod bookpack;
     pub mod runtime_profile;
     pub mod srs;
-    pub mod sync;
     pub mod vocab;
 }
 
@@ -88,7 +85,6 @@ pub mod store {
     pub mod sessions_repo;
     pub mod settings_repo;
     pub mod store_mod;
-    pub mod sync_state_repo;
     pub mod sync_tombstones_repo;
     pub mod timing_repo;
     pub mod users_repo;
@@ -118,7 +114,6 @@ pub mod infrastructure {
     pub mod model_store {
         pub mod scan;
     }
-    pub mod sync_v1_client;
     pub mod tts_daemon;
     pub mod update_check;
 }
@@ -132,4 +127,4 @@ pub mod ipc {
 #[cfg(feature = "server")]
 pub mod server;
 
-pub use app_state::{AppServices, DataPaths, PrepConfig, PrepState};
+pub use app_state::{DataPaths, PrepConfig, PrepState};

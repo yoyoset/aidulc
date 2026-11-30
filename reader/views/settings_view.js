@@ -43,7 +43,6 @@
       const systemPane = addTab('system', '系统与书库');
       const readingPane = addTab('reading', '阅读显示');
       const learningPane = addTab('learning', '学习档案');
-      const syncPane = addTab('sync', '同步与数据');
       // 2026-11-29 (Rev.2 §3.5): 备料台推送到 13
       const pushPane = addTab('push', '服务器推送');
       // J9 (2026-08-11): 五个 tab 定名 —— 模型中心并入依赖成为「模型与依赖」
@@ -68,14 +67,13 @@
       settingsLayout.append(tabbar, panes);
       wrap.appendChild(settingsLayout);
 
-      // 治理 (2026-08-13, docs/archive/GOAL_2026-08-13_FILESIZE.md): 5 个 tab 的渲染逻辑已拆到
-      // reader/views/settings/*.js (system_tab.js/models_tab.js/sync_tab.js/
-      // profiles_tab.js/reading_tab.js), 原来 889 行的巨型 render() 现在只做 tab 骨架 + 分发。
+      // 治理 (2026-08-13, docs/archive/GOAL_2026-08-13_FILESIZE.md): 各 tab 的渲染逻辑已拆到
+      // reader/views/settings/*.js。旧“同步与数据”tab 已在 P0-4 退役；服务端连接状态
+      // 在「我的 → 热备与迁移」的 ConnectionPanel。
       new global.SettingsSystemTab().render(systemPane, this.store);
       if (global.SettingsAppModeSection) new global.SettingsAppModeSection().render(systemPane);
       new global.SettingsModelsCompSec().render(modelsPane);
       new global.SettingsProfilesTab().render(learningPane);
-      new global.SettingsSyncTab().render(syncPane);
       if (global.SettingsRemotePushTab) new global.SettingsRemotePushTab().render(pushPane);
       new global.SettingsReadingTab().render(readingPane);
 

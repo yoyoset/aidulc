@@ -395,3 +395,13 @@ scripts\sync_schema.ps1 -Verify
 - `bookRemove` 补删 `bookpack:<id>`，释放后不会出现"删了还能打开"。
 - 未完成：离线 manifest v2（expected/missing/hash/staging 状态机）、按 user_id 命名空间、
   详情抽屉与离线状态 UI —— 这些仍是 P2-5 剩余工作。
+
+## P2-3 入库元数据统一（2026-12-01）
+
+- 新增 `application/book_ingest_service.rs`：`PackDeclared` 统一解析 bookpack 的
+  `sourceLanguage/targetLanguage/author/tags`（兼容 snake_case、trim、去空），
+  `apply_declared` 只写声明里真实存在的字段（旧包缺字段保持原值，不猜）。
+- 网页上传 `register_uploaded_zip` 不再硬编码 `en/zh-CN`：与 PUT 推书共用同一份解析，
+  并补写 tags/author/pack_size（此前上传书这些字段全空）。
+- 推书 `PushMeta::merge_pack` 改为复用 `PackDeclared`，两条路径的键名/去空白规则只有一份。
+- 验证：`book_ingest_service` 单测 2 项；`server::` **35 passed**（push 幂等/替换仍通过）。

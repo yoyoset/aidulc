@@ -226,35 +226,23 @@ impl PushMeta {
     }
 
     /// 合并 bookpack.json 里的可选声明 (包内声明弱于请求头, 只在缺项时补)。
+    /// P2-3: 与网页上传共用 `PackDeclared` 的键名/去空白规则, 两条入库路径不再各解析一套。
     fn merge_pack(&mut self, text: &str) {
         let Ok(v) = serde_json::from_str::<Value>(text) else {
             return;
         };
-        let get = |keys: &[&str]| -> Option<String> {
-            keys.iter()
-                .find_map(|k| v.get(*k).and_then(|x| x.as_str()))
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-        };
+        let d = crate::application::book_ingest_service::PackDeclared::from_bookpack(&v);
         if self.source_language.is_none() {
-            self.source_language =
-                get(&["sourceLanguage", "source_language"]).map(|s| s.to_lowercase());
+            self.source_language = d.source_language;
         }
         if self.target_language.is_none() {
-            self.target_language = get(&["targetLanguage", "target_language"]);
+            self.target_language = d.target_language;
         }
         if self.author.is_none() {
-            self.author = get(&["author"]);
+            self.author = d.author;
         }
         if self.tags.is_empty() {
-            if let Some(arr) = v.get("tags").and_then(|x| x.as_array()) {
-                self.tags = arr
-                    .iter()
-                    .filter_map(|x| x.as_str())
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty())
-                    .collect();
-            }
+            self.tags = d.tags;
         }
     }
 

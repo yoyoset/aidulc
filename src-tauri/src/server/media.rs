@@ -308,27 +308,36 @@ fn register_uploaded_zip(
         .and_then(|i| i.as_str())
         .unwrap_or("default")
         .to_string();
+    // P2-3: 网页上传与 PUT 推书读同一组 bookpack 声明 (语种/标签/作者), 不再硬编码 en/zh-CN。
+    let declared = crate::application::book_ingest_service::PackDeclared::from_bookpack(&bookpack);
+    let edition_id = format!("synthetic-source-{new_id}");
 
     crate::application::library_service::register_book(
         &state.db,
-        format!("synthetic-source-{new_id}"),
+        edition_id.clone(),
         &pack_dir.to_string_lossy(),
         String::new(),
         new_id.clone(),
         profile_id,
-        "en".into(),
-        "zh-CN".into(),
+        declared.source_language(),
+        declared.target_language(),
         None,
         None,
         None,
     )
     .ok_or("登记书失败(bookpack.json 缺少必要字段)")?;
+    crate::application::book_ingest_service::apply_declared(&state.db, &edition_id, &declared)
+        .map_err(|e| format!("写入书包元数据失败: {e}"))?;
+    let size = crate::application::catalog_service::dir_size(&pack_dir);
+    crate::store::editions_repo::EditionsRepo::new(&state.db)
+        .set_pack_size(&edition_id, size)
+        .map_err(|e| format!("记录书包体积失败: {e}"))?;
 
     Ok(serde_json::json!({
         "cancelled": false,
         // 展示用 id (文件名派生); 真正打开/媒体直出用的是 edition_id
         "id": new_id,
-        "edition_id": format!("synthetic-source-{new_id}"),
+        "edition_id": edition_id,
         "pack_dir": pack_dir.to_string_lossy(),
     }))
 }

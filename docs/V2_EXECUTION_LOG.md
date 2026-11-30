@@ -278,3 +278,22 @@ scripts\sync_schema.ps1 -Verify
 - 未完成：P0-5c 的 `scripts/cdp_client.mjs` 提取（P3-1 前补）；P0-5d 的活跃 grep 门禁尚未单独脚本化。
 
 
+
+## P0-2c / P0-2d 生词评分与摘录本地优先收口（2026-11-30）
+
+- 新增 `reader/core/srs_state.js`：与 Rust `domain/srs` 同规则的新词/学习/复习四档间隔，
+  输出字段按 `VocabEntry` 的 camelCase 契约（`intervalMs/easeFactor/nextReview/updatedAt`），
+  避免 snake_case 被服务端当未知字段忽略。
+- `DictionaryService.srsGrade/srsRestore`：Web 走 `AiduSyncEngine.enqueue({kind:'vocab'})`，
+  桌面仍走 IPC；撤销把 `updatedAt` 置为当前时间（服务端按 updated_at 做 LWW，旧时间戳会被判 stale）。
+- `AiduSyncEngine.enqueue` 新增 `applyLocal`：highlight/highlight_delete/vocab/vocab_delete/reading
+  入队的同时写 IndexedDB 镜像，离线视图立即可见，不必等回传。
+- `DictionaryService.vocabAll/vocabSearch`：离线或请求失败时退回镜像（按 lang 过滤），
+  生词本和背单词队列在断网时可读。新增词仍需服务端词库，离线时明确报错而不是假装成功。
+- `highlights.js` / `notes_panel.js`：保存/改标签/备注/删除统一走各自文件里的 Web 本地优先入口
+  （`saveHighlight`/`deleteHighlight`、`saveNote`/`removeNote`）；删掉两处重复的
+  `AiduSyncEngine.enqueue`（会双写）。
+- 拆分 `views/reader/highlight_ai.js`（AI 精析网络+卡片构造）、`HighlightsExport.run`
+  （导出四入口合一），`highlights.js` 由 701 行降到 600 行以内。
+- 验证：vitest 255 passed（新增 `srs_state` 4 项、`sync_engine` 镜像 1 项）；
+  `_smoke_views` / `_smoke_no_silent` exit 0；fn-size 13（基线 13）。

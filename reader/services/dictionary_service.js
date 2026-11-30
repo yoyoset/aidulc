@@ -9,6 +9,35 @@
     return global.AiduUserService ? AiduUserService.currentId() : 'me';
   }
 
+  function webSync() {
+    return !!(global.AiduSyncEngine && AiduSyncEngine.enabled && AiduSyncEngine.enabled());
+  }
+
+  function normalizeEntry(e) {
+    const out = Object.assign({}, e || {});
+    if (out.updated_at && !out.updatedAt) out.updatedAt = out.updated_at;
+    if (out.updatedAt && !out.updated_at) out.updated_at = out.updatedAt;
+    if (out.next_review != null && out.nextReview == null) out.nextReview = out.next_review;
+    if (out.nextReview != null && out.next_review == null) out.next_review = out.nextReview;
+    if (out.ease_factor != null && out.easeFactor == null) out.easeFactor = out.ease_factor;
+    if (out.easeFactor != null && out.ease_factor == null) out.ease_factor = out.easeFactor;
+    if (out.interval_ms != null && out.intervalMs == null) out.intervalMs = out.interval_ms;
+    if (out.intervalMs != null && out.interval_ms == null) out.interval_ms = out.intervalMs;
+    return out;
+  }
+
+  async function mirrorEntry(lemma, lang) {
+    if (!global.AiduOffline) return null;
+    try {
+      const rows = await AiduOffline.loadMirror(currentUser(), 'vocab');
+      const want = String(lang || 'en').toLowerCase();
+      return (rows || []).find((r) => {
+        const l = String(r.lang || 'en').toLowerCase();
+        return l === want && String(r.lemma || '').toLowerCase() === String(lemma || '').toLowerCase();
+      }) || null;
+    } catch (_) { return null; }
+  }
+
   const DictionaryService = {
     // 2026-08-21 (查词三层重构): forceLlm=true 用于"基底有收录但用户想要结合
     // 这句话的例句/用法"这个手动按钮——跳过基底直接走本地小模型。
@@ -46,13 +75,52 @@
     search(profileId, q) { return AiduBridge.invoke('dict_search', { userId: currentUser(), profileId, q }); },
     remove(key, profileId) { return AiduBridge.invoke('dict_remove', { key, userId: currentUser(), profileId }); },
     // 生词本 (I-B)
-    vocabAll(profileId, lang) {
-      return AiduBridge.invoke('vocab_all', { userId: currentUser(), profileId, lang: lang || null });
+    /** 2026-11-30 (P0-2c): Web 离线优先——在线时以服务端为准, 离线/请求失败时退回
+     *  Outbox 维护的本地镜像, 保证"地铁里也能背"。桌面端沿用 IPC 不变。 */
+    async vocabAll(profileId, lang) {
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      const mirror = async () => {
+        if (!global.AiduOffline) return null;
+        try {
+          const rows = await AiduOffline.loadMirror(currentUser(), 'vocab');
+          if (!Array.isArray(rows)) return null;
+          const want = String(lang || '').toLowerCase();
+          const filtered = want ? rows.filter((v) => String(v.lang || 'en').toLowerCase() === want) : rows;
+          return filtered.map(normalizeEntry);
+        } catch (_) { return null; }
+      };
+      if (offline) {
+        const rows = await mirror();
+        if (rows) return { ok: true, data: rows };
+      }
+      const res = await AiduBridge.invoke('vocab_all', { userId: currentUser(), profileId, lang: lang || null });
+      if (res && res.ok) return res;
+      const rows = await mirror();
+      if (rows) return { ok: true, data: rows };
+      return res;
     },
-    vocabSearch(profileId, q, lang) {
+    async vocabSearch(profileId, q, lang) {
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (offline && global.AiduOffline) {
+        const all = await DictionaryService.vocabAll(profileId, lang);
+        const needle = String(q || '').toLowerCase();
+        const rows = (all && all.ok ? all.data : []).filter((v) => {
+          return String(v.word || '').toLowerCase().includes(needle)
+            || String(v.lemma || '').toLowerCase().includes(needle)
+            || String(v.meaning || '').toLowerCase().includes(needle);
+        });
+        return { ok: true, data: rows };
+      }
       return AiduBridge.invoke('vocab_search', { userId: currentUser(), profileId, q, lang: lang || null });
     },
-    vocabRemove(profileId, lemma, lang) {
+    async vocabRemove(profileId, lemma, lang) {
+      if (webSync()) {
+        await AiduSyncEngine.enqueue({
+          kind: 'vocab_delete',
+          data: { lang: String(lang || 'en').toLowerCase(), lemma: String(lemma || '').toLowerCase(), deleted_at: Date.now() },
+        });
+        return { ok: true, data: null };
+      }
       return AiduBridge.invoke('vocab_remove', { userId: currentUser(), profileId, lemma, lang: lang || null });
     },
     // H5 (2026-08-11): 词频批量剔除 —— dry-run 预览 + 确认后执行 (备份+单事务)
@@ -63,8 +131,27 @@
     vocabBacklogSpread(profileId, dailyCap) { return AiduBridge.invoke('vocab_backlog_spread', { userId: currentUser(), profileId, daily_cap: dailyCap }); },
     // 背单词调度器 (V2, 2026-08-09)
     srsPreview(profileId, lemma) { return AiduBridge.srs.preview(currentUser(), profileId, lemma); },
-    srsGrade(profileId, lemma, grade) { return AiduBridge.srs.grade(currentUser(), profileId, lemma, grade); },
-    srsRestore(profileId, entry) { return AiduBridge.srs.restore(currentUser(), profileId, entry); },
+    async srsGrade(profileId, lemma, grade, entry) {
+      if (webSync() && global.AiduSrsState) {
+        const src = normalizeEntry(entry) || await mirrorEntry(lemma, entry && entry.lang);
+        if (src) {
+          const now = Date.now();
+          const updated = global.AiduSrsState.applyGrade(src, grade, now);
+          await AiduSyncEngine.enqueue({ kind: 'vocab', data: updated });
+          return { ok: true, data: updated };
+        }
+      }
+      return AiduBridge.srs.grade(currentUser(), profileId, lemma, grade);
+    },
+    async srsRestore(profileId, entry) {
+      if (webSync()) {
+        // 撤销 = 用"现在"覆盖: 服务端按 updated_at 做 LWW, 拿旧时间戳回写会被判 stale。
+        const e = Object.assign(normalizeEntry(entry), { updatedAt: Date.now() });
+        await AiduSyncEngine.enqueue({ kind: 'vocab', data: e });
+        return { ok: true, data: e };
+      }
+      return AiduBridge.srs.restore(currentUser(), profileId, entry);
+    },
     // K29 (2026-08-14): 生词本发音走本地 TTS 常驻守护(与正文朗读同一引擎), 不再是
     // 浏览器系统机械音。ttsSynthWord 返回 base64 WAV; ttsPrewarm 在进入阅读器时调,
     // 让守护提前把模型加载好, 减少生词本首次点发音的等待。

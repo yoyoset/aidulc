@@ -57,6 +57,15 @@ describe('sync_engine flush', () => {
     expect(removed).toEqual([1, 2]);
   });
 
+  it('enqueue 把 highlight 写进本地镜像', async () => {
+    const mirrors = {};
+    globalThis.AiduOffline.loadMirror = async (_uid, kind) => mirrors[kind] || [];
+    globalThis.AiduOffline.saveMirror = async (_uid, kind, rows) => { mirrors[kind] = rows; };
+    await Engine.enqueue({ kind: 'highlight', data: { id: 'h1', updated_at: 10, selected_text: 'x' } });
+    expect(mirrors.highlights).toHaveLength(1);
+    expect(mirrors.highlights[0].id).toBe('h1');
+  });
+
   it('旧服务端没有 results 时保留整批，不用 HTTP 200 猜成功', async () => {
     const removed = [];
     globalThis.AiduOffline.outboxAll = async () => [

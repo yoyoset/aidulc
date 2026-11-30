@@ -16,6 +16,24 @@
     return e;
   }
 
+  function webSync() {
+    return !!(global.AiduSyncEngine && AiduSyncEngine.enabled && AiduSyncEngine.enabled());
+  }
+
+  function saveNote(h) {
+    if (webSync()) return AiduSyncEngine.enqueue({ kind: 'highlight', data: h }).then(() => ({ ok: true, data: h }));
+    return AiduBridge.invoke('highlights_save', { highlight: h });
+  }
+
+  function removeNote(h) {
+    if (webSync()) {
+      const at = Date.now();
+      return AiduSyncEngine.enqueue({ kind: 'highlight_delete', data: { id: h.id, deleted_at: at } })
+        .then(() => ({ ok: true, data: null }));
+    }
+    return AiduBridge.highlights.remove(h.id);
+  }
+
   const CATEGORIES = [
     ['all', '全部'],
     ['idiom', '短语/俚语'],
@@ -162,11 +180,11 @@
           next_review: active ? Date.now() : null,
           updated_at: Date.now(),
         });
-        const res = await AiduBridge.invoke('highlights_save', { highlight: next });
+        const res = await saveNote(next);
         if (!res.ok) { AiduToast.show('保存失败: ' + res.error, 'error'); return; }
         h.srs_stage = next.srs_stage;
         this._paintList();
-        if (window.AiduSyncEngine) AiduSyncEngine.enqueue({ kind: 'highlight', data: next });
+        
       };
       actions.appendChild(review);
 
@@ -179,13 +197,10 @@
           danger: true,
           onConfirm: async () => {
             const at = Date.now();
-            const res = await AiduBridge.highlights.remove(h.id);
+            const res = await removeNote(h);
             if (!res.ok) { AiduToast.show('删除失败: ' + res.error, 'error'); return; }
             this.rows = this.rows.filter((x) => x.id !== h.id);
             this._paintList();
-            if (window.AiduSyncEngine) {
-              AiduSyncEngine.enqueue({ kind: 'highlight_delete', data: { id: h.id, deleted_at: at } });
-            }
           },
         });
       };

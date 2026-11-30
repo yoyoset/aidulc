@@ -72,13 +72,48 @@
     return 'c-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
   }
 
+  async function applyLocal(op) {
+    if (!global.AiduOffline || !op) return;
+    const uid = userId();
+    if (!uid) return;
+    const c = core();
+    const data = op.data || {};
+    try {
+      if (op.kind === 'highlight') {
+        const rows = await AiduOffline.loadMirror(uid, 'highlights');
+        const next = c && c.mergeById ? c.mergeById(rows, [data], (h) => h.id) : rows;
+        await AiduOffline.saveMirror(uid, 'highlights', next);
+      } else if (op.kind === 'highlight_delete') {
+        const rows = await AiduOffline.loadMirror(uid, 'highlights');
+        await AiduOffline.saveMirror(uid, 'highlights', (rows || []).filter((h) => h.id !== data.id));
+      } else if (op.kind === 'vocab') {
+        const rows = await AiduOffline.loadMirror(uid, 'vocab');
+        const key = c && c.vocabKey ? c.vocabKey : (v) => (v.lang || 'en') + ':' + String(v.lemma || '').toLowerCase();
+        const next = c && c.mergeById ? c.mergeById(rows, [data], key) : rows;
+        await AiduOffline.saveMirror(uid, 'vocab', next);
+      } else if (op.kind === 'vocab_delete') {
+        const rows = await AiduOffline.loadMirror(uid, 'vocab');
+        const key = (String(data.lang || 'en') + ':' + String(data.lemma || '')).toLowerCase();
+        await AiduOffline.saveMirror(uid, 'vocab', (rows || []).filter((v) => {
+          return (String(v.lang || 'en') + ':' + String(v.lemma || '')).toLowerCase() !== key;
+        }));
+      } else if (op.kind === 'reading') {
+        const rows = await AiduOffline.loadMirror(uid, 'reading');
+        const next = c && c.mergeById ? c.mergeById(rows, [data], (r) => r.book_key) : rows;
+        await AiduOffline.saveMirror(uid, 'reading', next);
+      }
+    } catch (_) { /* 本地镜像失败不阻断 Outbox */ }
+  }
+
   /** 界面侧的唯一入口: 把一次改动放进 Outbox, 并尽快回传。 */
   async function enqueue(op) {
     if (!enabled()) return;
     const data = Object.assign({}, op && op.data ? op.data : {});
     const clientId = (op && op.client_id) || data.client_id || newClientId();
     if (!data.client_id) data.client_id = clientId;
-    await AiduOffline.outboxAdd(Object.assign({}, op, { client_id: clientId, data }));
+    const withId = Object.assign({}, op, { client_id: clientId, data });
+    await AiduOffline.outboxAdd(withId);
+    await applyLocal(withId);
     await refreshPending();
     schedule(800);
   }

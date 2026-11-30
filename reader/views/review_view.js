@@ -441,7 +441,7 @@
       const entry = this.queue[this.index];
       const before = Object.assign({}, entry); // 撤销快照
       this._gradeBtnsDisabled(true);
-      AiduDictionaryService.srsGrade(this.profileId, entry.lemma, grade).then((r) => {
+      AiduDictionaryService.srsGrade(this.profileId, entry.lemma, grade, entry).then((r) => {
         if (!r.ok) {
           AiduToast.show('评分失败: ' + r.error, 'error');
           this._gradeBtnsDisabled(false);

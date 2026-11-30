@@ -8,12 +8,28 @@
 (function (global) {
   'use strict';
 
-  /** K4 (2026-08-14): 之前 load()/_save()/remove() 全都没传 userId, IPC 里这个键
-   *  值恒为 undefined、JSON.stringify 会丢掉——后端 user_id 是必填非 Option 字段,
-   *  缺字段应报错, load() 拿到失败结果后静默把 items 置空, 面板打得开却看不到
-   *  任何东西。镜像 reading_service.js 已有的 currentUser() 写法接上。 */
+  /** K4 (2026-08-14): load()/_save()/remove() 必须带 userId——缺字段时后端 user_id
+   *  必填校验会失败, load() 静默置空导致面板打开却空白。 */
   function currentUser() {
     return global.AiduUserService ? AiduUserService.currentId() : 'me';
+  }
+
+  function webSync() {
+    return !!(global.AiduSyncEngine && AiduSyncEngine.enabled && AiduSyncEngine.enabled());
+  }
+
+  function saveHighlight(h) {
+    if (webSync()) return AiduSyncEngine.enqueue({ kind: 'highlight', data: h }).then(() => ({ ok: true, data: h }));
+    return AiduBridge.highlights.save(h);
+  }
+
+  function deleteHighlight(id) {
+    if (webSync()) {
+      const at = Date.now();
+      return AiduSyncEngine.enqueue({ kind: 'highlight_delete', data: { id, deleted_at: at } })
+        .then(() => ({ ok: true, data: null }));
+    }
+    return AiduBridge.highlights.remove(id, currentUser());
   }
 
   /** 2026-09-05 摘录关联生词: 从一段摘录原文里抠出英文单词 token(忽略标点/数字),
@@ -233,7 +249,7 @@
         created_at: now,
         updated_at: now,
       };
-      AiduBridge.highlights.save(h).then((r) => {
+      saveHighlight(h).then((r) => {
         if (!r.ok) { this._hideButton(); AiduToast.show('保存失败: ' + r.error, 'error'); return; }
         this.items.push(h);
         this._markBlock(block, h);
@@ -241,7 +257,6 @@
         const label = category === 'idiom' ? '已收进短语/俚语' : category === 'quote' ? '已收进金句' : category === 'grammar' ? '已记进语法' : '已保存笔记';
         AiduToast.show(label + '（学习中心可复习）', 'success');
         this._hideButton();
-        if (window.AiduSyncEngine) AiduSyncEngine.enqueue({ kind: 'highlight', data: h });
       });
     }
 
@@ -255,61 +270,24 @@
       return 'en';
     }
 
-    /** ✨ AI 精析: 服务端代调在线模型, 返回结构化卡片并直接沉淀为学习笔记。 */
-    async _aiAnalyze(btn, block, text, rect) {
+    /** ✨ AI 精析: 网络请求与卡片构造在 highlight_ai.js, 这里只负责浮层状态与落地。 */
+    async _aiAnalyze(btn, block, text) {
       if (btn.disabled) return;
       btn.disabled = true;
       btn.textContent = '分析中…';
-      const key = this.deps.bookKey();
-      const res = await AiduAuth.request('/api/v1/study/analyze', {
-        method: 'POST',
-        body: {
-          text: text.slice(0, 500),
-          context: (block.textContent || '').slice(0, 1000),
-          edition_id: key,
-          lang: this._lang(),
-          save: false,
-        },
-      });
+      const lang = this._lang();
+      const card = await global.AiduHighlightAI.analyze(this.deps, lang, block, text);
       btn.disabled = false;
       btn.textContent = '✨ AI 精析';
-      if (!res.ok) {
-        const msg = res.error || 'AI 精析失败';
-        AiduToast.show(msg, 'error');
-        return;
-      }
-      const card = (res.data && res.data.card) || {};
-      const now = Date.now();
-      const h = {
-        id: 'hl-' + now + '-' + Math.random().toString(36).slice(2, 6),
-        user_id: currentUser(),
-        book_key: key,
-        chapter: this.deps.getChapterIndex(),
-        sentence_index: parseInt(block.dataset.index, 10) || 0,
-        selected_text: text.slice(0, 500),
-        note: '',
-        start_seg: null,
-        end_seg: null,
-        kind: '',
-        lang: this._lang(),
-        category: card.category || 'idiom',
-        context_sentence: (block.textContent || '').trim().slice(0, 1000),
-        translation: card.translation || '',
-        explanation: card.explanation || '',
-        book_title: this.deps.getBookTitle ? (this.deps.getBookTitle() || '') : '',
-        srs_stage: 'none',
-        next_review: null,
-        created_at: now,
-        updated_at: now,
-      };
-      const save = await AiduBridge.highlights.save(h);
+      if (!card) return;
+      const h = global.AiduHighlightAI.buildCard(this.deps, lang, block, text, card, currentUser());
+      const save = await saveHighlight(h);
       if (!save.ok) { AiduToast.show('保存失败: ' + save.error, 'error'); return; }
       this.items.push(h);
       this._markBlock(block, h);
       this.deps.onChanged && this.deps.onChanged();
       this._hideButton();
       AiduToast.show('AI 已精析并存入学习中心', 'success');
-      if (window.AiduSyncEngine) AiduSyncEngine.enqueue({ kind: 'highlight', data: h });
     }
 
     /** 2026-09-05: 摘录成功后原地弹出的小标签选择器——沿用"摘录"按钮同一个位置和
@@ -375,7 +353,7 @@
         e.stopPropagation();
         const nextKind = kindSelect.value;
         const updated = { ...h, kind: nextKind, updated_at: Date.now() };
-        AiduBridge.highlights.save(updated).then((r) => {
+        saveHighlight(updated).then((r) => {
           if (!r.ok) {
             AiduToast.show('标记失败: ' + r.error, 'error');
             kindSelect.value = h.kind || '';
@@ -433,7 +411,7 @@
       del.textContent = '删除';
       del.onclick = (e) => {
         e.stopPropagation();
-        AiduBridge.highlights.remove(h.id, currentUser()).then((r) => {
+        deleteHighlight(h.id).then((r) => {
           if (!r.ok) { AiduToast.show('删除失败: ' + r.error, 'error'); return; }
           this.items = this.items.filter((x) => x.id !== h.id);
           this.deps.onChanged && this.deps.onChanged();
@@ -532,16 +510,16 @@
       const mdBtn = document.createElement('button');
       mdBtn.className = 'btn-small';
       mdBtn.textContent = '导出 Markdown';
-      mdBtn.onclick = (e) => { e.stopPropagation(); this._exportMarkdown(); };
+      mdBtn.onclick = (e) => { e.stopPropagation(); this._export('md'); };
       const htmlBtn = document.createElement('button');
       htmlBtn.className = 'btn-small';
       htmlBtn.textContent = '导出 HTML';
-      htmlBtn.onclick = (e) => { e.stopPropagation(); this._exportHtml(); };
+      htmlBtn.onclick = (e) => { e.stopPropagation(); this._export('html'); };
       const printBtn = document.createElement('button');
       printBtn.className = 'btn-small';
       printBtn.textContent = '打印 / 存为 PDF';
       printBtn.title = '打开系统打印对话框, 选"另存为 PDF"即可存成 PDF 文件(不是应用直接生成 PDF)';
-      printBtn.onclick = (e) => { e.stopPropagation(); this._printExport(); };
+      printBtn.onclick = (e) => { e.stopPropagation(); this._export('print'); };
       const tagMgrBtn = document.createElement('button');
       tagMgrBtn.className = 'btn-small';
       tagMgrBtn.textContent = '管理标签';
@@ -609,7 +587,8 @@
 
     /** K18 (2026-08-14): 导出逻辑(按章分组/排版/下载/打印)全部挪进
      *  highlights_export.js(2026-09-05, 拆分理由见该文件头注释)——这里只负责
-     *  把"标签文案怎么查""生词命中怎么算"这两个依赖本实例状态的东西接进去。 */
+     *  把"标签文案怎么查""生词命中怎么算"这两个依赖本实例状态的东西接进去。
+     *  2026-11-30: 四个一行包装也收进 HighlightsExport.run, 本文件只剩一个入口。 */
     _exportGroups() {
       return HighlightsExport.buildGroups(this.items, {
         labelForKind: (k) => this._tagStore.labelFor(k),
@@ -617,33 +596,14 @@
       });
     }
 
-    _exportMarkdown() {
-      const bookKey = this.deps.bookKey();
-      const { groups, total } = this._exportGroups();
-      HighlightsExport.downloadBlob(HighlightsExport.toMarkdown(bookKey, groups), 'text/markdown', `${bookKey}-摘录.md`);
-      AiduToast.show(`已导出 ${total} 条摘录`, 'success');
-    }
-
-    /** 2026-09-05: 导出 HTML —— 用户要能把摘录发给别人/存档, Markdown 需要额外
-     *  工具才能好看地看, HTML 双击就能在任何浏览器里打开、排版是定死的。 */
-    _exportHtml() {
-      const bookKey = this.deps.bookKey();
-      const { groups, total } = this._exportGroups();
-      HighlightsExport.downloadBlob(HighlightsExport.toHtmlDocument(bookKey, groups), 'text/html', `${bookKey}-摘录.html`);
-      AiduToast.show(`已导出 ${total} 条摘录`, 'success');
-    }
-
-    /** 2026-09-05: "导出 PDF"——没有引入 PDF 生成库(会碰到 Tauri CSP 只允许
-     *  'self' 脚本源的限制, 且没必要为这个多带一个依赖), 而是借浏览器/系统自带
-     *  的打印能力, 见 highlights_export.js::printHtml 头注释。按钮文案和这里的
-     *  提示都写清楚这是"打印", 不是应用自己生成 PDF 文件——CLAUDE.md 的错误
-     *  反馈原则同样适用于"功能到底做了什么", 不能让用户以为点了就直接拿到
-     *  一个 PDF。 */
-    _printExport() {
-      const bookKey = this.deps.bookKey();
-      const { groups, total } = this._exportGroups();
-      HighlightsExport.printHtml(HighlightsExport.toHtmlDocument(bookKey, groups));
-      AiduToast.show(`已打开打印对话框(${total} 条摘录), 选"另存为 PDF"即可存成 PDF 文件`, 'info');
+    /** kind: 'md' | 'html' | 'print' (打印不是应用内生成 PDF, 见 run() 提示文案) */
+    _export(kind) {
+      return HighlightsExport.run(kind, {
+        items: this.items,
+        bookKey: () => this.deps.bookKey(),
+        labelForKind: (k) => this._tagStore.labelFor(k),
+        vocabHitsFor: (t) => this._vocabHitsFor(t),
+      });
     }
 
     /** R22: 备注编辑 (内联 textarea, 保存即 upsert) */
@@ -665,7 +625,7 @@
         e.stopPropagation();
         const note = textarea.value.trim();
         const updated = { ...h, note, updated_at: Date.now() };
-        AiduBridge.highlights.save(updated).then((r) => {
+        saveHighlight(updated).then((r) => {
           if (!r.ok) { AiduToast.show('备注保存失败: ' + r.error, 'error'); return; }
           const idx = this.items.findIndex((x) => x.id === h.id);
           if (idx >= 0) this.items[idx] = updated;

@@ -34,6 +34,32 @@
     return { groups, total: sorted.length };
   }
 
+  /** 导出/打印统一入口 (2026-11-30 从 highlights.js 收进来): api 提供
+   *  items/bookKey()/labelForKind/vocabHitsFor, 本模块不碰阅读器实例状态。 */
+  function run(kind, api) {
+    const { groups, total } = buildGroups(api.items, {
+      labelForKind: api.labelForKind,
+      vocabHitsFor: api.vocabHitsFor,
+    });
+    const bookKey = api.bookKey();
+    if (kind === 'md') {
+      downloadBlob(toMarkdown(bookKey, groups), 'text/markdown', `${bookKey}-摘录.md`);
+      if (global.AiduToast) AiduToast.show(`已导出 ${total} 条摘录`, 'success');
+      return total;
+    }
+    const doc = toHtmlDocument(bookKey, groups);
+    if (kind === 'html') {
+      downloadBlob(doc, 'text/html', `${bookKey}-摘录.html`);
+      if (global.AiduToast) AiduToast.show(`已导出 ${total} 条摘录`, 'success');
+      return total;
+    }
+    printHtml(doc);
+    if (global.AiduToast) {
+      AiduToast.show(`已打开打印对话框(${total} 条摘录), 选"另存为 PDF"即可存成 PDF 文件`, 'info');
+    }
+    return total;
+  }
+
   function toMarkdown(bookKey, groups) {
     const lines = [`# ${bookKey} —— 摘录笔记`, ''];
     groups.forEach((g) => {
@@ -115,5 +141,5 @@ ${bodyHtml(groups)}
     iframe.contentDocument.close();
   }
 
-  global.HighlightsExport = { buildGroups, toMarkdown, toHtmlDocument, downloadBlob, printHtml };
+  global.HighlightsExport = { buildGroups, run, toMarkdown, toHtmlDocument, downloadBlob, printHtml };
 })(window);

@@ -140,4 +140,22 @@ scripts\sync_schema.ps1 -Verify
 | `aidulc-prep-studio-win64/` | `aidulc.exe` + `prep/aidulc-prep.exe`(+_internal)，本地跑书备料（PyInstaller 侧车） | 6.3GB |
 | `Because_of_Winn-Dixie.bookpack.zip` | 原书成品翻译包（译文/讲解/全量音频/时间轴） | 46MB |
 
+## 进化计划审计（2026-11-30，未实施）
+
+- 对 P0–P3 做了静态代码/文档审计，产出 [V2_MODULE_PLANS.md](V2_MODULE_PLANS.md)：20 个可独立验收/部署/回滚的模块，
+  含依赖、文件/函数、API/契约、测试、风险、DoD 与发布顺序；活跃勾选清单仍在 [V2_EVOLUTION_PLAN.md](V2_EVOLUTION_PLAN.md)。
+- 关键修正：新 `/api/v1/sync` 目前只有 highlights 接入 Outbox，reading/vocab/SRS 仍直连 invoke；`.aidu-data` 有跨账户摘录隔离缺口；
+  P2 的实际书架/媒体读取未统一执行账户可见性；离线部分下载会假报 ready；P3 存在触控翻卡、模态输入、阅读器入口与浮层清理阻断。
+- 推荐默认：六位配对码全部退役；睡眠定时保留“本章末”；书详情对普通用户只读，重跑/转码不做；13 书包路径统一保留 `/data/books`。
+- 模块拆解依据是静态审计；**未运行浏览器或真机**，不把静态审计写成运行时验收。文档收尾运行了门禁，结果见下。
+
+### 文档提交前验证（2026-11-30）
+
+- `scripts\check.ps1`：Rust fmt/clippy/build、desktop/server 测试、vitest、DOM 渲染、旧同步协议、CSS/对比度等 PASS；
+  `pytest` 与 `_smoke_views.mjs` FAIL。两次全量门禁并发时 pytest 争用临时 EPUB，串行复跑 `prep\.venv\Scripts\python.exe -m pytest prep\tests -q` 为 **360 passed**。
+- `_smoke_views.mjs` 单独运行仍失败：测试仍查找“用在线 AI 查一次 / 词典基底 / 用本地 AI 再查一次”等旧文案，
+  当前 `dictionary_panel.js` 按运行形态显示“让服务端 AI 现查一次 / 基础词典”且已移除本地 AI enrichment 按钮。
+  本次只提交规划文档，未修改该既有测试或生产代码。
+- 文档结构校验：20 个模块、20 个锚点链接、20 条依赖，无重复/断链/占位文本；`git diff --check` 通过。
+
 

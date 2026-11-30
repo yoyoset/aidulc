@@ -18,8 +18,9 @@
 - **主控服务端(`aidulc-server`, 单端口 :8115)**: 唯一主库(data.db)、书包仓(`/books`)、真实账户与 `#/dashboard` 管理面板、`/api/v1/*` 网关。
 - **Client(电脑/平板/手机 Web & PWA)**: `#/login` 选人登录 → 书架(按账户语言与书库标签下发) → 阅读 → `#/study` 独立学习域; 学习数据与选定书包可离线, 联网按字段级规则回传。
 
-执行进度与偏离见 [docs/V2_EXECUTION_LOG.md](docs/V2_EXECUTION_LOG.md)，下一步计划见
-[docs/V2_EVOLUTION_PLAN.md](docs/V2_EVOLUTION_PLAN.md)。
+执行进度与偏离见 [docs/V2_EXECUTION_LOG.md](docs/V2_EXECUTION_LOG.md)，下一步总览见
+[docs/V2_EVOLUTION_PLAN.md](docs/V2_EVOLUTION_PLAN.md)，20 个模块的详细实施卡见
+[docs/V2_MODULE_PLANS.md](docs/V2_MODULE_PLANS.md)。
 
 ## 书籍主流程(原书 → 译本)
 

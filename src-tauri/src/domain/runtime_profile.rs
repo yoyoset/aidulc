@@ -127,7 +127,7 @@ pub fn derive(mode: Mode, _f: &Features) -> Vec<&'static str> {
         // 个人生词本与阅读进度不再在桌面上维护 (那是 Client 的事)。
         Mode::DesktopFull => vec!["library", "reader", "prep", "settings", "wizard"],
         Mode::PrepWorkbench => vec!["library", "reader", "prep", "settings", "wizard"],
-        Mode::ReaderServer => vec!["bookshelf", "study", "reader", "vocab", "admin"],
+        Mode::ReaderServer => vec!["bookshelf", "study", "reader", "vocab", "me", "admin"],
     }
 }
 
@@ -187,7 +187,11 @@ mod tests {
     #[test]
     fn reader_server_has_no_production_entries() {
         let m = derive(Mode::ReaderServer, &Features::server(true, false));
-        assert_eq!(m, vec!["bookshelf", "study", "reader", "vocab", "admin"]);
+        assert_eq!(
+            m,
+            vec!["bookshelf", "study", "reader", "vocab", "me", "admin"]
+        );
+        assert!(m.contains(&"me"), "reader 角色必须有可达的「我的」");
         for forbidden in ["library", "prep", "settings", "wizard"] {
             assert!(!m.contains(&forbidden), "服务端不应挂载 {forbidden}");
         }

@@ -61,6 +61,14 @@ describe('AiduRuntimeModules', () => {
     expect(R.navItems(prep).map((x) => x.route)).toEqual(['library']);
   });
 
+  it('me 模块: reader 可达, 不在桌面形态出现', () => {
+    const readerMe = { runtime: 'server', mode: 'reader-server', modules: ['bookshelf', 'study', 'reader', 'vocab', 'me'], features: {} };
+    expect(R.hasModule(readerMe, 'me')).toBe(true);
+    expect(R.guardRoute(readerMe, 'me')).toBe('me');
+    expect(R.hasModule(desktop, 'me')).toBe(false);
+    expect(R.guardRoute(desktop, 'me')).toBe('library');
+  });
+
   it('feature: 未声明时按 fallback, 显式 false 才算关', () => {
     expect(R.feature(server, 'local_llm_dict', true)).toBe(false);
     expect(R.feature(server, 'audio_aac', true)).toBe(true); // 字段缺席 → 不误关

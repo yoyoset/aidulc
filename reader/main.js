@@ -109,6 +109,7 @@
     wizard: (s) => new WizardView(s),
     vocab: (s) => new VocabView(s),
     review: (s) => new ReviewView(s),
+    me: (s) => new MeView(s),
     admin: (s) => new AdminView(s),
   };
 
@@ -287,6 +288,13 @@
       shell.setActiveNav('admin');
       cleanupOthers(ctx, 'admin');
       viewOf(ctx, 'admin').render(container);
+    });
+
+    // P3-3a: 阅读者的「我的」—— 账户/可见范围/连接状态/退出登录
+    registerGuarded(ctx, 'me', (container) => {
+      shell.setActiveNav('me');
+      cleanupOthers(ctx, 'me');
+      viewOf(ctx, 'me').render(container);
     });
 
     // 2.0: 管理面板的正式地址 #/dashboard (旧 #/admin 保留同一页)

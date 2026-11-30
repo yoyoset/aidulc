@@ -39,6 +39,8 @@
       this.onOpenBook = null;
       this._books = [];
       this._offLibChanged = null;
+      // P2-4: 搜索/筛选/排序状态 (URL 可恢复)。_search 只保留给旧调用方读取。
+      this._query = (global.AiduLibraryQuery ? AiduLibraryQuery.defaults() : { q: '', lang: 'all', tag: 'all', progress: 'all', sort: 'recent' });
       this._search = '';
       this._wrap = null;
       this._lang = 'all';
@@ -48,6 +50,15 @@
     render(container) {
       this.cleanup();
       container.innerHTML = '';
+      // P2-4: 深链接/刷新恢复筛选状态 (#/bookshelf?q=..&sort=..)
+      if (global.AiduLibraryQuery) {
+        try {
+          const qs = (window.location.hash.split('?')[1] || '');
+          this._query = AiduLibraryQuery.fromQuery(qs);
+          this._search = this._query.q;
+          this._lang = this._query.lang;
+        } catch (_) { /* 忽略非法 URL */ }
+      }
       const caps = global.AiduRuntimeModules ? global.AiduRuntimeModules.getCapabilities() : null;
       const isAdmin = !caps || !caps.scope || caps.scope === 'admin';
       const canUpload = isAdmin && (!global.AiduRuntimeModules || global.AiduRuntimeModules.feature(caps, 'book_upload_import', false));
@@ -61,12 +72,33 @@
       const search = el('input', 'prep-input bookshelf-search');
       search.type = 'search';
       search.placeholder = '搜索书名…';
-      search.value = this._search;
+      search.value = this._query.q || '';
       search.oninput = () => {
+        this._query.q = search.value;
         this._search = search.value;
+        this._syncUrl();
         this._renderList();
       };
       tools.appendChild(search);
+      // P2-4: 排序 (最近读/书名/进度/时长)
+      if (global.AiduLibraryQuery) {
+        const sort = document.createElement('select');
+        sort.className = 'prep-input bookshelf-sort';
+        [['recent', '最近读'], ['title', '书名'], ['progress', '进度'], ['duration', '阅读时长']]
+          .forEach(([value, label]) => {
+            const o = document.createElement('option');
+            o.value = value;
+            o.textContent = label;
+            if (this._query.sort === value) o.selected = true;
+            sort.appendChild(o);
+          });
+        sort.onchange = () => {
+          this._query.sort = sort.value;
+          this._syncUrl();
+          this._renderList();
+        };
+        tools.appendChild(sort);
+      }
       if (canUpload) {
         const upBtn = el('button', 'btn-small', '上传书包');
         upBtn.title = '选择备料台导出的 .zip 书包导入到服务器';
@@ -80,13 +112,23 @@
       if (langs.length > 1) {
         const bar = el('div', 'bookshelf-langs');
         [['all', '全部']].concat(langs.map((l) => [l, l.toUpperCase()])).forEach(([code, label]) => {
-          const b = el('button', 'shelf-lang' + (this._lang === code ? ' active' : ''), label);
-          b.onclick = () => { this._lang = code; this.render(this._container); };
+          const b = el('button', 'shelf-lang' + (this._query.lang === code ? ' active' : ''), label);
+          b.onclick = () => {
+            this._query.lang = code;
+            this._lang = code;
+            this._syncUrl();
+            this.render(this._container);
+          };
           bar.appendChild(b);
         });
         head.appendChild(bar);
       }
       this._container = container;
+      // P2-4: 标签筛选 (书库有标签时才显示); 选项在 _renderList 里按实际书单刷新
+      this._tagBar = el('div', 'bookshelf-tags hidden');
+      head.appendChild(this._tagBar);
+      this._progressBar = el('div', 'bookshelf-progress hidden');
+      head.appendChild(this._progressBar);
       wrap.appendChild(head);
 
       const recent = el('div', 'bookshelf-recent hidden');
@@ -128,7 +170,17 @@
       }).catch((err) => this._renderError(String(err && err.message || err)));
     }
 
+    _syncUrl() {
+      if (!global.AiduLibraryQuery) return;
+      try {
+        const qs = AiduLibraryQuery.toQuery(this._query);
+        const url = '#/bookshelf' + qs;
+        if (window.location.hash !== url) window.history.replaceState(null, '', url);
+      } catch (_) { /* 非浏览器环境忽略 */ }
+    }
+
     _filtered() {
+      if (global.AiduLibraryQuery) return AiduLibraryQuery.apply(this._books, this._query);
       const q = String(this._search || '').trim().toLowerCase();
       let list = this._books.slice();
       if (this._lang && this._lang !== 'all') {
@@ -139,9 +191,48 @@
       return list.filter((b) => String(b.title || b.id).toLowerCase().includes(q));
     }
 
+    /** 标签筛选条: 只列书单里真实存在的标签; 没有标签就整条隐藏 (不出现空控件)。 */
+    _renderTagBar() {
+      const bar = this._tagBar;
+      if (!bar || !global.AiduLibraryQuery) return;
+      const tags = AiduLibraryQuery.facets(this._books).tags;
+      bar.innerHTML = '';
+      bar.classList.toggle('hidden', tags.length === 0);
+      if (!tags.length) return;
+      const mk = (value, label) => {
+        const b = el('button', 'shelf-tag' + (this._query.tag === value ? ' active' : ''), label);
+        b.onclick = () => {
+          this._query.tag = value;
+          this._syncUrl();
+          this._renderList();
+        };
+        return b;
+      };
+      bar.appendChild(mk('all', '全部标签'));
+      tags.forEach((t) => bar.appendChild(mk(t, t)));
+    }
+
+    _renderProgressBar() {
+      const bar = this._progressBar;
+      if (!bar || !global.AiduLibraryQuery) return;
+      bar.innerHTML = '';
+      bar.classList.toggle('hidden', this._books.length === 0);
+      if (!this._books.length) return;
+      [['all', '全部'], ['new', '未读'], ['reading', '在读'], ['finished', '已读完']]
+        .forEach(([value, label]) => {
+          const b = el('button', 'shelf-progress' + (this._query.progress === value ? ' active' : ''), label);
+          b.onclick = () => {
+            this._query.progress = value;
+            this._syncUrl();
+            this._renderList();
+          };
+          bar.appendChild(b);
+        });
+    }
+
     _coverFor(book) {
       const title = book.title || book.id;
-      if (global.AiduLibraryCover) return global.AiduLibraryCover.build(title, book.pack_dir, book.cover_file);
+      if (global.AiduLibraryCover) return global.AiduLibraryCover.build(title, book.pack_dir || book.id, book.cover_file);
       return el('div', 'book-cover-placeholder', String(title).slice(0, 1));
     }
 
@@ -180,6 +271,8 @@
 
     _renderList() {
       if (!this._listEl) return;
+      this._renderTagBar();
+      this._renderProgressBar();
       const books = this._filtered();
       this._listEl.innerHTML = '';
       this._listEl.classList.toggle('book-list--compact', false);
@@ -204,7 +297,18 @@
         return;
       }
       if (!books.length) {
-        this._listEl.appendChild(el('div', 'book-empty', '没有符合这条搜索的书。'));
+        const box = el('div', 'book-empty', '没有符合当前筛选的书。');
+        const reset = el('button', 'btn-small', '清除筛选');
+        reset.onclick = () => {
+          this._query = global.AiduLibraryQuery ? AiduLibraryQuery.defaults() : this._query;
+          this._search = '';
+          this._lang = 'all';
+          this._syncUrl();
+          this.render(this._container);
+        };
+        box.appendChild(document.createElement('br'));
+        box.appendChild(reset);
+        this._listEl.appendChild(box);
         return;
       }
       books.forEach((b) => this._listEl.appendChild(this._renderCard(b, false)));

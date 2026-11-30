@@ -4,7 +4,7 @@
 (function (global) {
   'use strict';
 
-  const ROUTES = ['library', 'bookshelf', 'study', 'admin', 'dashboard', 'products', 'prep', 'models', 'vocab', 'review', 'reader', 'settings', 'wizard'];
+  const ROUTES = ['library', 'bookshelf', 'study', 'me', 'admin', 'dashboard', 'products', 'prep', 'models', 'vocab', 'review', 'reader', 'settings', 'wizard'];
 
   class Router {
     constructor(container, defaultRoute) {

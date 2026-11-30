@@ -318,12 +318,15 @@
       // 2026-11-29 (§3.3): 服务端叫「我的」不叫「管理」—— reader 设备不该看到管理语义。
       // 2.0: Web 端已有左上账户菜单 (含管理面板入口), 右侧不再重复一个人形按钮。
       const webAccount = !!(global.AiduAuth && AiduAuth.isWeb && AiduAuth.isWeb());
-      if (this._hasModule('admin') && !webAccount) {
-        const meBtn = iconBtn('person', '我的');
-        meBtn.dataset.route = 'admin';
-        meBtn.setAttribute('aria-label', '我的');
-        meBtn.onclick = () => this.router.navigate('admin');
-        right.appendChild(meBtn);
+      if (!webAccount) {
+        const meRoute = this._hasModule('admin') ? 'admin' : (this._hasModule('me') ? 'me' : '');
+        if (meRoute) {
+          const meBtn = iconBtn('person', '我的');
+          meBtn.dataset.route = meRoute;
+          meBtn.setAttribute('aria-label', '我的');
+          meBtn.onclick = () => this.router.navigate(meRoute);
+          right.appendChild(meBtn);
+        }
       }
       this.navEl.append(left, right);
 
@@ -350,6 +353,7 @@
       if (this._hasModule('study')) tabs.push(['study', '学习', 'school']);
       else if (this._hasModule('vocab')) tabs.push(['vocab', '生词本', 'style']);
       if (this._hasModule('admin')) tabs.push(['admin', '我的', 'person']);
+      else if (this._hasModule('me')) tabs.push(['me', '我的', 'person']);
       else if (this._hasModule('settings')) tabs.push(['settings', '设置', 'settings']);
       tabs.forEach(([route, label, iconName]) => {
         const b = el('button', 'app-tabbar-item');

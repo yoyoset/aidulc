@@ -43,7 +43,7 @@
     cover.appendChild(placeholder);
     if (!(packDir && coverFile && global.AiduLibraryService)) return cover;
 
-    const C = global.AiduCoverCache;
+    const web = !!(global.AiduAuth && AiduAuth.isWeb && AiduAuth.isWeb());
     const show = (url) => {
       if (!url || !cover.isConnected) return;
       const img = el('img');
@@ -53,6 +53,15 @@
       // 图真的解码出来再换掉占位块, 避免中间态闪一下空白
       img.onload = () => { cover.innerHTML = ''; cover.appendChild(img); };
     };
+
+    // P2-1d: 服务端模式书单只给 edition id (不再下发服务器 pack_dir), 封面直接走
+    // /api/books/:id/media/:rel, 由浏览器缓存 —— 不再整图 base64 过网络/内存。
+    if (web) {
+      const url = AiduLibraryService.mediaUrl(packDir, coverFile);
+      if (url) _observe(cover, () => show(url));
+      return cover;
+    }
+    const C = global.AiduCoverCache;
 
     if (!C) {
       // 缓存模块没加载上(冒烟/裁剪环境): 退化成旧的"立即取原图", 至少还能显示,

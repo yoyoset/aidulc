@@ -1,0 +1,38 @@
+# 390×844 移动端基线 (P3-1)
+
+- 生成: 2026-11-30T16:18:34.680Z
+- 浏览器: Chrome/158.0.8127.88
+- fixture: scripts/p3_fixture_books.json
+- headless: 安全区为 0, 真机 safe-area 需 Android/iOS 设备复核
+
+| 视口 | 路由 | 挂载 | 横向溢出 | <44px 触控目标 | 底栏 |
+|---|---|---|---|---|---|
+| 390x844 | bookshelf | ✓ | 0px | 0 | 56px |
+| 390x844 | study | ✓ | 0px | 0 | 56px |
+| 390x844 | me | ✓ | 0px | 0 | 56px |
+| 375x812 | bookshelf | ✓ | 0px | 0 | 56px |
+| 375x812 | study | ✓ | 0px | 0 | 56px |
+| 375x812 | me | ✓ | 0px | 0 | 56px |
+| 844x390 | bookshelf | ✓ | 0px | 0 | — |
+| 844x390 | study | ✓ | 0px | 0 | — |
+| 844x390 | me | ✓ | 0px | 0 | — |
+| 768x1024 | bookshelf | ✓ | 0px | 0 | — |
+| 768x1024 | study | ✓ | 0px | 0 | — |
+| 768x1024 | me | ✓ | 0px | 0 | — |
+| 760x900 | bookshelf | ✓ | 0px | 0 | 56px |
+| 760x900 | study | ✓ | 0px | 0 | 56px |
+| 760x900 | me | ✓ | 0px | 0 | 56px |
+| 767x900 | bookshelf | ✓ | 0px | 0 | 56px |
+| 767x900 | study | ✓ | 0px | 0 | 56px |
+| 767x900 | me | ✓ | 0px | 0 | 56px |
+| 800x900 | bookshelf | ✓ | 0px | 14 | — |
+| 800x900 | study | ✓ | 0px | 8 | — |
+| 800x900 | me | ✓ | 0px | 6 | — |
+
+## 阻断项
+
+- 无
+
+## 阅读器返回后 body 浮层残留
+
+- 无

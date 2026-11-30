@@ -12,7 +12,7 @@
   'use strict';
 
   /** 后端可能声明的全部模块 (顺序 = 导航顺序)。 */
-  const MODULES = ['library', 'bookshelf', 'study', 'reader', 'vocab', 'prep', 'settings', 'admin', 'wizard'];
+  const MODULES = ['library', 'bookshelf', 'study', 'reader', 'vocab', 'prep', 'settings', 'me', 'admin', 'wizard'];
 
   /** 后端不可达时的兜底 (仅桌面端用; Web 端必须显示错误, 绝不能回退成桌面界面)。 */
   const DESKTOP_FALLBACK = {

@@ -312,3 +312,44 @@ scripts\sync_schema.ps1 -Verify
   但只在 Opus 直出时复用（缓存键是 ch.audioFile，AAC 转码共用 rel 会串味）。
 - 验证：vitest 全量 + 新增 7 项；`_smoke_views` / `_smoke_no_silent` exit 0。
 - 未完成：真机锁屏/耳机键、熄屏播放仍需 Android/iOS 真机签字（P3-4）。
+
+## P2-1 / P2-2a 可见性统一与 catalog DTO（2026-12-01）
+
+- 新增 `application/catalog_service.rs`：`reader_can_view` 纯策略、`Viewer`（读者视角不做角色旁路，
+  管理视角显式 `for_management`）、`visible_edition(s)`、`pack_dir_visible`、显式
+  `catalog_dto`、`aac_state`（六态中可判定五态；`failed` 需转码失败账本，暂不伪造）。
+- `v1_catalog::book_visible` 改为调用同一策略；catalog 与 `library_list` 共用 DTO，
+  不再整行序列化 `Edition`（`pack_dir/source_id/profile_id/origin_id` 不再下发），
+  无阅读记录 `last_opened_at=0`。
+- 收口入口：`library_open/edition_lookup/load_bookpack/load_bookpack_chapter/read_audio/
+  read_audio_range/read_image` 都要求当前账户可见；隐藏/不存在统一按“不存在”；
+  `get_bundle` 403→404；`/api/books/:id/media/*` 增加 Principal + 可见性（推书密钥 403）。
+- 网页上传 `import-zip` 改为管理员专用。
+- 前端：服务端书单不再有 `pack_dir`，封面改走 `/api/books/:id/media/:rel`（`mediaUrl`），
+  浏览器缓存；桌面端仍用本地 IPC。
+- 契约：`api_v1`/`api_v2_sync` 的 `aac_status` 增补 `unavailable/not_applicable`（保留 `failed`）。
+- 验证：`cargo test --no-default-features --features server --lib server::` **33 passed**
+  （新增隐藏书全入口 404/拒绝、可见书媒体 200 两组）；`catalog_service` 单测 6 项；
+  `sync_schema -Verify` 与 `check_contracts` 通过。
+
+## P2-4a 书架查询纯逻辑（2026-12-01）
+
+- 新增 `reader/core/library_query.js`：搜索（书名/作者/标签）、语种/标签/进度筛选、
+  四种排序、URL round-trip、facet 词表；`progressOf` 兼容 0..1 与 0..100。
+- `bookshelf_view` 接入：搜索/排序/标签/进度筛选 + `history.replaceState` 深链接恢复 +
+  无结果“清除筛选”；标签条只在书库真有标签时出现。
+- 验证：`library_query.test.js` 6 passed；`_smoke_views` / `_smoke_no_silent` exit 0。
+
+## P3-3a / P3-1a 我的页与移动基线（2026-12-01）
+
+- `runtime_profile::derive(ReaderServer)` 增加 `me`（顺序 bookshelf/study/reader/vocab/me/admin）；
+  reader 角色仍由 server 端剥离 `admin`，因此「我的」可达、管理面板不可达。
+- 新增 `reader/views/me_view.js`：账户/登录名/角色/学习语种/可见标签 + 连接面板（复用 P0-3）
+  + 退出登录；tabbar 与顶栏人形入口按 admin → me → settings 降级。
+- `Router` 白名单与 `runtime_modules.MODULES` 增加 `me`；新增路由守卫单测。
+- 新增 `scripts/cdp_client.mjs`（零依赖 CDP，Chrome 缺失明确失败）与
+  `scripts/p3_mobile_acceptance.mjs`（fetch fixture，不需要真服务器）：
+  7 个视口 × 3 路由的根溢出/触控目标/底栏/浮层残留报告 + 390×844 截图。
+- 首轮基线：全部视口横向溢出 0；阅读器打开再返回 body 无浮层残留；
+  390×844 触控目标从 12/6/4 降到 0；仅 800×900 鼠标视口仍有小控件（非触控，记录不阻断）。
+- 报告：`docs/measurements/v2-mobile-390/P3_BASELINE.md`、`p3-mobile-baseline.json`。

@@ -39,7 +39,7 @@
                   "content_sha256": { "type": ["string", "null"] },
                   "chapter_count": { "type": "integer" },
                   "cover_file": { "type": "string" },
-                  "aac_status": { "enum": ["bundled", "ready", "pending"] },
+                  "aac_status": { "enum": ["bundled", "ready", "pending", "failed", "unavailable", "not_applicable"] },
                   "reading_chapter": { "type": "integer" },
                   "reading_position_ms": { "type": "integer" },
                   "reading_time_ms": { "type": "integer" },
@@ -69,7 +69,7 @@
             "source_language": { "type": "string" },
             "target_language": { "type": "string" },
             "tags": { "type": "array", "items": { "type": "string" } },
-            "aac_status": { "enum": ["bundled", "ready", "pending"] },
+            "aac_status": { "enum": ["bundled", "ready", "pending", "failed", "unavailable", "not_applicable"] },
             "audio_variant": {
               "enum": ["opus", "aac"],
               "description": "请求 ?audio=aac 且服务端已转码时为 aac; 否则 opus (iOS Safari < 18.4 不解 opus, 必须走 aac)。"

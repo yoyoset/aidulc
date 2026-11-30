@@ -59,7 +59,7 @@
         "sentence_count": { "type": "integer", "minimum": 0 },
         "audio_seconds": { "type": "integer", "minimum": 0 },
         "cover_file": { "type": ["string", "null"] },
-        "aac_status": { "type": "string", "enum": ["bundled", "ready", "pending", "failed"] },
+        "aac_status": { "type": "string", "enum": ["bundled", "ready", "pending", "failed", "unavailable", "not_applicable"] },
         "reading_chapter": { "type": ["integer", "null"] },
         "reading_time_ms": { "type": ["integer", "null"] },
         "last_opened_at": { "type": ["integer", "null"] }

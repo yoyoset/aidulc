@@ -255,7 +255,7 @@
         card.dataset.bookId = String(book.id);
         // K2-2: product 书自带 pack_dir; original 书借第一个译本的封面(通常同一本源书)。
         const coverSrc = this.kind === 'product' ? book : (Array.isArray(book.editions) && book.editions[0]);
-        card.appendChild(global.AiduLibraryCover.build(book.title || book.id, coverSrc && coverSrc.pack_dir, coverSrc && coverSrc.cover_file));
+        card.appendChild(global.AiduLibraryCover.build(book.title || book.id, (coverSrc && (coverSrc.pack_dir || coverSrc.id)) || book.pack_dir || book.id, coverSrc && coverSrc.cover_file));
         // G5 (2026-08-11): 书名/作者清洗 —— 文件名原样上屏不是设计 (z-library 后缀/作者括括号)。
         // 拆成 书名 + 作者 两行; 解析不出就保留原串。
         const parsed = global.AiduTitleCleanup ? global.AiduTitleCleanup.parseBookTitle(book.title || book.id) : { title: book.title || book.id, author: null };

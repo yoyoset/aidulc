@@ -1417,6 +1417,30 @@ body.auth-mode { overflow: auto; }
   padding: 4px 12px; border-radius: 999px; cursor: pointer; font: inherit;
 }
 .shelf-lang.active { background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); border-color: transparent; }
+/* P2-4: 标签 / 阅读进度筛选条 (与语种胶囊同一视觉语言, 44px 触控高度在移动端补) */
+.bookshelf-tags, .bookshelf-progress { display: flex; gap: 4px; margin: 4px 0 8px; flex-wrap: wrap; }
+.shelf-tag, .shelf-progress {
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: none; color: var(--md-sys-color-on-surface-variant);
+  padding: 4px 12px; border-radius: 999px; cursor: pointer; font: inherit;
+}
+.shelf-tag.active, .shelf-progress.active { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); border-color: transparent; }
+.bookshelf-sort { max-width: 140px; }
+
+/* P3-3a: Client「我的」页 */
+.me-view { max-width: 760px; margin: 0 auto; padding: 16px; }
+.me-view h1 { font-size: 1.25rem; margin: 8px 0 16px; }
+.me-card {
+  background: var(--md-sys-color-surface-container-low, var(--md-sys-color-surface));
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-radius-md, 12px);
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+.me-row { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; border-bottom: 1px solid var(--md-sys-color-outline-variant); }
+.me-row:last-child { border-bottom: 0; }
+.me-label { color: var(--md-sys-color-on-surface-variant); font-size: 0.85rem; }
+.me-value { color: var(--md-sys-color-on-surface); font-size: 0.9rem; text-align: right; word-break: break-word; }
 .book-offline { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
 .book-offline-badge { font-size: var(--md-sys-font-size-xs, 0.75rem); color: var(--md-sys-color-success, var(--md-sys-color-primary)); }
 .book-offline-size { font-size: var(--md-sys-font-size-xs, 0.75rem); color: var(--md-sys-color-on-surface-variant); }

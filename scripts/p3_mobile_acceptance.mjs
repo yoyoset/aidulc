@@ -1,0 +1,245 @@
+/**
+ * scripts/p3_mobile_acceptance.mjs —— 390×844 移动端验收基线 (P3-1a)
+ *
+ * 用真实 Chrome (headless) + 真实前端代码, 通过拦截 `/api/*` 提供**固定 fixture**:
+ * 不写生产库、不需要真服务器。报告与截图落在 docs/measurements/v2-mobile-390/。
+ *
+ * 断言分两类:
+ *  - 阻断 (exit 1): 页面没启动、document 横向溢出。
+ *  - 基线发现 (写进报告, 不阻断): 可见触控目标 < 44×44、底栏遮挡、浮层残留数量。
+ *    这些是 P3-2 的输入, 基线阶段先量化, 不在本脚本里偷偷改 UI。
+ *
+ * 用法: node scripts/p3_mobile_acceptance.mjs
+ */
+import { existsSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { launch } from './cdp_client.mjs';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const ROOT = join(__dirname, '..');
+const INDEX = 'file:///' + join(ROOT, 'reader', 'index.html').replace(/\\/g, '/');
+const OUT = join(ROOT, 'docs', 'measurements', 'v2-mobile-390');
+mkdirSync(OUT, { recursive: true });
+
+const FIXTURE = JSON.parse(readFileSync(join(__dirname, 'p3_fixture_books.json'), 'utf8'));
+
+const USER = {
+  id: 'u-reader',
+  username: 'kid',
+  name: '小明',
+  role: 'user',
+  languages: ['en'],
+  allowed_tags: [],
+  target_lang: 'zh-CN',
+};
+
+const CAPS = {
+  runtime: 'server',
+  mode: 'reader-server',
+  api_version: '1',
+  scope: 'user',
+  modules: ['bookshelf', 'study', 'reader', 'vocab', 'me'],
+  features: {
+    local_gpu_prep: false,
+    local_llm_dict: false,
+    local_tts_daemon: false,
+    local_models: false,
+    native_file_dialog: false,
+    data_root_management: false,
+    book_upload_import: false,
+    remote_push: false,
+    auth_required: true,
+    audio_aac: false,
+  },
+  bookpack_schema: { min: 1, max: 1 },
+  ai_lookup: { configured: false, enabled: false, model: '' },
+};
+
+function initScript() {
+  const json = (v) => new Response(JSON.stringify(v), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+  const invokeData = {
+    runtime_capabilities: CAPS,
+    library_list: FIXTURE.books,
+    vocab_all: FIXTURE.vocab,
+    highlights_all: FIXTURE.highlights,
+    reading_get: null,
+    reading_stats: { today_ms: 1200000, total_ms: 5400000, daily: [] },
+    reviews_due_count: 3,
+    vocab_stats: { total: 42, due: 3, new: 5 },
+    profile_list: [{ id: 'default', name: '成人自读', explain_strategy: 'brief', voice: 'af_heart', speed: 1.0, highlight_granularity: 'sentence' }],
+    users_list: [{ id: USER.id, name: USER.name, role: USER.role }],
+    settings_get: { font_size: 18, line_height: 1.7, content_width: 760, theme: 'light', highlight_granularity: 'sentence', child_mode: false, display_mode: 'guess', pace: 'flow', preset: 'shadow', speed: 1.0, palette: 'clay' },
+    components_health: [],
+  };
+  // 包成函数源码, 由 Page.addScriptToEvaluateOnNewDocument 注入
+  return `(() => {
+    try { localStorage.setItem('aidulc.session.v2', ${JSON.stringify(JSON.stringify({ token: 'fixture-token', user: USER }))}); } catch (_) {}
+    const invokeData = ${JSON.stringify(invokeData)};
+    const fixture = ${JSON.stringify(FIXTURE)};
+    const json = (v) => new Response(JSON.stringify(v), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const realFetch = window.fetch.bind(window);
+    window.fetch = (url, opts) => {
+      const u = String(url);
+      try {
+        if (u.indexOf('/api/v1/bootstrap') === 0) return Promise.resolve(json({ ok: true, data: { initialized: true, users: [${JSON.stringify(USER)}] } }));
+        if (u.indexOf('/api/capabilities') === 0) return Promise.resolve(json({ ok: true, data: { runtime: 'server', version: 'fixture' } }));
+        if (u.indexOf('/api/v1/catalog') === 0) return Promise.resolve(json({ ok: true, data: { languages: ['en'], allowed_tags: [], books: fixture.books } }));
+        if (u.indexOf('/api/invoke/') === 0) {
+          const cmd = decodeURIComponent(u.slice('/api/invoke/'.length).split('?')[0]);
+          const data = Object.prototype.hasOwnProperty.call(invokeData, cmd) ? invokeData[cmd] : null;
+          return Promise.resolve(json({ ok: true, data: data }));
+        }
+      } catch (_) {}
+      if (u.indexOf('/api/') === 0) return Promise.resolve(json({ ok: true, data: null }));
+      return realFetch(url, opts);
+    };
+  })();`;
+}
+
+async function measure(page) {
+  return page.eval(`(() => {
+    const de = document.documentElement;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const overflowX = Math.max(0, de.scrollWidth - vw);
+    const all = Array.from(document.querySelectorAll('button, a[href], input, select, textarea, [role="button"]'));
+    const small = [];
+    for (const e of all) {
+      const r = e.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      const s = getComputedStyle(e);
+      if (s.visibility === 'hidden' || s.display === 'none' || Number(s.opacity) === 0) continue;
+      if (r.bottom < -40 || r.top > vh + 40) continue;
+      if (r.width < 44 || r.height < 44) {
+        small.push({
+          tag: e.tagName.toLowerCase(),
+          cls: String(e.className || '').slice(0, 60),
+          w: Math.round(r.width), h: Math.round(r.height),
+          text: (e.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 24),
+        });
+      }
+    }
+    const tab = document.querySelector('.app-tabbar');
+    const tabStyle = tab ? getComputedStyle(tab) : null;
+    const tabRect = tab && tabStyle.display !== 'none' && tabStyle.visibility !== 'hidden' ? tab.getBoundingClientRect() : null;
+    const fixed = Array.from(document.querySelectorAll('body > *'))
+      .filter((e) => { const s = getComputedStyle(e); return s.position === 'fixed' && e.offsetHeight > 0 && s.visibility !== 'hidden'; })
+      .map((e) => String(e.className || e.tagName).slice(0, 60));
+    return {
+      vw, vh, overflowX,
+      smallCount: small.length,
+      small: small.slice(0, 12),
+      tabbar: tabRect ? { height: Math.round(tabRect.height) } : null,
+      fixedLayers: fixed,
+      bodyClass: document.body.className,
+    };
+  })()`);
+}
+
+async function main() {
+  const browser = await launch();
+  const report = {
+    generated_at: new Date().toISOString(),
+    fixture: 'scripts/p3_fixture_books.json',
+    chrome: browser.version.Browser,
+    note: 'headless: 安全区为 0, 真机 safe-area 需 Android/iOS 设备复核',
+    viewports: [],
+    blocking: [],
+  };
+  try {
+    const matrix = [
+      { name: '390x844', width: 390, height: 844, dpr: 3, mobile: true },
+      { name: '375x812', width: 375, height: 812, dpr: 3, mobile: true },
+      { name: '844x390', width: 844, height: 390, dpr: 2, mobile: true },
+      { name: '768x1024', width: 768, height: 1024, dpr: 2, mobile: true },
+      { name: '760x900', width: 760, height: 900, dpr: 1, mobile: false },
+      { name: '767x900', width: 767, height: 900, dpr: 1, mobile: false },
+      { name: '800x900', width: 800, height: 900, dpr: 1, mobile: false },
+    ];
+    const routes = [
+      { route: 'bookshelf', hash: '#/bookshelf', wait: "!!document.querySelector('.bookshelf-view')" },
+      { route: 'study', hash: '#/study', wait: "!!document.querySelector('.study-view, .study-page, .study-dashboard')" },
+      { route: 'me', hash: '#/me', wait: "!!document.querySelector('.me-view')" },
+    ];
+
+    for (const vp of matrix) {
+      const page = await browser.page(vp);
+      await page.addInitScript(initScript());
+      await page.goto(INDEX, "!!document.querySelector('#app') && !!document.querySelector('.app-tabbar')");
+      const entry = { viewport: vp.name, size: [vp.width, vp.height], dpr: vp.dpr, routes: [] };
+      for (const r of routes) {
+        await page.eval(`location.hash = ${JSON.stringify(r.hash)}`);
+        let ok = true;
+        try {
+          await page.waitFor(r.wait, 8000);
+        } catch (e) {
+          ok = false;
+        }
+        const m = await measure(page);
+        const row = { route: r.route, mounted: ok, ...m };
+        if (!ok) report.blocking.push(`${vp.name} ${r.route}: 页面未挂载`);
+        if (m.overflowX > 1) report.blocking.push(`${vp.name} ${r.route}: 横向溢出 ${m.overflowX}px`);
+        entry.routes.push(row);
+        if (vp.name === '390x844') {
+          await page.shot(join(OUT, `${r.route}-390x844.png`));
+        }
+        if (vp.name === '844x390' && r.route === 'bookshelf') {
+          await page.shot(join(OUT, 'bookshelf-844x390.png'));
+        }
+      }
+      report.viewports.push(entry);
+      await page.close();
+    }
+    // 浮层生命周期: 阅读器打开再返回, body 下不应残留 .rd-* 浮层
+    const page = await browser.page({ width: 390, height: 844, dpr: 3, mobile: true });
+    await page.addInitScript(initScript());
+    await page.goto(INDEX, "!!document.querySelector('.app-tabbar')");
+    await page.eval("location.hash = '#/reader?book=b1'");
+    await page.waitFor("!!document.querySelector('.reader-page')", 10000);
+    await page.eval("location.hash = '#/bookshelf'");
+    await page.waitFor("!!document.querySelector('.bookshelf-view')", 8000);
+    const leaked = await page.eval(`Array.from(document.body.children).map((e) => String(e.className || e.tagName)).filter((c) => /rd-|chapter-menu|modal-|settings-overlay/.test(c))`);
+    report.overlayLeakAfterReader = leaked;
+    await page.close();
+  } finally {
+    await browser.close();
+  }
+
+  const jsonFile = join(OUT, 'p3-mobile-baseline.json');
+  writeFileSync(jsonFile, JSON.stringify(report, null, 2));
+  const md = [
+    '# 390×844 移动端基线 (P3-1)',
+    '',
+    `- 生成: ${report.generated_at}`,
+    `- 浏览器: ${report.chrome}`,
+    `- fixture: ${report.fixture}`,
+    `- ${report.note}`,
+    '',
+    '| 视口 | 路由 | 挂载 | 横向溢出 | <44px 触控目标 | 底栏 |',
+    '|---|---|---|---|---|---|',
+  ];
+  report.viewports.forEach((v) => v.routes.forEach((r) => {
+    md.push(`| ${v.viewport} | ${r.route} | ${r.mounted ? '✓' : '✗'} | ${r.overflowX}px | ${r.smallCount} | ${r.tabbar ? r.tabbar.height + 'px' : '—'} |`);
+  }));
+  md.push('', '## 阻断项', '');
+  md.push(report.blocking.length ? report.blocking.map((x) => '- ' + x).join('\n') : '- 无');
+  md.push('', '## 阅读器返回后 body 浮层残留', '');
+  md.push(report.overlayLeakAfterReader && report.overlayLeakAfterReader.length
+    ? report.overlayLeakAfterReader.map((x) => '- ' + x).join('\n')
+    : '- 无');
+  writeFileSync(join(OUT, 'P3_BASELINE.md'), md.join('\n') + '\n');
+
+  console.log('报告:', jsonFile);
+  console.log('阻断项:', report.blocking.length);
+  report.blocking.forEach((b) => console.log('  -', b));
+  process.exit(report.blocking.length ? 1 : 0);
+}
+
+main().catch((e) => {
+  console.error('P3 基线失败:', e && e.message || e);
+  process.exit(1);
+});

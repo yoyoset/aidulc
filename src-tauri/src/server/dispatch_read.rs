@@ -26,12 +26,12 @@ pub fn try_dispatch(
         "library_open" => Some(handle_library_open(state, args, user)),
         "library_remove" => Some(handle_library_remove(state, args)),
         "library_book_set_profile" => Some(handle_set_profile(state, args)),
-        "edition_lookup" => Some(handle_edition_lookup(state, args)),
-        "load_bookpack" => Some(handle_load_bookpack(state, args)),
-        "load_bookpack_chapter" => Some(handle_load_bookpack_chapter(state, args)),
-        "read_audio" => Some(handle_read_audio(args)),
-        "read_audio_range" => Some(handle_read_audio_range(args)),
-        "read_image" => Some(handle_read_image(args)),
+        "edition_lookup" => Some(handle_edition_lookup(state, args, user)),
+        "load_bookpack" => Some(handle_load_bookpack(state, args, user)),
+        "load_bookpack_chapter" => Some(handle_load_bookpack_chapter(state, args, user)),
+        "read_audio" => Some(handle_read_audio(state, args, user)),
+        "read_audio_range" => Some(handle_read_audio_range(state, args, user)),
+        "read_image" => Some(handle_read_image(state, args, user)),
         "bookmarks_list" => Some(handle_bookmarks_list(state, args, user)),
         "reading_save" => Some(handle_reading_save(state, args, user)),
         "reading_get" => Some(handle_reading_get(state, args, user)),
@@ -76,60 +76,43 @@ fn handle_library_list(state: &ServerState, args: &Value, user_id: &str) -> Resu
 
 /// 服务端"可读成品"清单 —— invoke `library_list(kind=product)` 与 `/api/v1/books` 共用。
 pub(crate) fn edition_list_json(state: &ServerState, user_id: &str) -> Result<Value, String> {
-    let editions_repo = store::editions_repo::EditionsRepo::new(&state.db);
     let reading_repo = store::reading_repo::ReadingRepo::new(&state.db);
-    let eds = editions_repo.list();
+    // P2-1b: 书单与 catalog 用同一可见性策略, 不再返回全库。
+    let eds = application::catalog_service::visible_editions(&state.db, user_id);
     let mut out = Vec::with_capacity(eds.len());
     for e in eds {
-        let mut v = serde_json::to_value(&e).map_err(|err| err.to_string())?;
-        if let Some(rs) = reading_repo.get(user_id, &e.id) {
-            if let Some(obj) = v.as_object_mut() {
-                obj.insert("reading_chapter".into(), json!(rs.chapter));
-                obj.insert("reading_time_ms".into(), json!(rs.time_spent_ms));
-                // G1: "继续阅读"按本账户最后一次打开时间排序, 不再借用 editions 表。
-                obj.insert("last_opened_at".into(), json!(rs.last_opened_at));
-                obj.insert("position_updated_at".into(), json!(rs.position_updated_at));
-            }
+        // P2-2a: 与 `/api/v1/catalog` 共用显式 DTO, 不再整行序列化 Edition。
+        let pd = std::path::Path::new(&e.pack_dir);
+        let bp = pd.join("bookpack.json");
+        let mut meta = application::catalog_service::CatalogMeta::default();
+        meta.cover_file = application::library_service::read_bookpack_cover(&bp);
+        if let Ok(text) = std::fs::read_to_string(&bp) {
+            let (sentences, audio_seconds) =
+                application::library_service::parse_bookpack_counts(&text);
+            meta.sentence_count = Some(sentences);
+            meta.audio_seconds = Some(audio_seconds);
         }
-        // 书架只需要"能读的成品 + 封面 + 进度", 不再让前端为每张卡片单独 load_bookpack。
-        if !e.pack_dir.is_empty() {
-            let pd = std::path::Path::new(&e.pack_dir);
-            let bp = pd.join("bookpack.json");
-            if let Some(cover) = application::library_service::read_bookpack_cover(&bp) {
-                if let Some(obj) = v.as_object_mut() {
-                    obj.insert("cover_file".into(), json!(cover));
-                }
-            }
-            if let Ok(text) = std::fs::read_to_string(&bp) {
-                let (sentences, audio_seconds) =
-                    application::library_service::parse_bookpack_counts(&text);
-                if let Some(obj) = v.as_object_mut() {
-                    obj.insert("sentence_count".into(), json!(sentences));
-                    obj.insert("audio_seconds".into(), json!(audio_seconds));
-                }
-            }
-            if pd.join("audio").is_dir() {
-                let st = application::audio_transcode_service::aac_status(
-                    &state.paths.data_dir,
-                    &e.id,
-                    pd,
-                );
-                if st == "bundled" || state.audio_aac {
-                    if let Some(obj) = v.as_object_mut() {
-                        obj.insert("aac_status".into(), json!(st));
-                    }
-                }
-            }
+        if pd.join("audio").is_dir() {
+            meta.aac_status = Some(
+                application::catalog_service::aac_state(&e, &state.paths.data_dir, state.audio_aac)
+                    .to_string(),
+            );
         }
-        out.push(v);
+        let reading = reading_repo.get(user_id, &e.id);
+        out.push(application::catalog_service::catalog_dto(
+            &e,
+            reading.as_ref(),
+            meta,
+        ));
     }
     Ok(Value::Array(out))
 }
 
 fn handle_library_open(state: &ServerState, args: &Value, user_id: &str) -> Result<Value, String> {
     let id = arg_str(args, "id", "");
-    let repo = store::editions_repo::EditionsRepo::new(&state.db);
-    let ed = repo.get(&id).ok_or_else(|| "成品不存在".to_string())?;
+    // P2-1b: 隐藏/不存在统一按"成品不存在"返回, 不区分"存在但没权限"。
+    let ed = application::catalog_service::visible_edition(&state.db, user_id, &id)
+        .ok_or_else(|| "成品不存在".to_string())?;
     // G1: 打开行为只记在本人 reading_state 上; editions 表只由主控/推书流写。
     store::reading_repo::ReadingRepo::new(&state.db).touch_opened(user_id, &id)?;
     serde_json::to_value(&ed).map_err(|e| e.to_string())
@@ -172,10 +155,14 @@ fn handle_set_profile(state: &ServerState, args: &Value) -> Result<Value, String
     Ok(Value::Null)
 }
 
-fn handle_edition_lookup(state: &ServerState, args: &Value) -> Result<Value, String> {
+fn handle_edition_lookup(
+    state: &ServerState,
+    args: &Value,
+    user_id: &str,
+) -> Result<Value, String> {
     let id = arg_str(args, "editionId", "");
-    let repo = store::editions_repo::EditionsRepo::new(&state.db);
-    let e = repo.get(&id).ok_or_else(|| "译本不存在".to_string())?;
+    let e = application::catalog_service::visible_edition(&state.db, user_id, &id)
+        .ok_or_else(|| "译本不存在".to_string())?;
     Ok(json!({
         "id": e.id,
         "title": e.title,
@@ -187,9 +174,13 @@ fn handle_edition_lookup(state: &ServerState, args: &Value) -> Result<Value, Str
     }))
 }
 
-fn resolve_pack_dir(state: &ServerState, book_id: &str) -> Result<String, String> {
-    let ed_repo = store::editions_repo::EditionsRepo::new(&state.db);
-    if let Some(e) = ed_repo.get(book_id) {
+fn resolve_pack_dir(
+    state: &ServerState,
+    user_id: &str,
+    book_id: &str,
+) -> Result<String, String> {
+    // P2-1b: 只有当前读者可见的成品才能取到 pack_dir。
+    if let Some(e) = application::catalog_service::visible_edition(&state.db, user_id, book_id) {
         if !e.pack_dir.is_empty() {
             return Ok(e.pack_dir);
         }
@@ -197,9 +188,9 @@ fn resolve_pack_dir(state: &ServerState, book_id: &str) -> Result<String, String
     Err(format!("找不到书包: {book_id}"))
 }
 
-fn handle_load_bookpack(state: &ServerState, args: &Value) -> Result<Value, String> {
+fn handle_load_bookpack(state: &ServerState, args: &Value, user_id: &str) -> Result<Value, String> {
     let book_id = arg_str(args, "bookId", "");
-    let pack_dir = resolve_pack_dir(state, &book_id)?;
+    let pack_dir = resolve_pack_dir(state, user_id, &book_id)?;
     let bp = load_cached_bookpack(&state.bookpack_cache, &pack_dir)?;
     let mut meta: Value = (*bp).clone();
     if let Some(chapters) = meta.get_mut("chapters").and_then(|c| c.as_array_mut()) {
@@ -219,16 +210,33 @@ fn handle_load_bookpack(state: &ServerState, args: &Value) -> Result<Value, Stri
     }))
 }
 
-fn handle_load_bookpack_chapter(state: &ServerState, args: &Value) -> Result<Value, String> {
+fn handle_load_bookpack_chapter(
+    state: &ServerState,
+    args: &Value,
+    user_id: &str,
+) -> Result<Value, String> {
     let book_id = arg_str(args, "bookId", "");
     let idx = arg_u64(args, "chapterIndex", 0) as usize;
-    let pack_dir = resolve_pack_dir(state, &book_id)?;
+    let pack_dir = resolve_pack_dir(state, user_id, &book_id)?;
     let bp = load_cached_bookpack(&state.bookpack_cache, &pack_dir)?;
     bp.get("chapters")
         .and_then(|c| c.as_array())
         .and_then(|arr| arr.get(idx))
         .cloned()
         .ok_or_else(|| format!("章节不存在: {idx}"))
+}
+
+/// 媒体/章节读取的兜底: 这个 pack_dir 是否属于当前读者可见的某本书。
+fn ensure_pack_readable(
+    state: &ServerState,
+    user_id: &str,
+    base_path: &str,
+) -> Result<(), String> {
+    if application::catalog_service::pack_dir_visible(&state.db, user_id, base_path) {
+        Ok(())
+    } else {
+        Err("书包不存在".into())
+    }
 }
 
 fn safe_pack_file(base_path: &str, rel: &str) -> Result<PathBuf, String> {
@@ -245,9 +253,10 @@ fn safe_pack_file(base_path: &str, rel: &str) -> Result<PathBuf, String> {
     Ok(target)
 }
 
-fn handle_read_audio(args: &Value) -> Result<Value, String> {
+fn handle_read_audio(state: &ServerState, args: &Value, user_id: &str) -> Result<Value, String> {
     let base_path = arg_str(args, "basePath", "");
     let file = arg_str(args, "file", "");
+    ensure_pack_readable(state, user_id, &base_path)?;
     let target = safe_pack_file(&base_path, &file)?;
     let bytes = std::fs::read(&target).map_err(|e| format!("读音频失败: {e}"))?;
     Ok(json!(
@@ -255,11 +264,16 @@ fn handle_read_audio(args: &Value) -> Result<Value, String> {
     ))
 }
 
-fn handle_read_audio_range(args: &Value) -> Result<Value, String> {
+fn handle_read_audio_range(
+    state: &ServerState,
+    args: &Value,
+    user_id: &str,
+) -> Result<Value, String> {
     let base_path = arg_str(args, "basePath", "");
     let file = arg_str(args, "file", "");
     let offset = arg_u64(args, "offset", 0);
     let len = arg_u64(args, "len", 2 * 1024 * 1024);
+    ensure_pack_readable(state, user_id, &base_path)?;
     let target = safe_pack_file(&base_path, &file)?;
     let mut f = std::fs::File::open(&target).map_err(|e| format!("开音频失败: {e}"))?;
     let total = f.metadata().map(|m| m.len()).unwrap_or(0);
@@ -286,9 +300,10 @@ fn handle_read_audio_range(args: &Value) -> Result<Value, String> {
     }))
 }
 
-fn handle_read_image(args: &Value) -> Result<Value, String> {
+fn handle_read_image(state: &ServerState, args: &Value, user_id: &str) -> Result<Value, String> {
     let base_path = arg_str(args, "basePath", "");
     let file = arg_str(args, "file", "");
+    ensure_pack_readable(state, user_id, &base_path)?;
     let target = safe_pack_file(&base_path, &file)?;
     let bytes = std::fs::read(&target).map_err(|e| format!("读图片失败: {e}"))?;
     // 与桌面端 `read_image` 同一契约 (封面加载读 data_b64; 之前返回裸字符串,

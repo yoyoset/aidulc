@@ -29,6 +29,10 @@
     /** Rev.2 §3.4-4 (2026-11-29): Web 模式直接用 HTTP Range 直出地址, 不再把整章
      *  音频经 base64 塞进 IPC。桌面端返回 null (继续走本地分块读取)。 */
     audioUrl(bookId, file, fmt) {
+      return this.mediaUrl(bookId, file, fmt);
+    },
+    /** P2-1d: 书内相对文件的直出 URL (服务端媒体端点)。桌面返回 null, 走本地 IPC。 */
+    mediaUrl(bookId, file, fmt) {
       if (!bookId || !file) return null;
       if (typeof window !== 'undefined' && window.__TAURI__) return null;
       const parts = String(file).split('/').map(encodeURIComponent).join('/');

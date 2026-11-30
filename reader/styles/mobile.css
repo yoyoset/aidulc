@@ -24,6 +24,22 @@
   .app-nav-right .app-nav-icon:not(.nav-sync) { display: none; }
   .app-nav-link { padding: 0 10px; }
 
+  /* P3-2 (2026-12-01): 触控目标 ≥44×44。只覆盖壳层/书架的文本控件,
+     不碰阅读器浮层 (body.reader-active 下另有布局)。 */
+  .app-nav-link,
+  .btn-small,
+  .btn-primary,
+  .shelf-tag,
+  .shelf-progress,
+  .shelf-lang,
+  .study-tab,
+  .bookshelf-tools select,
+  .bookshelf-search,
+  .study-search {
+    min-height: 44px;
+  }
+  .btn-small, .btn-primary, .shelf-tag, .shelf-progress { min-width: 44px; }
+
   /* ---- 底部 Tab: 书架 / 生词本 / 我的 (由 modules 决定) ---- */
   .app-tabbar {
     display: flex;
@@ -136,7 +152,17 @@
 /* 横屏平板: 宽度可能 ≥768, 但仍是触控; 需要的是"别把按钮做得太小", 不改布局 */
 @media (hover: none) and (pointer: coarse) {
   .app-tabbar-item,
+  .app-nav-icon,
+  .app-nav-link,
   .btn-small,
-  .app-nav-icon { min-height: 40px; }
+  .btn-primary,
+  .shelf-tag,
+  .shelf-progress,
+  .shelf-lang,
+  .study-tab,
+  .bookshelf-tools select,
+  .bookshelf-search,
+  .study-search { min-height: 44px; }
+  .shelf-tag, .shelf-progress, .btn-small, .btn-primary { min-width: 44px; }
   .dict-panel { overscroll-behavior: contain; }
 }

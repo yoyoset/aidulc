@@ -51,57 +51,29 @@ fn dir_size(path: &Path) -> i64 {
 }
 
 /// 账户能看到这本书吗: 语种命中 + 标签白名单 (空白名单 = 该语种全部可见)。
+/// 2026-11-30 (P2-1a): 统一到 `application::catalog_service::reader_can_view`,
+/// 这里保留薄包装, 避免各入口各写一份规则。
 pub fn book_visible(e: &Edition, languages: &[String], allowed_tags: &[String]) -> bool {
-    let lang_ok = languages.is_empty()
-        || languages
-            .iter()
-            .any(|l| l.eq_ignore_ascii_case(&e.source_language));
-    if !lang_ok {
-        return false;
-    }
-    if allowed_tags.is_empty() {
-        return true;
-    }
-    e.tags
-        .iter()
-        .any(|t| allowed_tags.iter().any(|a| a.eq_ignore_ascii_case(t)))
+    crate::application::catalog_service::reader_can_view(e, languages, allowed_tags)
 }
 
 fn catalog_entry(state: &ServerState, e: &Edition, user_id: &str) -> Value {
-    let mut v = serde_json::to_value(e).unwrap_or(Value::Null);
-    let Some(obj) = v.as_object_mut() else {
-        return v;
-    };
+    use crate::application::catalog_service::{aac_state, catalog_dto, CatalogMeta};
     let pack = Path::new(&e.pack_dir);
     let bp = pack.join("bookpack.json");
-    if let Some(cover) = crate::application::library_service::read_bookpack_cover(&bp) {
-        obj.insert("cover_file".into(), json!(cover));
-    }
+    let mut meta = CatalogMeta::default();
+    meta.cover_file = crate::application::library_service::read_bookpack_cover(&bp);
     if let Ok(text) = std::fs::read_to_string(&bp) {
         let (sentences, audio_seconds) =
             crate::application::library_service::parse_bookpack_counts(&text);
-        obj.insert("sentence_count".into(), json!(sentences));
-        obj.insert("audio_seconds".into(), json!(audio_seconds));
+        meta.sentence_count = Some(sentences);
+        meta.audio_seconds = Some(audio_seconds);
     }
     if pack.join("audio").is_dir() {
-        let st = crate::application::audio_transcode_service::aac_status(
-            &state.paths.data_dir,
-            &e.id,
-            pack,
-        );
-        if st == "bundled" || state.audio_aac {
-            obj.insert("aac_status".into(), json!(st));
-        }
+        meta.aac_status = Some(aac_state(e, &state.paths.data_dir, state.audio_aac).to_string());
     }
-    if let Some(rs) = ReadingRepo::new(&state.db).get(user_id, &e.id) {
-        obj.insert("reading_chapter".into(), json!(rs.chapter));
-        obj.insert("reading_position_ms".into(), json!(rs.position_ms));
-        obj.insert("reading_time_ms".into(), json!(rs.time_spent_ms));
-        obj.insert("last_opened_at".into(), json!(rs.last_opened_at));
-        obj.insert("position_updated_at".into(), json!(rs.position_updated_at));
-    }
-    obj.insert("pack_size_bytes".into(), json!(e.pack_size_bytes));
-    v
+    let reading = ReadingRepo::new(&state.db).get(user_id, &e.id);
+    catalog_dto(e, reading.as_ref(), meta)
 }
 
 pub async fn get_catalog(
@@ -175,11 +147,8 @@ pub async fn get_bundle(
         return err(StatusCode::NOT_FOUND, "NOT_FOUND", "书包不存在");
     };
     if !book_visible(&e, &user.languages, &user.allowed_tags) {
-        return err(
-            StatusCode::FORBIDDEN,
-            "FORBIDDEN",
-            "当前账户没有这本书的权限",
-        );
+        // P2-1b: 隐藏书对外表现为“不存在”, 不再用 403 泄露“这本书存在”。
+        return err(StatusCode::NOT_FOUND, "NOT_FOUND", "书包不存在");
     }
     let pack = Path::new(&e.pack_dir);
     let Ok(text) = std::fs::read_to_string(pack.join("bookpack.json")) else {

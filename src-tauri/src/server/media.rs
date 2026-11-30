@@ -14,6 +14,7 @@ use tokio::io::AsyncWriteExt;
 
 use super::ServerState;
 use crate::application::audio_transcode_service as ats;
+use crate::server::auth::Principal;
 
 const MAX_UPLOAD_BYTES: u64 = 1024 * 1024 * 1024; // 1 GB (与反代 client_max_body_size 一致)
 
@@ -52,12 +53,17 @@ fn safe_join(base: &Path, rel: &str) -> Result<PathBuf, StatusCode> {
 
 pub async fn serve_book_media(
     State(state): State<Arc<ServerState>>,
+    Extension(p): Extension<Principal>,
     AxumPath((edition_id, rel_path)): AxumPath<(String, String)>,
     Query(query): Query<HashMap<String, String>>,
     headers: HeaderMap,
 ) -> Response {
-    let editions = crate::store::editions_repo::EditionsRepo::new(&state.db);
-    let Some(ed) = editions.get(&edition_id) else {
+    // P2-1b/c: 媒体按账户可见性放行; 不可见/不存在一律 404, 推书密钥不能读媒体。
+    let Ok(user_id) = p.require_user() else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    let Some(ed) = crate::application::catalog_service::visible_edition(&state.db, user_id, &edition_id)
+    else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let pack_dir = PathBuf::from(&ed.pack_dir);
@@ -146,8 +152,13 @@ pub async fn serve_book_media(
 
 pub async fn import_book_zip(
     State(state): State<Arc<ServerState>>,
+    Extension(p): Extension<Principal>,
     mut multipart: Multipart,
 ) -> Response {
+    // P2-1c: 上传书包是管理动作; 读者与推书密钥都不能写书库。
+    if !p.is_admin() {
+        return json_error(StatusCode::FORBIDDEN, "上传书包需要管理员账户");
+    }
     let tmp_dir = state.paths.data_dir.join("tmp");
     if let Err(e) = tokio::fs::create_dir_all(&tmp_dir).await {
         return json_error(

@@ -7,6 +7,7 @@ pub mod application {
     #[cfg(feature = "desktop")]
     pub mod book_retry;
     pub mod book_transfer_service;
+    pub mod catalog_service;
     pub mod dictionary_service;
     #[cfg(feature = "desktop")]
     pub mod job_orchestrator;

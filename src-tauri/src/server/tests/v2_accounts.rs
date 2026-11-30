@@ -271,6 +271,133 @@ async fn catalog_filters_by_account_languages_and_tags() {
 }
 
 #[tokio::test]
+async fn hidden_book_is_404_on_every_reader_entry() {
+    let state = temp_state("v2_hidden", Some("boot-secret"));
+    let en = state.paths.data_dir.join("books/en1");
+    let ja = state.paths.data_dir.join("books/ja1");
+    std::fs::create_dir_all(ja.join("audio")).unwrap();
+    std::fs::write(ja.join("audio/ch01.opus"), b"opus-bytes").unwrap();
+    insert_edition(&state, "en1", &en);
+    insert_edition(&state, "ja1", &ja);
+    {
+        let repo = crate::store::editions_repo::EditionsRepo::new(&state.db);
+        let mut e = repo.get("ja1").unwrap();
+        e.source_language = "ja".into();
+        e.tags = vec!["儿童".into()];
+        repo.upsert(&e).unwrap();
+    }
+    let app = router(&state);
+    let (admin_cookie, _) = admin_login(app.clone()).await;
+    // kid 只允许英语 —— ja1 对他"不存在"
+    let (st, body, _) = call(
+        app.clone(),
+        Method::PATCH,
+        "/api/v1/admin/users/kid",
+        json!({ "languages": ["en"], "allowed_tags": [] }),
+        None,
+        Some(&admin_cookie),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let (_, kid_token) = login_password(app.clone(), "kid", "123456").await;
+
+    // 1) 书单只给可见书
+    let (_, body, _) = call(
+        app.clone(),
+        Method::GET,
+        "/api/v1/catalog",
+        json!({}),
+        Some(&kid_token),
+        None,
+    )
+    .await;
+    let ids: Vec<&str> = body["data"]["books"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|b| b["id"].as_str())
+        .collect();
+    assert_eq!(ids, vec!["en1"]);
+
+    // 2) 知道 ID 也拿不到离线包 (404, 不是 403)
+    let (st, _, _) = call(
+        app.clone(),
+        Method::GET,
+        "/api/v1/books/ja1/bundle",
+        json!({}),
+        Some(&kid_token),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // 3) 媒体/章节/打开同样拒绝
+    let (st, _, _) = call(
+        app.clone(),
+        Method::GET,
+        "/api/books/ja1/media/audio/ch01.opus",
+        json!({}),
+        Some(&kid_token),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    for (cmd, args) in [
+        ("library_open", json!({ "id": "ja1" })),
+        ("load_bookpack", json!({ "bookId": "ja1" })),
+        ("load_bookpack_chapter", json!({ "bookId": "ja1", "chapterIndex": 0 })),
+        ("read_image", json!({ "basePath": ja.to_string_lossy(), "file": "cover.png" })),
+    ] {
+        let (st, body, _) = call(
+            app.clone(),
+            Method::POST,
+            &format!("/api/invoke/{cmd}"),
+            args,
+            Some(&kid_token),
+            None,
+        )
+        .await;
+        assert!(st.is_success(), "{cmd} HTTP {st}");
+        assert_eq!(body["ok"], false, "{cmd} 必须拒绝隐藏书: {body}");
+    }
+
+    // 4) 推书密钥不能读媒体 (即使知道 ID)
+    let push = super::push_token(app.clone()).await;
+    let (st, _, _) = call(
+        app,
+        Method::GET,
+        "/api/books/ja1/media/audio/ch01.opus",
+        json!({}),
+        Some(&push),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn visible_book_media_still_served_for_owner() {
+    let state = temp_state("v2_media_ok", Some("boot-secret"));
+    let pack = state.paths.data_dir.join("books/en2");
+    std::fs::create_dir_all(pack.join("audio")).unwrap();
+    std::fs::write(pack.join("audio/ch01.opus"), b"opus-bytes").unwrap();
+    insert_edition(&state, "en2", &pack);
+    let app = router(&state);
+    let (_, kid_token) = login_password(app.clone(), "kid", "123456").await;
+    let (st, _, _) = call(
+        app,
+        Method::GET,
+        "/api/books/en2/media/audio/ch01.opus",
+        json!({}),
+        Some(&kid_token),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+}
+
+#[tokio::test]
 async fn admin_api_is_admin_only_and_never_leaks_password_hash() {
     let state = temp_state("v2_admin", Some("boot-secret"));
     let app = router(&state);

@@ -3021,6 +3021,29 @@ console.log('== 22. Rev.2 (2026-11-29): 纯净书架 / 「我的」管理中心 
   await new Promise((r) => setTimeout(r, 20));
   check('书架: 收到 library-changed 自动刷新', listCalls === before + 1, 'calls=' + listCalls);
 
+  // P2-4b: 并发请求时旧响应不得覆盖新书单 (代数守卫)
+  {
+    let resolveFirst = null;
+    let resolveSecond = null;
+    let calls = 0;
+    const p1 = new Promise((r) => { resolveFirst = r; });
+    const p2 = new Promise((r) => { resolveSecond = r; });
+    globalThis.AiduLibraryService.list = () => (++calls === 1 ? p1 : p2);
+    const bsRace = new globalThis.BookshelfView(bsStore);
+    const raceEl = makeElement('div');
+    bsRace.render(raceEl);            // 第一次请求挂起
+    const second = bsRace._load();    // 第二次请求 (更新的一代)
+    resolveSecond({ ok: true, data: [{ id: 'new', title: 'Newer', chapter_count: 1, status: 'ready' }] });
+    await second;
+    await new Promise((r) => setTimeout(r, 20));
+    resolveFirst({ ok: true, data: [{ id: 'old', title: 'Older', chapter_count: 1, status: 'ready' }] });
+    await new Promise((r) => setTimeout(r, 20));
+    const raceText = textOf(raceEl);
+    check('书架: 旧响应不覆盖新书单', raceText.includes('Newer') && !raceText.includes('Older'), raceText.slice(0, 120));
+    bsRace.cleanup();
+    globalThis.AiduLibraryService.list = async () => { listCalls++; return { ok: true, data: books.slice() }; };
+  }
+
   // 空书架: 两步引导 + 上传入口
   globalThis.AiduLibraryService.list = async () => ({ ok: true, data: [] });
   const bsEmpty = new globalThis.BookshelfView(bsStore);

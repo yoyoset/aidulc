@@ -155,19 +155,25 @@
     }
 
     _load() {
+      // P2-4b: 请求代数守卫 —— SSE 刷新/转码刷新/手动重进并发时, 旧响应不得覆盖新书单。
+      const gen = (this._loadGen = (this._loadGen || 0) + 1);
       const offlineP = (global.AiduOffline && AiduOffline.available && AiduOffline.available())
         ? AiduOffline.stats().then((rows) => {
           this._offline = new Map((rows || []).map((r) => [r.id, r]));
         }).catch(() => {})
         : Promise.resolve();
       return offlineP.then(() => AiduLibraryService.list('product')).then((res) => {
+        if (gen !== this._loadGen) return;
         if (!res.ok) {
           this._renderError(res.error || '读取书架失败');
           return;
         }
         this._books = res.data || [];
         this._renderList();
-      }).catch((err) => this._renderError(String(err && err.message || err)));
+      }).catch((err) => {
+        if (gen !== this._loadGen) return;
+        this._renderError(String(err && err.message || err));
+      });
     }
 
     _syncUrl() {

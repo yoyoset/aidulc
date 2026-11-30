@@ -94,7 +94,7 @@
 - [x] [P2-1 · 统一书目可见性、媒体与上传权限](V2_MODULE_PLANS.md#p2-1)
 - [~] [P2-2 · Catalog DTO、详情 API 与元数据物化](V2_MODULE_PLANS.md#p2-2)
 - [~] [P2-3 · 网页上传与 PUT 推书元数据收口](V2_MODULE_PLANS.md#p2-3)
-- [~] [P2-4 · 书架搜索、筛选、排序与请求取消](V2_MODULE_PLANS.md#p2-4)
+- [x] [P2-4 · 书架搜索、筛选、排序与请求取消](V2_MODULE_PLANS.md#p2-4)
 - [ ] [P2-5 · 书详情抽屉与离线书包可靠性](V2_MODULE_PLANS.md#p2-5)
 - [~] [P2-6 · 管理台批量标签](V2_MODULE_PLANS.md#p2-6)
 - [~] [P2-7 · 存储用量、Web 导出与删除语义](V2_MODULE_PLANS.md#p2-7)

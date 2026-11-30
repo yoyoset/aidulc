@@ -203,4 +203,16 @@ scripts\sync_schema.ps1 -Verify
 - 未完成：P0-2b reading/reading_sessions、P0-2c vocab/SRS、P0-2d highlights 的逐域接线；
   尚未跑全量 `check.ps1`。
 
+## P0-2b 阅读位置与时长账单（2026-11-30）
+
+- 新增 `reader/core/reading_session.js`：把播放器累计 `timeSpentMs` 的增量切成独立
+  `session_id + delta_ms`，重试同一项由服务端 `reading_sessions` 幂等吸收。
+- `ReaderView._restoreState` 恢复累计时长后建立本地账单基线；`_saveProgress` 先入
+  `reading_session` Outbox，再保存位置。
+- Web 的 `ReadingService.save` 改走 `AiduSyncEngine.enqueue({kind:'reading'})`，不再直连
+  `reading_save`；桌面单机保留原路径，避免和 `reading_sessions` 双计。
+- 验证：`reading_session.test.js` 3 passed；`sync_engine/sync_outbox_core` 11 passed；
+  `node --check` 通过。
+- 未完成：P0-2c/P0-2d；真实 Web 断网重连手测未做。
+
 

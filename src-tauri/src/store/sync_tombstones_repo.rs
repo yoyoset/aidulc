@@ -81,6 +81,18 @@ impl<'a> SyncTombstonesRepo<'a> {
         .collect()
     }
 
+    /// 同 `since`，返回本页最大 `deleted_at`，供分页 cursor 使用。
+    pub fn since_with_cursor(
+        &self,
+        user_id: &str,
+        since: i64,
+        limit: usize,
+    ) -> (Vec<Tombstone>, i64) {
+        let rows = self.since(user_id, since, limit);
+        let cursor = rows.iter().map(|t| t.deleted_at).max().unwrap_or(since);
+        (rows, cursor)
+    }
+
     /// 这条实体是否在 `at_ms` 之后被删过 (旧离线写入必须被拒)。
     pub fn deleted_after(
         &self,

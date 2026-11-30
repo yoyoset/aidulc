@@ -280,6 +280,18 @@ impl<'a> HighlightsRepo<'a> {
         rows
     }
 
+    /// 同 `changed_since`，返回本页最大 `updated_at`，供分页 cursor 使用。
+    pub fn changed_since_with_cursor(
+        &self,
+        user_id: &str,
+        since: i64,
+        limit: usize,
+    ) -> (Vec<Highlight>, i64) {
+        let rows = self.changed_since(user_id, since, limit);
+        let cursor = rows.iter().map(|h| h.updated_at).max().unwrap_or(since);
+        (rows, cursor)
+    }
+
     /// 批量读取某书的笔记标题/语种快照 (管理端在删书前可用来提示"这些笔记会保留")。
     pub fn count_for_book(&self, book_key: &str) -> i64 {
         let conn = self.db.conn.lock_or_recover();

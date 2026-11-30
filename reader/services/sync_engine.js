@@ -51,10 +51,17 @@
     return !!(api() && api().isWeb && api().isWeb() && api().isLoggedIn && api().isLoggedIn() && storeAvailable());
   }
 
+  function newClientId() {
+    return 'c-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  }
+
   /** 界面侧的唯一入口: 把一次改动放进 Outbox, 并尽快回传。 */
   async function enqueue(op) {
     if (!enabled()) return;
-    await AiduOffline.outboxAdd(op);
+    const data = Object.assign({}, op && op.data ? op.data : {});
+    const clientId = (op && op.client_id) || data.client_id || newClientId();
+    if (!data.client_id) data.client_id = clientId;
+    await AiduOffline.outboxAdd(Object.assign({}, op, { client_id: clientId, data }));
     await refreshPending();
     schedule(800);
   }
@@ -98,14 +105,18 @@
     if (!enabled() || state.running) return null;
     state.running = true;
     try {
-      const ops = await AiduOffline.outboxAll();
-      if (!ops.length) { state.pending = 0; emit(); return null; }
+      const rawOps = await AiduOffline.outboxAll();
+      if (!rawOps.length) { state.pending = 0; emit(); return null; }
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         state.online = false;
         state.lastError = '离线';
         emit();
         return null;
       }
+      // 老 Outbox 行没有 client_id；本批临时补一个，服务端逐项结果按它回传。
+      const ops = rawOps.map((op) => Object.assign({}, op, {
+        client_id: op.client_id || ('legacy-' + op.id),
+      }));
       const body = groupOps(ops);
       const res = await api().request('/api/v1/sync', { method: 'POST', body: body });
       if (!res.ok) {
@@ -114,11 +125,19 @@
         emit();
         return res;
       }
+      const results = res.data && Array.isArray(res.data.results) ? res.data.results : null;
+      const c = core();
+      if (results && c && c.settledIds) {
+        const settled = new Set(c.settledIds(results));
+        const ids = ops.filter((o) => settled.has(o.client_id)).map((o) => o.id);
+        if (ids.length) await AiduOffline.outboxRemove(ids);
+        state.lastError = '';
+      } else {
+        // 旧服务端没有逐项结果：保守保留 Outbox，不用 HTTP 200 猜"全部成功"。
+        state.lastError = '服务端未返回逐项结果，已保留 Outbox 待升级';
+      }
       state.online = true;
-      state.lastError = '';
       state.lastSync = Date.now();
-      // 服务器已按字段级规则处理: 接收/拒绝都算"处理完毕", 清掉这批
-      await AiduOffline.outboxRemove(ops.map((o) => o.id));
       state.pending = await AiduOffline.outboxCount();
       emit();
       return res;
@@ -142,12 +161,37 @@
     return Array.from(map.values());
   }
 
+  function core() {
+    return global.AiduSyncOutboxCore;
+  }
+
+  async function loadCursor(uid) {
+    const raw = await AiduOffline.kvGet(CURSOR_KEY + ':' + uid);
+    const c = core();
+    if (c && c.cursorFrom) return c.cursorFrom(raw);
+    const n = Number(raw) || 0;
+    return { reading: n, vocab: n, highlights: n, tombstones: n };
+  }
+
+  function query(cursors) {
+    const c = cursors || {};
+    const pairs = ['since', 'reading_since', 'vocab_since', 'highlights_since', 'tombstones_since'];
+    const values = {
+      since: Math.min(c.reading || 0, c.vocab || 0, c.highlights || 0, c.tombstones || 0),
+      reading_since: c.reading || 0,
+      vocab_since: c.vocab || 0,
+      highlights_since: c.highlights || 0,
+      tombstones_since: c.tombstones || 0,
+    };
+    return pairs.map((k) => k + '=' + encodeURIComponent(values[k])).join('&');
+  }
+
   /** 拉取增量并合并进本地镜像 + 墓碑清理。 */
   async function pull() {
     if (!enabled()) return null;
     const uid = userId();
-    const since = (await AiduOffline.kvGet(CURSOR_KEY + ':' + uid)) || 0;
-    const res = await api().request('/api/v1/sync?since=' + encodeURIComponent(since));
+    const cursors = await loadCursor(uid);
+    const res = await api().request('/api/v1/sync?' + query(cursors));
     if (!res.ok) return res;
     const d = res.data || {};
     const vocab = mergeById(await AiduOffline.loadMirror(uid, 'vocab'), d.vocab, (v) => (v.lang || 'en') + ':' + String(v.lemma || '').toLowerCase());
@@ -155,13 +199,14 @@
     const reading = mergeById(await AiduOffline.loadMirror(uid, 'reading'), d.reading, (r) => r.book_key);
 
     const tombstones = d.tombstones || [];
-    const core = global.AiduSyncOutboxCore;
-    const vocabRows = core ? core.applyTombstones(vocab, tombstones, 'vocab') : vocab;
-    const noteRows = core ? core.applyTombstones(highlights, tombstones, 'highlight') : highlights;
+    const c = core();
+    const vocabRows = c ? c.applyTombstones(vocab, tombstones, 'vocab') : vocab;
+    const noteRows = c ? c.applyTombstones(highlights, tombstones, 'highlight') : highlights;
     await AiduOffline.saveMirror(uid, 'vocab', vocabRows);
     await AiduOffline.saveMirror(uid, 'highlights', noteRows);
     await AiduOffline.saveMirror(uid, 'reading', reading);
-    if (d.server_time) await AiduOffline.kvSet(CURSOR_KEY + ':' + uid, d.server_time);
+    const next = c && c.nextCursor ? c.nextCursor(cursors, d) : cursors;
+    await AiduOffline.kvSet(CURSOR_KEY + ':' + uid, next);
     state.lastSync = Date.now();
     state.online = true;
     state.lastError = '';

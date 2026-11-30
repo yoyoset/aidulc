@@ -27,6 +27,38 @@ describe('sync_outbox_core', () => {
     expect(body.highlight_deletes).toHaveLength(1);
   });
 
+  it('groupOps 把 Outbox 的 client_id 带进请求项, settledIds 只清 accepted/rejected', () => {
+    const body = Core.groupOps([
+      { kind: 'vocab', client_id: 'c1', data: { lemma: 'bank' } },
+      { kind: 'highlight', client_id: 'c2', data: { id: 'h1' } },
+    ]);
+    expect(body.vocab[0].client_id).toBe('c1');
+    expect(body.highlights[0].client_id).toBe('c2');
+    expect(Core.settledIds([
+      { client_id: 'c1', status: 'accepted' },
+      { client_id: 'c2', status: 'rejected' },
+      { client_id: 'c3', status: 'retry' },
+    ])).toEqual(['c1', 'c2']);
+  });
+
+  it('cursorFrom 兼容旧的单个数字 cursor', () => {
+    expect(Core.cursorFrom(123)).toEqual({ reading: 123, vocab: 123, highlights: 123, tombstones: 123 });
+    expect(Core.cursorFrom({ reading: 5, vocab: 6 })).toEqual({ reading: 5, vocab: 6, highlights: 0, tombstones: 0 });
+  });
+
+  it('nextCursor 按实体推进, 旧服务端 has_more 时不推进', () => {
+    const current = { reading: 10, vocab: 10, highlights: 10, tombstones: 10 };
+    const next = Core.nextCursor(current, {
+      entity_cursors: { reading: 20, vocab: 30, highlights: 10, tombstones: 10 },
+      has_more: true,
+    });
+    expect(next).toEqual({ reading: 20, vocab: 30, highlights: 10, tombstones: 10 });
+    const old = Core.nextCursor(current, { has_more: true, server_time: 99 });
+    expect(old).toEqual(current);
+    const done = Core.nextCursor(current, { has_more: false, next_since: 99 });
+    expect(done).toEqual({ reading: 99, vocab: 99, highlights: 99, tombstones: 99 });
+  });
+
   it('mergeById 按 updated_at 新者胜, 旧数据不覆盖新数据', () => {
     const local = [{ id: 'h1', updated_at: 200, selected_text: 'new' }];
     const incoming = [

@@ -28,7 +28,8 @@
   function groupOps(ops) {
     const body = EMPTY_PUSH();
     (ops || []).forEach((op) => {
-      const data = op && op.data ? op.data : {};
+      const data = Object.assign({}, op && op.data ? op.data : {});
+      if (!data.client_id && op && op.client_id) data.client_id = op.client_id;
       switch (op && op.kind) {
         case 'reading': body.reading.push(data); break;
         case 'reading_session': body.reading_sessions.push(data); break;
@@ -40,6 +41,14 @@
       }
     });
     return body;
+  }
+
+  /** 已处理完（accepted/rejected）的 client_id；retry 的不能从 Outbox 删除。 */
+  function settledIds(results) {
+    return (results || [])
+      .filter((r) => r && (r.status === 'accepted' || r.status === 'rejected'))
+      .map((r) => String(r.client_id || ''))
+      .filter(Boolean);
   }
 
   /** LWW 合并: 同 key 取 updated_at 较大者; 相等时保留服务器值 (幂等重拉无副作用)。 */
@@ -73,11 +82,46 @@
     });
   }
 
+  const CURSOR_KEYS = ['reading', 'vocab', 'highlights', 'tombstones'];
+
+  /** 兼容旧的单个数字 cursor；新格式是四实体对象。 */
+  function cursorFrom(raw) {
+    const out = {};
+    const legacy = typeof raw === 'number' || typeof raw === 'string' ? Number(raw) || 0 : 0;
+    const src = raw && typeof raw === 'object' ? raw : {};
+    CURSOR_KEYS.forEach((k) => {
+      out[k] = Math.max(0, Number(src[k]) || legacy || 0);
+    });
+    return out;
+  }
+
+  /**
+   * 服务端按实体返回 cursor 时逐项推进；没有 entity_cursors 的旧服务端
+   * 只在 has_more=false 时推进全局 next_since/server_time。
+   */
+  function nextCursor(current, data) {
+    const out = cursorFrom(current);
+    if (data && data.entity_cursors && typeof data.entity_cursors === 'object') {
+      CURSOR_KEYS.forEach((k) => {
+        out[k] = Math.max(out[k], Number(data.entity_cursors[k]) || 0);
+      });
+      return out;
+    }
+    if (data && data.has_more === true) return out;
+    const next = Number(data && (data.next_since || data.server_time)) || 0;
+    if (next > 0) CURSOR_KEYS.forEach((k) => { out[k] = Math.max(out[k], next); });
+    return out;
+  }
+
   global.AiduSyncOutboxCore = {
     EMPTY_PUSH,
+    CURSOR_KEYS,
     vocabKey,
     groupOps,
+    settledIds,
     mergeById,
     applyTombstones,
+    cursorFrom,
+    nextCursor,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

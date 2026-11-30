@@ -54,7 +54,19 @@ pub async fn pull(
         .and_then(|s| s.parse::<i64>().ok())
         .unwrap_or(0)
         .max(0);
-    let data = crate::application::sync_v2_service::pull(&state.db, user, since);
+    let cursor = |key: &str| {
+        q.get(key)
+            .and_then(|s| s.parse::<i64>().ok())
+            .unwrap_or(since)
+            .max(0)
+    };
+    let cursors = crate::application::sync_v2_service::SyncCursors {
+        reading: cursor("reading_since"),
+        vocab: cursor("vocab_since"),
+        highlights: cursor("highlights_since"),
+        tombstones: cursor("tombstones_since"),
+    };
+    let data = crate::application::sync_v2_service::pull_page(&state.db, user, &cursors);
     (StatusCode::OK, Json(json!({ "ok": true, "data": data }))).into_response()
 }
 

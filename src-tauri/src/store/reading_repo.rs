@@ -219,37 +219,52 @@ impl<'a> ReadingRepo<'a> {
 
     /// 多端同步: 该账户自 `since` 以来变化的阅读状态。
     pub fn changed_since(&self, user_id: &str, since: i64, limit: usize) -> Vec<ReadingState> {
+        self.changed_since_with_cursor(user_id, since, limit).0
+    }
+
+    /// 同 `changed_since`，额外返回本页最大 `updated_at`，供分页 cursor 使用。
+    /// 查询是 `>=`，边界会重复；客户端按 updated_at 幂等合并，不会丢。
+    pub fn changed_since_with_cursor(
+        &self,
+        user_id: &str,
+        since: i64,
+        limit: usize,
+    ) -> (Vec<ReadingState>, i64) {
         let conn = self.db.conn.lock_or_recover();
         let mut stmt = conn
             .prepare(
                 "SELECT user_id, book_key, chapter, position_ms, bookmarks, verified, time_spent_ms,
-                        position_updated_at, last_opened_at
+                        position_updated_at, last_opened_at, updated_at
                  FROM reading_state WHERE user_id = ?1 AND updated_at >= ?2
                  ORDER BY updated_at LIMIT ?3",
             )
             .unwrap();
-        let rows: Vec<ReadingState> = stmt
+        let rows: Vec<(ReadingState, i64)> = stmt
             .query_map(params![user_id, since, limit as i64], |r| {
                 let bm: String = r.get(4)?;
                 let vf: String = r.get(5)?;
-                Ok(ReadingState {
-                    user_id: r.get(0)?,
-                    book_key: r.get(1)?,
-                    chapter: r.get(2)?,
-                    position_ms: r.get(3)?,
-                    bookmarks: serde_json::from_str(&bm).unwrap_or_default(),
-                    verified: serde_json::from_str(&vf).unwrap_or_default(),
-                    time_spent_ms: r.get(6)?,
-                    position_updated_at: r.get(7)?,
-                    last_opened_at: r.get(8)?,
-                })
+                Ok((
+                    ReadingState {
+                        user_id: r.get(0)?,
+                        book_key: r.get(1)?,
+                        chapter: r.get(2)?,
+                        position_ms: r.get(3)?,
+                        bookmarks: serde_json::from_str(&bm).unwrap_or_default(),
+                        verified: serde_json::from_str(&vf).unwrap_or_default(),
+                        time_spent_ms: r.get(6)?,
+                        position_updated_at: r.get(7)?,
+                        last_opened_at: r.get(8)?,
+                    },
+                    r.get(9)?,
+                ))
             })
             .unwrap()
             .filter_map(|r| r.ok())
             .collect();
         drop(stmt);
         drop(conn);
-        rows
+        let cursor = rows.iter().map(|(_, t)| *t).max().unwrap_or(since);
+        (rows.into_iter().map(|(s, _)| s).collect(), cursor)
     }
 
     /// 多端合并 (G8): 位置按 `position_updated_at` 取最新; 书签/已核对按章做集合并集;

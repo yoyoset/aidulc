@@ -189,4 +189,18 @@ scripts\sync_schema.ps1 -Verify
 - 未完成：P0-1c 的真实 13 临时环境迁移演练（步骤已写入 SMOKE 清单，尚未有人走）；P0-2 全链路；
   未跑全量 `check.ps1`，既有 `_smoke_views` 旧文案失败未改。
 
+## P0-2a 同步逐项结果与分页游标（2026-11-30，部分）
+
+- 服务端 `sync_v2_service::push` 保留 `applied/rejected` 计数，新增逐项 `results`：
+  `client_id + accepted/rejected/retry + code/message`；墓碑/旧写入是 rejected，内部错误是 retry。
+- 服务端 `pull_page` 按实体返回 `entity_cursors`，任一实体达到 `PULL_LIMIT` 时 `has_more=true`；
+  旧客户端 `server_time` 在截断时回到旧 since，避免直接跳过。
+- HTTP `GET /api/v1/sync` 支持 `reading_since/vocab_since/highlights_since/tombstones_since`。
+- 前端 `sync_engine` 使用实体 cursor；`flush` 只删除 accepted/rejected 的 Outbox 项，retry 保留；
+  旧服务端没有 `results` 时不再用 HTTP 200 清整批。`enqueue/groupOps` 补稳定 `client_id`。
+- 测试：Rust sync_v2 8 项全过；`sync_engine.test.js` 2 项、`sync_outbox_core.test.js` 9 项全过；
+  F29 前端 invoke 参数校验通过。
+- 未完成：P0-2b reading/reading_sessions、P0-2c vocab/SRS、P0-2d highlights 的逐域接线；
+  尚未跑全量 `check.ps1`。
+
 

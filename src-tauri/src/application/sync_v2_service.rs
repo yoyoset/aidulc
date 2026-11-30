@@ -24,20 +24,78 @@ pub const PULL_LIMIT: usize = 2000;
 /// 单段阅读账单上限: 12 小时。超过的一律截断, 防止时钟错乱把统计冲爆。
 const MAX_SESSION_MS: i64 = 12 * 60 * 60 * 1000;
 
+/// 分实体游标。旧客户端仍可只传一个 `since`，四个字段都取同一个值。
+#[derive(Debug, Clone, Copy)]
+pub struct SyncCursors {
+    pub reading: i64,
+    pub vocab: i64,
+    pub highlights: i64,
+    pub tombstones: i64,
+}
+
+impl SyncCursors {
+    pub fn from_since(since: i64) -> Self {
+        Self {
+            reading: since,
+            vocab: since,
+            highlights: since,
+            tombstones: since,
+        }
+    }
+
+    pub fn legacy_since(&self) -> i64 {
+        self.reading
+            .min(self.vocab)
+            .min(self.highlights)
+            .min(self.tombstones)
+    }
+}
+
 fn tomb_key_vocab(lang: &str, lemma: &str) -> String {
     format!("{}:{}", normalize_lang(lang), lemma.trim().to_lowercase())
 }
 
 /// 增量拉取: 返回服务端自 `since` 以来该账户的所有变化 + 删除墓碑。
+/// 保留旧签名给测试/旧调用方；新 HTTP 入口按实体游标调用 `pull_page`。
 pub fn pull(db: &Db, user_id: &str, since: i64) -> Value {
-    let now = crate::store::now_ms_for_store();
-    let reading = ReadingRepo::new(db).changed_since(user_id, since, PULL_LIMIT);
-    let vocab = VocabRepo::new(db).changed_since(user_id, since, PULL_LIMIT);
-    let highlights = HighlightsRepo::new(db).changed_since(user_id, since, PULL_LIMIT);
-    let tombstones = SyncTombstonesRepo::new(db).since(user_id, since, PULL_LIMIT);
+    pull_page(db, user_id, &SyncCursors::from_since(since))
+}
+
+/// 按实体游标分页拉取。每实体最多 `PULL_LIMIT` 条；任一实体截断时
+/// `has_more=true`，客户端不得推进该实体 cursor。
+pub fn pull_page(db: &Db, user_id: &str, cursors: &SyncCursors) -> Value {
+    let snapshot = crate::store::now_ms_for_store();
+    let (reading, reading_cursor) =
+        ReadingRepo::new(db).changed_since_with_cursor(user_id, cursors.reading, PULL_LIMIT);
+    let (vocab, vocab_cursor) =
+        VocabRepo::new(db).changed_since_with_cursor(user_id, cursors.vocab, PULL_LIMIT);
+    let (highlights, highlights_cursor) =
+        HighlightsRepo::new(db).changed_since_with_cursor(user_id, cursors.highlights, PULL_LIMIT);
+    let (tombstones, tombstones_cursor) =
+        SyncTombstonesRepo::new(db).since_with_cursor(user_id, cursors.tombstones, PULL_LIMIT);
+
+    let has_more = reading.len() >= PULL_LIMIT
+        || vocab.len() >= PULL_LIMIT
+        || highlights.len() >= PULL_LIMIT
+        || tombstones.len() >= PULL_LIMIT;
+    // 旧客户端只看 server_time。截断时返回旧 since，强制它重拉同一页；
+    // 新客户端看 entity_cursors，按实体推进。
+    let server_time = if has_more {
+        cursors.legacy_since()
+    } else {
+        snapshot
+    };
     json!({
-        "server_time": now,
-        "since": since,
+        "server_time": server_time,
+        "since": cursors.legacy_since(),
+        "next_since": server_time,
+        "has_more": has_more,
+        "entity_cursors": {
+            "reading": reading_cursor,
+            "vocab": vocab_cursor,
+            "highlights": highlights_cursor,
+            "tombstones": tombstones_cursor,
+        },
         "reading": reading,
         "vocab": vocab,
         "highlights": highlights,
@@ -137,7 +195,30 @@ fn push_reading(db: &Db, user_id: &str, v: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// 批量回传。返回 `{applied, rejected}` 计数, 供客户端清 Outbox。
+fn client_id(v: &Value, prefix: &str, index: usize) -> String {
+    v.get("client_id")
+        .and_then(|x| x.as_str())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| format!("{prefix}:{index}"))
+}
+
+fn item_result(id: String, status: &str, code: &str, message: &str) -> Value {
+    let mut v = json!({ "client_id": id, "status": status });
+    if !code.is_empty() {
+        v["code"] = json!(code);
+    }
+    if !message.is_empty() {
+        v["message"] = json!(message);
+    }
+    v
+}
+
+fn bump(obj: &mut Value, key: &str) {
+    obj[key] = json!(obj[key].as_i64().unwrap_or(0) + 1);
+}
+
+/// 批量回传。保留 `{applied, rejected}` 计数，并新增逐项 `results`。
 pub fn push(db: &Db, user_id: &str, body: &Value) -> Result<Value, String> {
     let array = |key: &str| -> Vec<Value> {
         body.get(key)
@@ -149,74 +230,142 @@ pub fn push(db: &Db, user_id: &str, body: &Value) -> Result<Value, String> {
                               "vocab_deletes": 0, "highlight_deletes": 0 });
     let mut rejected = json!({ "vocab": 0, "highlights": 0 });
     let mut errs: Vec<String> = Vec::new();
+    let mut results: Vec<Value> = Vec::new();
 
-    for v in array("reading") {
-        match push_reading(db, user_id, &v) {
-            Ok(()) => applied["reading"] = json!(applied["reading"].as_i64().unwrap_or(0) + 1),
-            Err(e) => errs.push(e),
+    for (i, v) in array("reading").iter().enumerate() {
+        let id = client_id(v, "reading", i);
+        match push_reading(db, user_id, v) {
+            Ok(()) => {
+                bump(&mut applied, "reading");
+                results.push(item_result(id, "accepted", "", ""));
+            }
+            Err(e) => {
+                errs.push(e.clone());
+                results.push(item_result(id, "retry", "INTERNAL", &e));
+            }
         }
     }
-    for v in array("reading_sessions") {
-        match record_reading_session(db, user_id, &v) {
-            Ok(true) => applied["sessions"] = json!(applied["sessions"].as_i64().unwrap_or(0) + 1),
-            Ok(false) => {}
-            Err(e) => errs.push(e),
-        }
-    }
-    for v in array("vocab") {
-        match merge_vocab(db, user_id, &v) {
-            Ok(true) => applied["vocab"] = json!(applied["vocab"].as_i64().unwrap_or(0) + 1),
-            Ok(false) => rejected["vocab"] = json!(rejected["vocab"].as_i64().unwrap_or(0) + 1),
-            Err(e) => errs.push(e),
-        }
-    }
-    for v in array("highlights") {
-        match merge_highlight(db, user_id, &v) {
+    for (i, v) in array("reading_sessions").iter().enumerate() {
+        let id = client_id(v, "session", i);
+        match record_reading_session(db, user_id, v) {
             Ok(true) => {
-                applied["highlights"] = json!(applied["highlights"].as_i64().unwrap_or(0) + 1)
+                bump(&mut applied, "sessions");
+                results.push(item_result(id, "accepted", "", ""));
+            }
+            Ok(false) => results.push(item_result(id, "accepted", "DUPLICATE", "已记账，幂等忽略")),
+            Err(e) => {
+                errs.push(e.clone());
+                results.push(item_result(id, "retry", "INTERNAL", &e));
+            }
+        }
+    }
+    for (i, v) in array("vocab").iter().enumerate() {
+        let id = client_id(v, "vocab", i);
+        match merge_vocab(db, user_id, v) {
+            Ok(true) => {
+                bump(&mut applied, "vocab");
+                results.push(item_result(id, "accepted", "", ""));
             }
             Ok(false) => {
-                rejected["highlights"] = json!(rejected["highlights"].as_i64().unwrap_or(0) + 1)
+                bump(&mut rejected, "vocab");
+                results.push(item_result(
+                    id,
+                    "rejected",
+                    "STALE_OR_TOMBSTONE",
+                    "更旧或已删除",
+                ));
             }
-            Err(e) => errs.push(e),
+            Err(e) => {
+                errs.push(e.clone());
+                results.push(item_result(id, "retry", "INTERNAL", &e));
+            }
+        }
+    }
+    for (i, v) in array("highlights").iter().enumerate() {
+        let id = client_id(v, "highlight", i);
+        match merge_highlight(db, user_id, v) {
+            Ok(true) => {
+                bump(&mut applied, "highlights");
+                results.push(item_result(id, "accepted", "", ""));
+            }
+            Ok(false) => {
+                bump(&mut rejected, "highlights");
+                results.push(item_result(
+                    id,
+                    "rejected",
+                    "STALE_OR_TOMBSTONE",
+                    "更旧或已删除",
+                ));
+            }
+            Err(e) => {
+                errs.push(e.clone());
+                results.push(item_result(id, "retry", "INTERNAL", &e));
+            }
         }
     }
     let tombstones = SyncTombstonesRepo::new(db);
     let repo = VocabRepo::new(db);
-    for v in array("vocab_deletes") {
+    for (i, v) in array("vocab_deletes").iter().enumerate() {
+        let id = client_id(v, "vocab_delete", i);
         let lang = normalize_lang(v.get("lang").and_then(|x| x.as_str()).unwrap_or("en"));
         let lemma = v.get("lemma").and_then(|x| x.as_str()).unwrap_or("");
         if lemma.is_empty() {
+            bump(&mut rejected, "vocab");
+            results.push(item_result(id, "rejected", "BAD_ITEM", "缺少 lemma"));
             continue;
         }
         let at = v
             .get("deleted_at")
             .and_then(|x| x.as_i64())
             .unwrap_or_else(crate::store::now_ms_for_store);
-        repo.in_lang(&lang)
-            .remove(user_id, VOCAB_PROFILE_ID, lemma)?;
-        tombstones.record(user_id, ENTITY_VOCAB, &tomb_key_vocab(&lang, lemma), at)?;
-        applied["vocab_deletes"] = json!(applied["vocab_deletes"].as_i64().unwrap_or(0) + 1);
+        match repo
+            .in_lang(&lang)
+            .remove(user_id, VOCAB_PROFILE_ID, lemma)
+            .and_then(|_| {
+                tombstones.record(user_id, ENTITY_VOCAB, &tomb_key_vocab(&lang, lemma), at)
+            }) {
+            Ok(()) => {
+                bump(&mut applied, "vocab_deletes");
+                results.push(item_result(id, "accepted", "", ""));
+            }
+            Err(e) => {
+                errs.push(e.clone());
+                results.push(item_result(id, "retry", "INTERNAL", &e));
+            }
+        }
     }
     let hl_repo = HighlightsRepo::new(db);
-    for v in array("highlight_deletes") {
-        let id = v.get("id").and_then(|x| x.as_str()).unwrap_or("");
-        if id.is_empty() {
+    for (i, v) in array("highlight_deletes").iter().enumerate() {
+        let id = client_id(v, "highlight_delete", i);
+        let target = v.get("id").and_then(|x| x.as_str()).unwrap_or("");
+        if target.is_empty() {
+            bump(&mut rejected, "highlights");
+            results.push(item_result(id, "rejected", "BAD_ITEM", "缺少 id"));
             continue;
         }
         let at = v
             .get("deleted_at")
             .and_then(|x| x.as_i64())
             .unwrap_or_else(crate::store::now_ms_for_store);
-        hl_repo.remove(user_id, id)?;
-        tombstones.record(user_id, ENTITY_HIGHLIGHT, id, at)?;
-        applied["highlight_deletes"] =
-            json!(applied["highlight_deletes"].as_i64().unwrap_or(0) + 1);
+        match hl_repo
+            .remove(user_id, target)
+            .and_then(|_| tombstones.record(user_id, ENTITY_HIGHLIGHT, target, at))
+        {
+            Ok(()) => {
+                bump(&mut applied, "highlight_deletes");
+                results.push(item_result(id, "accepted", "", ""));
+            }
+            Err(e) => {
+                errs.push(e.clone());
+                results.push(item_result(id, "retry", "INTERNAL", &e));
+            }
+        }
     }
     rejected["errors"] = json!(errs);
     Ok(json!({
         "applied": applied,
         "rejected": rejected,
+        "results": results,
         "server_time": crate::store::now_ms_for_store(),
     }))
 }
@@ -358,6 +507,61 @@ mod tests {
         assert_eq!(all["vocab"].as_array().unwrap().len(), 1, "只拉自己的词");
         let none = pull(&db, "me", 101);
         assert_eq!(none["vocab"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn push_returns_per_item_results_and_keeps_counts() {
+        let db = temp_db();
+        let mut ok = vocab("bank", 100, 1);
+        ok["client_id"] = json!("v-ok");
+        let mut old = vocab("bank", 50, 1);
+        old["client_id"] = json!("v-old");
+        let body = json!({
+            "client_id": "batch-1",
+            "vocab": [ok, old],
+            "reading_sessions": [
+                { "client_id": "s-1", "session_id": "s1", "book_key": "b", "delta_ms": 1000 }
+            ]
+        });
+        let r = push(&db, "me", &body).unwrap();
+        let results = r["results"].as_array().unwrap();
+        assert_eq!(results.len(), 3, "{r}");
+        let by_id = |id: &str| results.iter().find(|x| x["client_id"] == id).unwrap();
+        assert_eq!(by_id("v-ok")["status"], "accepted");
+        assert_eq!(by_id("v-old")["status"], "rejected");
+        assert_eq!(by_id("s-1")["status"], "accepted");
+        assert_eq!(r["applied"]["vocab"], 1);
+        assert_eq!(r["rejected"]["vocab"], 1);
+    }
+
+    #[test]
+    fn pull_page_reports_entity_cursors_and_has_more() {
+        let db = temp_db();
+        let items: Vec<Value> = (0..PULL_LIMIT + 1)
+            .map(|i| vocab(&format!("word{i}"), 100 + i as i64, 1))
+            .collect();
+        push(&db, "me", &json!({ "vocab": items })).unwrap();
+
+        let first = pull_page(&db, "me", &SyncCursors::from_since(0));
+        assert_eq!(first["has_more"], true);
+        assert_eq!(first["vocab"].as_array().unwrap().len(), PULL_LIMIT);
+        let cursor = first["entity_cursors"]["vocab"].as_i64().unwrap();
+        assert!(cursor > 0);
+
+        let second = pull_page(
+            &db,
+            "me",
+            &SyncCursors {
+                reading: 0,
+                vocab: cursor,
+                highlights: 0,
+                tombstones: 0,
+            },
+        );
+        assert_eq!(second["has_more"], false);
+        // 游标用 >= 保证同毫秒不丢；边界会重复，客户端按 updated_at 幂等合并。
+        assert!(second["vocab"].as_array().unwrap().len() >= 1);
+        assert!(second["vocab"].as_array().unwrap().len() <= 2);
     }
 
     #[test]

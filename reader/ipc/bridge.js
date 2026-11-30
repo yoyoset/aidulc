@@ -310,12 +310,13 @@
 
   const transfer = {
     exportData: (scope) => invoke('transfer_export', { scope: scope && scope.length ? scope : null }),
-    // Web 管理端可显式选择目标账户；桌面单机仍只传 backup，不改变原有命令形状。
-    importData: (backup, targetUserId) => invoke('transfer_import', (
-      targetUserId && global.AiduAuth && AiduAuth.isWeb && AiduAuth.isWeb()
-        ? { backup, targetUserId }
-        : { backup }
-    )),
+    // Web 管理端可显式选择目标账户；桌面单机传 null，后端仍是默认账户。
+    importData: (backup, targetUserId) => invoke('transfer_import', {
+      backup,
+      targetUserId: targetUserId && global.AiduAuth && AiduAuth.isWeb && AiduAuth.isWeb()
+        ? targetUserId
+        : null,
+    }),
   };
 
   const highlights = {

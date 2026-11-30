@@ -242,8 +242,10 @@ pub fn transfer_export(
 pub fn transfer_import(
     db: State<Db>,
     backup: serde_json::Value,
+    target_user_id: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    // 桌面端仍是单用户本机库: 导入落到默认账户。
+    // 桌面端仍是单用户本机库: Web 管理端传来的目标账户不生效，导入落到默认账户。
+    let _ = target_user_id;
     crate::application::transfer_service::import_aidu_data(
         db.inner(),
         &backup,

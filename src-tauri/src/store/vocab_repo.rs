@@ -382,6 +382,18 @@ impl<'a> VocabRepo<'a> {
             .collect()
     }
 
+    /// 同 `changed_since`，返回本页最大 `updatedAt`，供分页 cursor 使用。
+    pub fn changed_since_with_cursor(
+        &self,
+        user_id: &str,
+        since: i64,
+        limit: usize,
+    ) -> (Vec<VocabEntry>, i64) {
+        let entries = self.changed_since(user_id, since, limit);
+        let cursor = entries.iter().map(|e| e.updated_at).max().unwrap_or(since);
+        (entries, cursor)
+    }
+
     /// V6: 该 user 任意 profile 下查某 lemma, 返回 (profile_id, entry)。
     /// 拉取合并时据此把远端更新写回**原 profile**, 不产生 user:profile:lemma 分裂
     /// (P0 修复, 2026-08-10): 此前只回 entry、丢失 profile, 远端赢时写死 "default"

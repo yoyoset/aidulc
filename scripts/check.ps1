@@ -6,9 +6,9 @@
 # ——警告数超过基线才判失败; 等 S2 拆分 jobs.rs 把这些真正修掉后, 把这个数字
 # 调低, 不要调高。
 param(
-    # R4 (2026-08-11): 实测警告数 7 (修掉 L2 attach_pack_state 的 doc 缩进警告), 棘轮收紧 8→7。
+    # R4 (2026-08-11): 实测警告数 7；P0-4 删除旧同步后降到 6，棘轮收紧 7→6。
     # 只降不升; 真清零需把多参数函数改成接收请求结构体 (docs/ROADMAP.md P3), 不要调高绕过。
-    [int]$ClippyBaseline = 7
+    [int]$ClippyBaseline = 6
 )
 
 $ErrorActionPreference = 'Continue'
@@ -203,100 +203,6 @@ Run-Check "node smoke (契约: ui:no-silent-action 全按钮点按有反馈)" {
     node tests\_smoke_no_silent.mjs
     Pop-Location
 }
-# 7.7 (V5, 2026-08-09): 服务端协议本地实测 —— 文件 KV 驱动同一份 worker 代码,
-# 覆盖 鉴权失败/越权/正常推拉/新者胜/一次性码/限速。30 项断言。
-Run-Check "node smoke (worker 协议 v1 本地实测)" {
-    Push-Location "$root\cloud\worker"
-    node test\local_test.mjs
-    Pop-Location
-}
-
-# 7.7b (S3, 2026-08-10): server.mjs Node HTTP 入口冒烟 —— 同一份 worker 代码经
-# node:http 适配层走真实网络层 (首台换 token/401/推拉/capabilities)。5 项断言。
-Run-Check "node smoke (VPS 后端 server.mjs HTTP 入口)" {
-    Push-Location "$root\cloud\worker"
-    node test\server_test.mjs
-    Pop-Location
-}
-
-# 7.8 (V7, 2026-08-09): 手机端核心逻辑 + 同步链路 —— 纯逻辑(配比/调度预览一致性/
-# 撤销/翻面锁) + 离线完整复习→恢复网络自动补推、条数对上。27 项断言。
-Run-Check "node smoke (手机端 core + 同步链路)" {
-    Push-Location "$root\cloud\mobile"
-    node test\app_test.mjs
-    Pop-Location
-}
-
-# 7.8b (M0, 2026-08-12): 手机端 browserAdapter 真 IndexedDB 测试 —— 发货实现此前
-# 零覆盖: tx/getAll/getMeta 在 IDBRequest 未完成时同步读 result → InvalidStateError,
-# 手机端所有读取一律失败、显示 0。用 fake-indexeddb 跑与 app_test.mjs 相同的核心链路
-# (存词→读回→getToken→sync 全链路), 锁死"读取必须等请求完成"这一修复。17 项断言。
-Run-Check "node smoke (手机端 browserAdapter + IndexedDB)" {
-    Push-Location "$root\cloud\mobile"
-    node test\browser_adapter_test.mjs
-    Pop-Location
-}
-
-# 7.9 (V7 补充, 2026-08-10): 手机端 UI 控制器冒烟 —— 最小 DOM stub 驱动真实 app.js,
-# 覆盖 设计稿 01b 全部交互(整卡翻面单向/250ms 评分解锁/按钮评分/左右滑评分/
-# 3秒撤销/长按操作层/下滑退出保留进度) + 冲突 6(手机"跳到原文"不可用→提示在电脑上
-# 打开), 不引入 jsdom、不依赖 __TAURI__。26 项断言。
-Run-Check "node smoke (手机端 UI 控制器: 翻面/评分/撤销/退出)" {
-    Push-Location "$root\cloud\mobile"
-    node test\ui_smoke.mjs
-    Pop-Location
-}
-
-# 7.10 (P0 更新机制, 2026-08-10): PWA 构建版本一致性 —— SW 更新检查只比 sw.js 字节,
-# 版本必须嵌入 sw.js 且与 build-info.js 一致, 否则发布后已装用户永远拿旧壳。
-# 部署用 scripts/deploy_mobile.ps1 (强制版本递增); 这里是静态一致性门禁。
-Run-Check "mobile:build-version 一致性 (sw.js == build-info.js)" {
-    $sw = Get-Content "$root\cloud\mobile\sw.js" -Raw
-    $bi = Get-Content "$root\cloud\mobile\build-info.js" -Raw
-    $m1 = [regex]::Match($sw, "const BUILD_VERSION = '([^']+)'")
-    $m2 = [regex]::Match($bi, "AIDULC_BUILD_VERSION = '([^']+)'")
-    if (-not $m1.Success) { Write-Output "FAIL: sw.js 缺 BUILD_VERSION"; $global:LASTEXITCODE = 1; return }
-    if (-not $m2.Success) { Write-Output "FAIL: build-info.js 缺 AIDULC_BUILD_VERSION"; $global:LASTEXITCODE = 1; return }
-    if ($m1.Groups[1].Value -ne $m2.Groups[1].Value) {
-        Write-Output "FAIL: 版本不一致 sw.js=$($m1.Groups[1].Value) build-info.js=$($m2.Groups[1].Value)"
-        $global:LASTEXITCODE = 1
-    } else {
-        Write-Output "OK: 构建版本 $($m1.Groups[1].Value) 两端一致"
-        $global:LASTEXITCODE = 0
-    }
-}
-
-# 7.10b (L0-b, 2026-08-11): 改手机端必须涨版本 —— 现有 7.10 只查 sw.js 与 build-info.js
-# 两个数字互相相等, 拦不住"改了 cloud/mobile/** 却没 bump"。本门禁: 若 git diff 显示
-# cloud/mobile/** 有未提交改动 (除 .last-deployed-version 外), 而工作区 BUILD_VERSION
-# 与 HEAD 相同 → 门禁失败。
-Run-Check "mobile:version-bumped(改手机端必须涨版本)" {
-    Push-Location $root
-    $diffLines = git diff --name-only HEAD -- cloud/mobile
-    $changed = $diffLines | Where-Object { $_ -and $_ -notmatch '\.last-deployed-version$' }
-    if (-not $changed) {
-        Write-Output "OK: cloud/mobile 无未提交改动"
-        $global:LASTEXITCODE = 0
-        Pop-Location
-        return
-    }
-    Write-Output "cloud/mobile 有改动: $($changed -join ', ')"
-    $swNow = Get-Content "$root\cloud\mobile\sw.js" -Raw
-    $mNow = [regex]::Match($swNow, "const BUILD_VERSION = '([^']+)'")
-    $headSw = git show HEAD:cloud/mobile/sw.js
-    $mHead = [regex]::Match($headSw, "const BUILD_VERSION = '([^']+)'")
-    Pop-Location
-    if (-not $mNow.Success) { Write-Output "FAIL: 工作区 sw.js 缺 BUILD_VERSION"; $global:LASTEXITCODE = 1; return }
-    if (-not $mHead.Success) { Write-Output "FAIL: HEAD sw.js 缺 BUILD_VERSION"; $global:LASTEXITCODE = 1; return }
-    if ($mNow.Groups[1].Value -eq $mHead.Groups[1].Value) {
-        Write-Output "FAIL: 改了 cloud/mobile/** 但 BUILD_VERSION 未变 ($($mNow.Groups[1].Value)) —— 已装用户拿不到新代码, 先 bump 再提交"
-        $global:LASTEXITCODE = 1
-    } else {
-        Write-Output "OK: 版本 $($mHead.Groups[1].Value) -> $($mNow.Groups[1].Value)"
-        $global:LASTEXITCODE = 0
-    }
-}
-
 # 7.11 (P1-D, 2026-08-10): 旧 AIDU 生词 → .aidu-data v3 转换脚本自检 (interval 天→ms /
 # lemma 小写 / _key 丢弃 / 字典透传 的规范不被改坏)
 Run-Check "node import_old_aidu --self-test" {
@@ -305,14 +211,10 @@ Run-Check "node import_old_aidu --self-test" {
     Pop-Location
 }
 
-# 7.12 (F3, 2026-08-11): 验收脚本禁止指向生产端点 —— 08-11 实测污染: 临时脚本用真实域名
-# 对生产 VPS 跑 1424 词 fixture, 落进用户生产库。门禁保证 cloud/**/test/** 与 scripts/**
-# 里出现真实域名 (sync.viiyd.com / *.pages.dev / *.workers.dev) 直接失败; 只允许
-# 127.0.0.1 / localhost / 临时 KV_DIR / RFC 保留 example.com。
+# 7.12 (F3, 2026-08-11): 验收脚本禁止指向生产端点。cloud/ 已在 P0-5 归档，
+# 只扫活跃 scripts/**。
 Run-Check "test:no-prod-endpoint(测试/脚本禁真实域名)" {
     $targets = @()
-    $targets += Get-ChildItem "$root\cloud" -Recurse -Include "*.mjs","*.js" -File |
-        Where-Object { $_.FullName -match "\\(test|tests)\\" }
     $targets += Get-ChildItem "$root\scripts" -Recurse -Include "*.mjs","*.js","*.ps1" -File |
         Where-Object { $_.Name -ne "check.ps1" }  # 本门禁定义处提及域名是文档, 不算违规
     $offenders = $targets | Select-String -Pattern 'sync\.viiyd\.com|\.pages\.dev|\.workers\.dev' -CaseSensitive:$false

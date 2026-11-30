@@ -88,7 +88,8 @@ pub fn export_aidu_data(db: &Db, user_id: &str) -> Result<serde_json::Value, Str
         let mut stmt = conn
             .prepare("SELECT book_key, chapter, position_ms, bookmarks, verified, time_spent_ms, position_updated_at, last_opened_at FROM reading_state WHERE user_id = ?1")
             .map_err(|e| format!("查阅读进度失败: {e}"))?;
-        let rows: Vec<(String, i64, i64, String, String, i64, i64, i64)> = stmt
+        type ReadingExportRow = (String, i64, i64, String, String, i64, i64, i64);
+        let rows: Vec<ReadingExportRow> = stmt
             .query_map(params![uid], |r| {
                 Ok((
                     r.get(0)?,
@@ -288,13 +289,12 @@ pub fn import_aidu_data(
                     },
                 };
                 let has_remote_position = remote_pos_at > 0;
-                let (chapter, position_ms, position_updated_at) =
-                    if has_remote_position || local.is_none() {
-                        (remote_chapter, remote_position, remote_pos_at)
-                    } else {
-                        let l = local.as_ref().expect("local checked");
+                let (chapter, position_ms, position_updated_at) = match &local {
+                    Some(l) if !has_remote_position => {
                         (l.chapter, l.position_ms, l.position_updated_at)
-                    };
+                    }
+                    _ => (remote_chapter, remote_position, remote_pos_at),
+                };
                 let state = crate::store::reading_repo::ReadingState {
                     user_id: uid.to_string(),
                     book_key: book_key.to_string(),

@@ -472,7 +472,7 @@ flowchart LR
 - **Provider**：`scripts/cdp_client.mjs`；统一 compose/路径。
 - **Consumer**：P3-1、P0-6、运维。
 - **非目标**：不改冻结蓝图 `ARCH_V2_JELLYFIN.md`，不改写 `V2_EXECUTION_LOG.md` 历史；不移动现有书库文件。
-- **现状（静态）**：`cloud/worker`、`cloud/mobile` 存在；`scripts/ux4_screenshots.mjs`、`ux5_screenshots.mjs`、`ux4_m0_mobile_e2e.mjs`、`deploy_mobile.ps1`、`verify_cf_free_tier.mjs`、`verify_sync_local.mjs` 仍在活跃脚本目录；compose 与 13 实机 `/data/books` 不一致；`docker` 本机不可用。
+- **现状（静态）**：`cloud/worker`、`cloud/mobile` 已归档到 `docs/archive/cloud/`；legacy 脚本已移到 `docs/archive/scripts/`；compose 已统一 `/data/books`。剩余：`scripts/cdp_client.mjs` 尚未提取，活跃 grep 门禁尚未单独脚本化。
 - **不变量**：
   1. 活跃路径零旧 CF/Worker/六位登录术语；archive/历史/说明性注释走 allowlist。
   2. `scripts/check.ps1` 不再扫描已归档 cloud；`sync_schema.ps1 -Verify` 仍生效。

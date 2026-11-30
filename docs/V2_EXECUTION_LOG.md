@@ -267,4 +267,14 @@ scripts\sync_schema.ps1 -Verify
   `cargo test ... every_frontend_invoke_is_registered` 通过；`_smoke_views` 与
   `_smoke_no_silent` 均 exit 0；vitest 257 passed（P0-4 前最后全量）。
 
+## P0-5 云代码/旧脚本归档与 compose 收口（2026-11-30）
+
+- `cloud/worker`、`cloud/mobile` 的 24 个 tracked 文件移到 `docs/archive/cloud/`；
+  node_modules/.wrangler/wrangler.toml/.last-deployed-version 未入库、未随归档。
+- `scripts/{deploy_mobile.ps1,verify_cf_free_tier.mjs,verify_sync_local.mjs,ux4_screenshots.mjs,ux5_screenshots.mjs,ux4_m0_mobile_e2e.mjs}`
+  移到 `docs/archive/scripts/`；`check.ps1` 删除 cloud worker/mobile/PWA 版本门禁。
+- `docker-compose.yml` 统一 `/mnt/14t/aidulc/books:/data/books` 与 `AIDULC_OUT=/data/books`。
+- `docs/SELFHOST_CF.md`、`SELFHOST_VPS.md` 加 LEGACY 标记，不再作为现行部署指引。
+- 未完成：P0-5c 的 `scripts/cdp_client.mjs` 提取（P3-1 前补）；P0-5d 的活跃 grep 门禁尚未单独脚本化。
+
 

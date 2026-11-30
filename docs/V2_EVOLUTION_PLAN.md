@@ -93,16 +93,16 @@
 
 - [x] [P2-1 · 统一书目可见性、媒体与上传权限](V2_MODULE_PLANS.md#p2-1)
 - [x] [P2-2 · Catalog DTO、详情 API 与元数据物化](V2_MODULE_PLANS.md#p2-2)
-- [~] [P2-3 · 网页上传与 PUT 推书元数据收口](V2_MODULE_PLANS.md#p2-3)
+- [x] [P2-3 · 网页上传与 PUT 推书元数据收口](V2_MODULE_PLANS.md#p2-3)
 - [x] [P2-4 · 书架搜索、筛选、排序与请求取消](V2_MODULE_PLANS.md#p2-4)
 - [x] [P2-5 · 书详情抽屉与离线书包可靠性](V2_MODULE_PLANS.md#p2-5)
-- [~] [P2-6 · 管理台批量标签](V2_MODULE_PLANS.md#p2-6)
-- [~] [P2-7 · 存储用量、Web 导出与删除语义](V2_MODULE_PLANS.md#p2-7)
+- [x] [P2-6 · 管理台批量标签](V2_MODULE_PLANS.md#p2-6)
+- [x] [P2-7 · 存储用量、Web 导出与删除语义](V2_MODULE_PLANS.md#p2-7)
 
 ### P3 · 390×844 移动端走查
 
 - [x] [P3-1 · 390×844 CDP 验收基线与截图报告](V2_MODULE_PLANS.md#p3-1)
-- [~] [P3-2 · 触控语义、模态与阅读器浮层生命周期](V2_MODULE_PLANS.md#p3-2)
+- [x] [P3-2 · 触控语义、模态与阅读器浮层生命周期](V2_MODULE_PLANS.md#p3-2)
 - [~] [P3-3 · 登录/书架/学习/管理页响应式收口与 me](V2_MODULE_PLANS.md#p3-3)
 - [~] [P3-4 · 阅读器移动布局、触控入口、Android APK 与真机签字](V2_MODULE_PLANS.md#p3-4)
 

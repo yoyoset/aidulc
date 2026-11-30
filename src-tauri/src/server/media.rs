@@ -312,7 +312,7 @@ fn register_uploaded_zip(
     let declared = crate::application::book_ingest_service::PackDeclared::from_bookpack(&bookpack);
     let edition_id = format!("synthetic-source-{new_id}");
 
-    crate::application::library_service::register_book(
+    let registered = crate::application::library_service::register_book(
         &state.db,
         edition_id.clone(),
         &pack_dir.to_string_lossy(),
@@ -325,13 +325,24 @@ fn register_uploaded_zip(
         None,
         None,
     )
-    .ok_or("登记书失败(bookpack.json 缺少必要字段)")?;
-    crate::application::book_ingest_service::apply_declared(&state.db, &edition_id, &declared)
-        .map_err(|e| format!("写入书包元数据失败: {e}"))?;
+    .is_some();
+    if !registered {
+        // P2-3: 登记失败不能把解压出来的半成品留在磁盘上。
+        let _ = std::fs::remove_dir_all(&pack_dir);
+        return Err("登记书失败(bookpack.json 缺少必要字段)".into());
+    }
+    // 元数据/体积写失败只影响展示字段, 书本身已可用; 不回滚整本书, 但错误要能被日志看到。
+    if let Err(e) =
+        crate::application::book_ingest_service::apply_declared(&state.db, &edition_id, &declared)
+    {
+        eprintln!("[ingest] 写书包元数据失败 ({edition_id}): {e}");
+    }
     let size = crate::application::catalog_service::dir_size(&pack_dir);
-    crate::store::editions_repo::EditionsRepo::new(&state.db)
-        .set_pack_size(&edition_id, size)
-        .map_err(|e| format!("记录书包体积失败: {e}"))?;
+    if let Err(e) =
+        crate::store::editions_repo::EditionsRepo::new(&state.db).set_pack_size(&edition_id, size)
+    {
+        eprintln!("[ingest] 记录书包体积失败 ({edition_id}): {e}");
+    }
 
     Ok(serde_json::json!({
         "cancelled": false,

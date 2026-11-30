@@ -247,6 +247,31 @@
     return URL.createObjectURL(item.blob);
   }
 
+  /** P1-3: 是否已缓存这个媒体文件 (不改状态, 供播放器决定走缓存还是网络) */
+  async function hasMedia(id, rel) {
+    if (!id || !rel) return false;
+    const item = await mediaGet(id, rel);
+    return !!(item && item.blob);
+  }
+
+  /** P1-3: 预取下一章音频。已缓存/离线/失败都只是返回 false, 不抛错,
+   *  不阻断当前播放 —— 预取是增强, 不是前置条件。 */
+  async function prefetchMedia(id, rel, url) {
+    if (!available() || !id || !rel || !url) return false;
+    if (await hasMedia(id, rel)) return true;
+    try {
+      const res = await fetch(url, { headers: authHeaders() });
+      if (!res.ok) return false;
+      const blob = await res.blob();
+      await tx('media', 'readwrite').then((s) =>
+        wrap(s.put({ blob: blob, type: blob.type || '' }, mediaKey(id, rel)))
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   async function mediaObjectUrl(id, rel) {
     return audioUrl(id, rel);
   }
@@ -282,6 +307,8 @@
     chapterJson,
     audioUrl,
     mediaObjectUrl,
+    hasMedia,
+    prefetchMedia,
     stats,
   };
 })(window);

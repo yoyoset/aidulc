@@ -36,6 +36,9 @@
       this._onAnchorChange = null;  // (sentenceIndex) => void (S5: 朗读句变化, 供 view 追锚点)
       this._onShadowAction = null;  // (action) => void (S5: 跟读动作, 供 view 刷节拍点)
       this._onPlayingChange = null; // (playing: bool) => void (S5: 供 view 复位 ▶/❙❙)
+      this._onChapterEnded = null;  // (chapterIndex|null) => void (P1-1 章末, 供 view 连播)
+      this._onChapterEdge = null;   // ('next'|'prev') => void (P1-2 锁屏/耳机在章边界)
+      this._onTick = null;          // (now) => ({action:'stop'} | null) (P1-2 睡眠定时)
       this._lastAnchorSi = -1;
     }
 
@@ -65,6 +68,9 @@
       this._onAnchorChange = deps.onAnchorChange || (() => {});
       this._onShadowAction = deps.onShadowAction || (() => {});
       this._onPlayingChange = deps.onPlayingChange || (() => {});
+      this._onChapterEnded = deps.onChapterEnded || null;
+      this._onChapterEdge = deps.onChapterEdge || null;
+      this._onTick = deps.onTick || null;
       this._lastAnchorSi = -1;
     }
 
@@ -81,10 +87,17 @@
     }
 
     /** 2.0 (G11): 断网时用本机离线包里的音频 (IndexedDB → blob URL); 没下过返回 null。 */
+    /** P1-3: 优先用本机缓存的音频 (在线时也走缓存, 省流量/秒开)。
+     *  只对 Opus 直出生效: 缓存键是 ch.audioFile, AAC 转码流用同一个 rel 会串味
+     *  (服务端 bundle 的 ?fmt=aac 与 opus 共用文件名)。 */
     async _offlineAudioUrl(ch, opts) {
       if (!(opts && opts.bookId && ch && ch.audioFile && global.AiduOffline)) return null;
-      if (typeof navigator === 'undefined' || navigator.onLine !== false) return null;
+      const plan = (global.AiduAudioFormat && opts.audioOpts)
+        ? global.AiduAudioFormat.plan(ch.audioFile, opts.audioOpts)
+        : { kind: 'opus' };
+      if (plan.kind !== 'opus') return null;
       try {
+        if (!(await AiduOffline.hasMedia(opts.bookId, ch.audioFile))) return null;
         return await AiduOffline.audioUrl(opts.bookId, ch.audioFile);
       } catch (_) {
         return null;
@@ -221,6 +234,8 @@
         const idx = this.sentences.findIndex(s =>
           s.audio && Math.abs(audio.currentTime * 1000 - s.audio.end_ms) < 200);
         if (idx >= 0) this._onSentenceEnded(idx);
+        // P1-1: 整章音频自然播完 —— 交给 view 决定连播下一章还是停。
+        if (this._onChapterEnded) this._onChapterEnded(idx >= 0 ? idx : this.anchorIndex);
       });
       audio.addEventListener('play', () => {
         this.playing = true;
@@ -372,15 +387,21 @@
       return this.playing && this.shadow.currentSentence === index;
     }
 
-    /** 上一句/下一句 */
+    /** 上一句/下一句; 返回是否在本章内移动了 (章边界交给 _onChapterEdge)。
+     *  2026-11-30 (P1-2): 锁屏/耳机的 next·prev 落在章边界时, 原来静默无反应,
+     *  现在交给阅读器切章, 语义与顶栏/章节尺一致。 */
     stepSentence(delta) {
-      if (!this.audio) return;
+      if (!this.audio) return false;
       const ms = this.audio.currentTime * 1000;
       const idx = this.sentences.findIndex(s => s.audio && ms >= s.audio.start_ms && ms < s.audio.end_ms);
-      if (idx < 0) return;
+      if (idx < 0) return false;
       const target = idx + delta;
-      if (target < 0 || target >= this.sentences.length) return;
+      if (target < 0 || target >= this.sentences.length) {
+        if (this._onChapterEdge) this._onChapterEdge(delta > 0 ? 'next' : 'prev');
+        return false;
+      }
       this.playFrom(target);
+      return true;
     }
 
     _tick() {
@@ -390,6 +411,11 @@
       const now = Date.now();
       if (this._lastTickTs != null) this.timeSpentMs += now - this._lastTickTs;
       this._lastTickTs = now;
+      // P1-2: 睡眠定时到点 —— 停一次, 状态机自己复位, 之后手动播放不再立刻停。
+      if (this._onTick) {
+        const decision = this._onTick(now);
+        if (decision && decision.action === 'stop') { this.stop(); return; }
+      }
       const ms = this.audio.currentTime * 1000;
       // 优先级: AB 循环先于单句停止 (重复/循环没结束就不停)
       if (this.shadow.shouldLoopBack(ms)) {

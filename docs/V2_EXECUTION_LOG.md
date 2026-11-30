@@ -297,3 +297,18 @@ scripts\sync_schema.ps1 -Verify
   （导出四入口合一），`highlights.js` 由 701 行降到 600 行以内。
 - 验证：vitest 255 passed（新增 `srs_state` 4 项、`sync_engine` 镜像 1 项）；
   `_smoke_views` / `_smoke_no_silent` exit 0；fn-size 13（基线 13）。
+
+## P1-1 / P1-2 / P1-3 连播、睡眠定时与离线音频（2026-11-30）
+
+- 新增 `reader/core/continuous_playback.js`（纯状态机）：章末接下一章 / 最后一章 / 关掉连播 /
+  分钟级定时 / “本章末”定时；到点只停一次。单测 4 项。
+- 新增 `reader/core/playback_prefs.js`：设备级偏好（连播开关、上次定时），存储可注入，
+  私密模式/写失败退化为默认值。单测 3 项。
+- `player.js`：整章 `ended` 事件上报 view；`stepSentence` 在章边界回调（锁屏/耳机
+  next·prev 不再静默）；rAF tick 增加睡眠定时判定。
+- `reader_view.js`：顶栏「🌙」打开 `views/reader/play_menu.js`；章末按状态机自动切章并从
+  首句播放，锁屏切章从首句/末句播放；定时到点暂停并给出文案。
+- `offline_store.js`：新增 `hasMedia` / `prefetchMedia`；播放器改为“有缓存就走缓存”（在线也生效），
+  但只在 Opus 直出时复用（缓存键是 ch.audioFile，AAC 转码共用 rel 会串味）。
+- 验证：vitest 全量 + 新增 7 项；`_smoke_views` / `_smoke_no_silent` exit 0。
+- 未完成：真机锁屏/耳机键、熄屏播放仍需 Android/iOS 真机签字（P3-4）。

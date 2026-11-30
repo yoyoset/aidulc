@@ -91,6 +91,10 @@
       this.commandPalette = null;
       this.topEl = null;
       this.countEl = null;
+      // P1-1/P1-2: 连播 + 睡眠定时状态机 (open() 拿到章数后创建)
+      this.continuous = null;
+      this._pendingPlay = null;
+      this.playMenu = null;
 
       // M7 R17: 摘录标注
       this.highlights = new ReaderHighlights({
@@ -225,6 +229,14 @@
       this.basePath = res.data.basePath;
       this.chapterIndex = 0;
       this.search.build(this.bookpack.chapters);
+      // P1-1: 连播开关是设备偏好 (手机想连播, 桌面精读常常不想), 不随账户同步。
+      if (global.AiduContinuousPlayback) {
+        const prefs = global.AiduPlaybackPrefs ? AiduPlaybackPrefs.read() : null;
+        this.continuous = AiduContinuousPlayback.create({
+          chapters: this.bookpack.chapters.length,
+          enabled: prefs ? prefs.autoNext !== false : true,
+        });
+      }
 
       const profileId = (this.bookpack.profile && this.bookpack.profile.id) || 'default';
       // M7 R19 (2026-08-08): 四个 fetch 互不依赖, 并行拉取 —— 打开大书首屏不再等串行 IPC。
@@ -489,7 +501,16 @@
         this.settingsOverlay.setSettings(this._settings);
         this.settingsOverlay.toggle();
       };
-      top.append(back, title, today, count, bookmarksBtn, notesBtn, syncBtn, gear);
+      const playBtn = document.createElement('button');
+      playBtn.className = 'rd-gear rd-playmenu-btn';
+      playBtn.textContent = '🌙';
+      playBtn.title = '连播与睡眠定时';
+      playBtn.setAttribute('aria-label', playBtn.title);
+      playBtn.onclick = (e) => {
+        e.stopPropagation();
+        if (this.playMenu) this.playMenu.toggle();
+      };
+      top.append(back, title, today, count, bookmarksBtn, notesBtn, syncBtn, playBtn, gear);
       wrap.appendChild(top);
 
       // 正文容器 (滚动条归窗口)
@@ -552,6 +573,20 @@
       });
       wrap.appendChild(this.settingsOverlay.el);
 
+      // P1-1/P1-2: 连播开关 + 睡眠定时 (状态机在 core/continuous_playback.js)
+      this.playMenu = new ReaderPlayMenu({
+        getState: () => (this.continuous ? this.continuous.snapshot(Date.now()) : { enabled: false, sleepMode: 'off' }),
+        onToggleAutoNext: (on) => this._setAutoNext(on),
+        onSleep: (value) => this._setSleepTimer(value),
+      });
+      wrap.appendChild(this.playMenu.el);
+      this._onDocClick = (e) => {
+        if (!this.playMenu || !this.playMenu.isOpen) return;
+        if (this.playMenu.el.contains(e.target) || (playBtn && playBtn.contains(e.target))) return;
+        this.playMenu.close();
+      };
+      document.addEventListener('click', this._onDocClick);
+
       // 静默正文卡片 / 命令面板 (挂 body, 定位自由)
       this.silentCard = new SilentCard({
         getCurrentIndex: () => this._anchorIndex,
@@ -605,6 +640,9 @@
         onAnchorChange: (idx) => this._onReadingAnchor(idx),
         onShadowAction: (action) => this._onShadowAction(action),
         onPlayingChange: (playing) => this._onPlayingChange(playing),
+        onChapterEnded: () => this._handleChapterEnded(),
+        onChapterEdge: (dir) => this._handleChapterEdge(dir),
+        onTick: (now) => this._playbackTick(now),
       });
       this.player.attachSlider(slider);
 
@@ -727,12 +765,29 @@
       this.player.speed = this.shadow.speed;
       this.player.anchorIndex = -1; // F11: 切章锚点归零, 防全局播放键串到旧章下标
       // R1/UX5 #7: 无音频的章节 (如在线版译本) 不进入加载流程, 避免对空 audioFile 报"音频加载失败"
-      if (ch.audioFile) this.player.loadChapter(ch, {
-        bookId: this.bookId,
-        bookTitle: (this.store && this.store.state && this.store.state.currentBook && this.store.state.currentBook.title) || '',
-        audioOpts: this._audioOpts(),
-      });
-      else this.player.audio = null;
+      if (ch.audioFile) {
+        this.player.loadChapter(ch, {
+          bookId: this.bookId,
+          bookTitle: (this.store && this.store.state && this.store.state.currentBook && this.store.state.currentBook.title) || '',
+          audioOpts: this._audioOpts(),
+        });
+        // P1-1: 连播/锁屏切章后自动从目标句开始, 等音频元数据就绪再 play, 避免
+        // "音频尚未就绪" 的错误提示或者对着旧 currentTime 起播。
+        if (this._pendingPlay != null) {
+          const mode = this._pendingPlay;
+          this._pendingPlay = null;
+          const start = mode === 'last' ? Math.max(0, this.sentences.length - 1) : (typeof mode === 'number' ? mode : 0);
+          if (this.player.audioReady) {
+            this.player.audioReady.then(() => {
+              if (gen === this._chapterGen) this.player.playFrom(start);
+            });
+          }
+        }
+        this._prefetchNextAudio(ch);
+      } else {
+        this.player.audio = null;
+        this._pendingPlay = null;
+      }
       if (this.globalStop) this.globalStop.setVisible(!!ch.audioFile);
       // 校准入口跟着"本章有没有音频"走 (在线版等无音频章节没有可校准的时间轴);
       // 切章必须 refresh, 否则面板还显示上一章的偏移值。
@@ -776,11 +831,87 @@
       }
     }
 
-    _jumpChapter(idx) {
+    // ---------------- 连续播放 / 睡眠定时 (P1-1 / P1-2) ----------------
+
+    _setAutoNext(on) {
+      if (!this.continuous) return;
+      this.continuous.setEnabled(on);
+      if (global.AiduPlaybackPrefs) AiduPlaybackPrefs.write({ autoNext: !!on });
+      this._setStatus(on ? '已开启连续播放: 本章播完自动接下一章' : '已关闭连续播放: 本章播完停下');
+      if (this.playMenu) this.playMenu.refresh();
+    }
+
+    _setSleepTimer(value) {
+      if (!this.continuous) return;
+      this.continuous.setSleep(value, Date.now());
+      if (global.AiduPlaybackPrefs) AiduPlaybackPrefs.write({ lastSleep: value });
+      const text = value === 'off' ? '已关闭睡眠定时'
+        : value === 'chapter-end' ? '本章播完后自动暂停'
+          : '约 ' + value + ' 分钟后自动暂停';
+      this._setStatus(text);
+      if (this.playMenu) this.playMenu.refresh();
+    }
+
+    _playbackTick(now) {
+      if (!this.continuous) return null;
+      const d = this.continuous.tick(now);
+      if (d) {
+        this._setStatus('睡眠定时到 —— 已暂停');
+        if (this.playMenu) this.playMenu.refresh();
+      }
+      return d;
+    }
+
+    /** 章末: 连播下一章 / 定时停 / 全书完, 每种都有明确文案 (不静默停)。 */
+    _handleChapterEnded() {
+      if (!this.continuous) return;
+      const d = this.continuous.onChapterEnded(this.chapterIndex, Date.now());
+      if (d.action === 'next') {
+        this._setStatus('本章播完, 自动接第 ' + (d.nextIndex + 1) + ' 章');
+        this._jumpChapter(d.nextIndex, 'first');
+        return;
+      }
+      const msg = d.reason === 'end-of-book' ? '已是最后一章, 播放结束'
+        : d.reason === 'sleep-timer' ? '睡眠定时到 —— 已暂停'
+          : d.reason === 'sleep-chapter-end' ? '本章播完, 睡眠定时已到 —— 已暂停'
+            : '已停止连续播放';
+      this._setStatus(msg);
+      if (this.playMenu) this.playMenu.refresh();
+    }
+
+    /** 锁屏/耳机在章边界按上一句/下一句 → 切章并继续播 (与章节尺同语义)。 */
+    _handleChapterEdge(dir) {
+      if (!this.bookpack) return;
+      if (dir === 'next') {
+        if (this.chapterIndex + 1 >= this.bookpack.chapters.length) { this._setStatus('已是最后一章'); return; }
+        this._jumpChapter(this.chapterIndex + 1, 'first');
+      } else {
+        if (this.chapterIndex <= 0) { this._setStatus('已是第一章'); return; }
+        this._jumpChapter(this.chapterIndex - 1, 'last');
+      }
+    }
+
+    /** P1-3: 预取下一章音频 (仅 Opus 直出; 失败静默, 不阻断当前播放)。 */
+    _prefetchNextAudio(ch) {
+      if (!global.AiduOffline || !AiduOffline.prefetchMedia || !this.bookId || !ch || !ch.audioFile) return;
+      if (!(global.AiduAuth && AiduAuth.isWeb && AiduAuth.isWeb())) return; // 桌面走本地分块, 没有 web 媒体 URL
+      const plan = global.AiduAudioFormat ? AiduAudioFormat.plan(ch.audioFile, this._audioOpts()) : { kind: 'opus' };
+      if (!plan || plan.kind !== 'opus') return;
+      const next = this.bookpack && this.bookpack.chapters[this.chapterIndex + 1];
+      if (!next || !next.audioFile) return;
+      if (!AiduLibraryService.audioUrl) return;
+      const url = AiduLibraryService.audioUrl(this.bookId, next.audioFile, null);
+      if (!url) return;
+      AiduOffline.prefetchMedia(this.bookId, next.audioFile, url).catch(() => {});
+    }
+
+    _jumpChapter(idx, play) {
       if (idx < 0 || idx >= this.bookpack.chapters.length || idx === this.chapterIndex) return;
       this._saveProgress();
       this.chapterIndex = idx;
       this._anchorIndex = -1;
+      // P1-1: 连播/锁屏切章时记下"加载完从哪句开始播", 由 _loadChapter 消费
+      if (play) this._pendingPlay = play;
       // R4-1 (2026-08-08): 书签下标只在"当前章"有意义 —— 切章清空, 防旧章下标套到新章
       this.bookmarks.restore([]);
       this._loadChapter();
@@ -1386,6 +1517,9 @@
       if (this.ruler && this.ruler.el.parentNode) this.ruler.el.parentNode.removeChild(this.ruler.el);
       if (this.globalStop && this.globalStop.el.parentNode) this.globalStop.el.parentNode.removeChild(this.globalStop.el);
       if (this.chapterMenu) this.chapterMenu.close(); // UX6 #5: 移除 doc 监听 + 下拉节点
+      if (this._onDocClick) document.removeEventListener('click', this._onDocClick);
+      if (this.playMenu && this.playMenu.el.parentNode) this.playMenu.el.parentNode.removeChild(this.playMenu.el);
+      this.playMenu = null;
       if (this.silentCard) this.silentCard.hide();
       if (this.commandPalette) this.commandPalette.close();
       if (this.followBar && this.followBar.el.parentNode) this.followBar.el.parentNode.removeChild(this.followBar.el);

@@ -878,8 +878,6 @@
         if (!document.getElementById('reader-content')) return;
         if (this.player.audio) {
           this.player.setPosition(pos);
-          // M7 R18: 恢复累计阅读时长
-          this.player.timeSpentMs = state.time_spent_ms || 0;
           // 恢复锚点 (player 全局播放键 + 阅读器当前句) 到该位置所在句
           const si = AiduTimeline.findSentenceIndex(this.sentences, pos);
           if (si >= 0) {
@@ -887,6 +885,11 @@
             this._setAnchor(si, { scroll: false });
           }
         }
+      }
+      // M7 R18 / P0-2b: 累计时长恢复后建立本地阅读账单基线；没有位置时也要恢复。
+      this.player.timeSpentMs = state.time_spent_ms || this.player.timeSpentMs || 0;
+      if (global.AiduReadingSession) {
+        this._readingSession = AiduReadingSession.create(this.bookId, this.player.timeSpentMs);
       }
     }
 
@@ -1337,6 +1340,18 @@
       const currentBm = Array.from(this.bookmarks.bookmarks.entries()).map(([i, at]) => ({ i, at }));
       if (currentBm.length) this._bookmarksByChapter[currentIdx] = currentBm;
       else delete this._bookmarksByChapter[currentIdx];
+      // P0-2b: 每次落盘把“新增的播放时长”记成一条独立账单；位置仍走 reading。
+      // 只在 Web 的 Outbox 可用时记，桌面单机继续由 reading_save 记日累计。
+      if (global.AiduReadingSession && this._readingSession
+        && global.AiduSyncEngine && AiduSyncEngine.enabled && AiduSyncEngine.enabled()) {
+        const part = AiduReadingSession.take(this._readingSession, this.player.timeSpentMs || 0);
+        if (part) {
+          AiduSyncEngine.enqueue({
+            kind: 'reading_session',
+            data: Object.assign({ book_key: this.bookId }, part),
+          }).catch(() => { /* 保留 Outbox 下次重试 */ });
+        }
+      }
       const state = {
         bookKey: this.bookId,
         chapter: this.chapterIndex,

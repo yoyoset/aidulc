@@ -12,6 +12,22 @@
   const ReadingService = {
     save(state) {
       const s = Object.assign({}, state, { userId: currentUser() });
+      // Web 2.0: 位置写入 Outbox，离开页面/断网也能保存；不再直连 reading_save
+      // （后者会按累计值写 reading_daily，和新 reading_sessions 重复计时）。
+      if (global.AiduAuth && AiduAuth.isWeb && AiduAuth.isWeb()
+        && global.AiduSyncEngine && AiduSyncEngine.enabled && AiduSyncEngine.enabled()) {
+        return AiduSyncEngine.enqueue({
+          kind: 'reading',
+          data: {
+            book_key: s.bookKey,
+            chapter: s.chapter,
+            position_ms: s.position_ms || 0,
+            bookmarks: s.bookmarks || {},
+            verified: s.verified || {},
+            time_spent_ms: s.time_spent_ms || 0,
+          },
+        }).then(() => ({ ok: true, data: null }));
+      }
       return AiduBridge.reading.save(s);
     },
     get(bookKey) { return AiduBridge.reading.get(bookKey, currentUser()); },

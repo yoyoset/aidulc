@@ -120,6 +120,15 @@
       const entry = this.queue[this.index];
       if (this.stage) this.stage.innerHTML = '';
       const card = el('div', 'review-card' + (this.flipLock.isFlipped() ? ' flipped' : ''));
+      // P3-2a: 触控可翻卡 —— 卡片本身是按钮语义, 点/敲 Enter 都翻面 (与 SPACE 同义),
+      // 评分按钮不在卡片内, 不会误触评分。
+      card.setAttribute('role', 'button');
+      card.tabIndex = 0;
+      card.setAttribute('aria-label', '翻面查看释义');
+      card.onclick = () => this._flip();
+      card.onkeydown = (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this._flip(); }
+      };
       // 正面: 词 + 音标 + 原文语境入卡
       const front = el('div', 'review-card-face front');
       front.appendChild(el('div', 'review-word', entry.word));

@@ -86,7 +86,13 @@
         edit.onclick = () => this._editor(u);
         const reset = el('button', 'btn-small', '重置口令/PIN');
         reset.onclick = async () => {
-          const pw = window.prompt('给「' + (u.name || u.username) + '」设一个新口令/PIN (至少 6 位):', '');
+          const pw = await AiduPromptModal.ask({
+            title: '重置口令/PIN',
+            message: '给「' + (u.name || u.username) + '」设一个新口令 (至少 6 位)。',
+            password: true,
+            minLength: 6,
+            confirmText: '重置',
+          });
           if (pw == null) return;
           const res = await AiduAuth.request('/api/v1/admin/users/' + encodeURIComponent(u.id), {
             method: 'PATCH', body: { password: pw },

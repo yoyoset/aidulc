@@ -369,3 +369,20 @@ scripts\sync_schema.ps1 -Verify
 - 验证：`server::` 全量 **34 passed**（新增批量标签原子/幂等/权限、存储权限与去重两组）；
   `cargo fmt --check`、file-size 通过。
 - 未完成：P2-6b 管理台批量选择 UI、P2-7 客户端存储面板/删除确认 UI 仍待做。
+
+## P3-2 / P3-3b / P3-4 触控、浮层与阅读器移动布局（2026-12-01）
+
+- `components/modal.js::confirm` 返回 `{close, box, overlay}`（review 释义编辑的输入框此前
+  从未挂载，因为拿不到 `box`）；新增 `components/prompt_modal.js`，账户重置口令/签发 Ingest Key/
+  桌面新建成员三处 `window.prompt` 改走可校验、可聚焦、失败可见的模态输入。
+- 复习卡 `role=button` + `tabIndex` + 点击/Enter 翻面（与 SPACE 同义，250ms 评分锁不变）；
+  `_smoke_views` 增加翻转与 modal 形状断言。
+- `ReaderHighlights.detach` 移除摘录面板；`ReaderView.cleanup` 统一清 body 上的
+  `bookmarks-panel`/`rd-stats-panel`/`.hl-panel`/`.modal-overlay`/词典面板/校准器/手机工具条。
+- 新增 `views/reader/mobile_toolbar.js`：窄屏底部五键（模式循环/书签/笔记/搜索/统计），桌面不出现，
+  与进度轨/全局播放键互相避让（`body.has-mobile-bar`）。
+- 移动端阅读器触控目标：顶栏按钮/句内 atool/播放菜单 ≥44×44；章节尺在 <768px 隐藏（改用章名下拉）；
+  进度轨点击区从 3px 扩到 44px（视觉仍是 3px）。
+- P3 基线复跑：全部视口横向溢出 0；阅读器 390×844 溢出 0、`<44px` 目标 **0**、底部工具条可见 52px；
+  阅读器返回后 body 浮层残留 0。截图 `reader-390x844.png`、`bookshelf-390x844.png` 等已归档。
+- 未完成：P3-4 真机 (Android/iOS) 阅读器/听书/锁屏矩阵仍需设备签字；P2-5 离线 manifest v2 未做。

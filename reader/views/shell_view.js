@@ -154,10 +154,12 @@
           });
         };
         usersRefresh();
-        userSel.onchange = () => {
+        userSel.onchange = async () => {
           if (userSel.value === NEW_USER_VALUE) {
-            const name = (global.window.prompt ? window.prompt('新成员名字 (如"孩子"):', '') : null) || '';
-            if (!name.trim()) {
+            const name = global.AiduPromptModal
+              ? await AiduPromptModal.ask({ title: '新建成员', message: '新成员名字 (如"孩子")。', confirmText: '创建' })
+              : (global.window.prompt ? window.prompt('新成员名字 (如"孩子"):', '') : null);
+            if (!name || !name.trim()) {
               userSel.value = AiduUserService.currentId();
               return;
             }

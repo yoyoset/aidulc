@@ -154,6 +154,46 @@ body.reader-active ::selection {
 }
 .rd-playmenu-chip.active { background: var(--rd-accent); border-color: var(--rd-accent); color: var(--rd-surface-raised); }
 .rd-playmenu-remaining { color: var(--rd-ink-3); font-size: var(--md-sys-font-size-label-l); min-height: 1em; }
+/* hidden 属性必须压过 .rd-playmenu 的 display:flex, 否则面板打开状态失效 */
+.rd-playmenu[hidden] { display: none; }
+
+/* P3-2b: 窄屏阅读器底部工具条 (桌面不出现; 与底栏/进度轨避让) */
+.rd-mobile-bar { display: none; }
+@media (max-width: 767.98px) {
+  .rd-mobile-bar.visible {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 260;
+    height: calc(52px + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+    background: color-mix(in srgb, var(--rd-surface) 96%, transparent);
+    border-top: 1px solid var(--rd-surface-sunken);
+    backdrop-filter: blur(12px);
+  }
+  .rd-mobile-bar-btn {
+    flex: 1;
+    min-height: 44px;
+    border: 0;
+    background: transparent;
+    color: var(--rd-ink-2);
+    font-size: var(--md-sys-font-size-label-l);
+    cursor: pointer;
+  }
+  .rd-mobile-bar-btn:active { background: var(--rd-state-hover); }
+  body.has-mobile-bar .rd-progress { bottom: calc(52px + env(safe-area-inset-bottom)); height: 44px; background: transparent; }
+  body.has-mobile-bar .rd-progress-rail { height: 44px; }
+  body.has-mobile-bar .rd-progress-rail::-webkit-slider-runnable-track { height: 3px; margin-top: 20px; }
+  body.has-mobile-bar .rd-global-stop { bottom: calc(68px + env(safe-area-inset-bottom)); }
+  body.has-mobile-bar .reader-content { padding-bottom: calc(45vh + 56px); }
+  /* P3-4: 阅读器触控目标 ≥44×44 (顶栏图标/句内工具), 视觉仍围绕字体大小 */
+  .rd-back, .rd-gear { min-width: 44px; min-height: 44px; }
+  .atool { min-width: 44px; min-height: 44px; padding: 0 8px; }
+  .rd-playmenu-row { min-height: 44px; }
+  .rd-playmenu-chip { min-height: 44px; min-width: 44px; }
+}
 
 /* ---- 章节尺: 最左 26px 一列刻度, 整本书压成一列 ---- */
 .rd-ruler {

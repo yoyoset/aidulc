@@ -6,7 +6,10 @@
       "author": "Antoine de Saint-Exupéry",
       "source_language": "en",
       "target_language": "zh-CN",
-      "tags": ["kids", "classic"],
+      "tags": [
+        "kids",
+        "classic"
+      ],
       "status": "ready",
       "chapter_count": 27,
       "pack_size_bytes": 48234496,
@@ -29,7 +32,10 @@
       "author": "Some Author With A Long Name",
       "source_language": "en",
       "target_language": "zh-CN",
-      "tags": ["business", "advanced"],
+      "tags": [
+        "business",
+        "advanced"
+      ],
       "status": "ready",
       "chapter_count": 12,
       "pack_size_bytes": 104857600,
@@ -51,7 +57,9 @@
       "author": "Jane Austen",
       "source_language": "en",
       "target_language": "zh-CN",
-      "tags": ["classic"],
+      "tags": [
+        "classic"
+      ],
       "status": "ready",
       "chapter_count": 61,
       "pack_size_bytes": 88080384,
@@ -69,10 +77,72 @@
     }
   ],
   "vocab": [
-    { "word": "solemn", "lemma": "solemn", "lang": "en", "meaning": "庄严的", "stage": "review", "reviews": 3, "easeFactor": 2.5, "intervalMs": 259200000, "nextReview": 1764510000000, "updatedAt": 1764500000000 },
-    { "word": "bewilder", "lemma": "bewilder", "lang": "en", "meaning": "使困惑", "stage": "new", "reviews": 0, "easeFactor": 2.5, "intervalMs": 0, "nextReview": 0, "updatedAt": 1764500000000 }
+    {
+      "word": "solemn",
+      "lemma": "solemn",
+      "lang": "en",
+      "meaning": "庄严的",
+      "stage": "review",
+      "reviews": 3,
+      "easeFactor": 2.5,
+      "intervalMs": 259200000,
+      "nextReview": 1764510000000,
+      "updatedAt": 1764500000000
+    },
+    {
+      "word": "bewilder",
+      "lemma": "bewilder",
+      "lang": "en",
+      "meaning": "使困惑",
+      "stage": "new",
+      "reviews": 0,
+      "easeFactor": 2.5,
+      "intervalMs": 0,
+      "nextReview": 0,
+      "updatedAt": 1764500000000
+    }
   ],
   "highlights": [
-    { "id": "h1", "user_id": "u-reader", "book_key": "b1", "chapter": 4, "sentence_index": 2, "selected_text": "One sees clearly only with the heart.", "note": "", "kind": "", "lang": "en", "category": "quote", "updated_at": 1764500000000, "created_at": 1764500000000 }
-  ]
+    {
+      "id": "h1",
+      "user_id": "u-reader",
+      "book_key": "b1",
+      "chapter": 4,
+      "sentence_index": 2,
+      "selected_text": "One sees clearly only with the heart.",
+      "note": "",
+      "kind": "",
+      "lang": "en",
+      "category": "quote",
+      "updated_at": 1764500000000,
+      "created_at": 1764500000000
+    }
+  ],
+  "bookpack": {
+    "title": "The Little Prince",
+    "author": "Antoine de Saint-Exupéry",
+    "chapters": [
+      {
+        "title": "Chapter 1",
+        "audioFile": ""
+      }
+    ],
+    "profile": {
+      "id": "default"
+    }
+  },
+  "chapter": {
+    "title": "Chapter 1",
+    "audioFile": "",
+    "sentences": [
+      {
+        "original_text": "So I lived my life alone, without anyone that I could really talk to, until I had an accident with my plane in the Desert of Sahara, six years ago.",
+        "translation": "我就这样孤独地生活着, 没有一个人能真正谈得来, 直到六年前我的飞机降落在撒哈拉沙漠。"
+      },
+      {
+        "original_text": "Something had broken inside me, and I did not know what it was.",
+        "translation": "我身体里有什么东西坏了, 我不知道那是什么。"
+      }
+    ]
+  }
 }

@@ -148,6 +148,9 @@
       document.removeEventListener('mousedown', this._onMouseDown);
       document.removeEventListener('scroll', this._onScroll);
       this._hideButton();
+      // P3-2b: 路由退出不能把摘录面板留在 body 上 (它会一直盖住书架/学习页)。
+      if (this._panel && this._panel.parentNode) this._panel.parentNode.removeChild(this._panel);
+      this._panel = null;
     }
 
     /** 点击目标不在"摘录"按钮内 → 隐藏(点按钮本身不受影响, 让 click 正常派发) */

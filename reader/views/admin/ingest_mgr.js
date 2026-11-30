@@ -78,7 +78,12 @@
     }
 
     async _create() {
-      const name = window.prompt('给这个密钥起个名字 (如 "3060 备料台"):', '备料台');
+      const name = await AiduPromptModal.ask({
+        title: '签发制片 Ingest Key',
+        message: '给这个密钥起个名字 (如 "3060 备料台")。',
+        value: '备料台',
+        confirmText: '签发',
+      });
       if (name == null) return;
       const res = await AiduAuth.request('/api/v1/admin/keys', { method: 'POST', body: { name: name.trim() || '备料台' } });
       if (!res.ok) { AiduToast.show('签发失败: ' + (res.error || ''), 'error'); return; }

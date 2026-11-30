@@ -92,7 +92,9 @@
     document.addEventListener('keydown', onKey);
     // 焦点: 进弹窗聚焦取消钮 (苹果式, 避免误触确认)
     cancelBtn.focus();
-    return { close };
+    // P3-2a: 调用方需要把输入框/表单塞进对话框 (review_view 的释义编辑曾经拿不到 box,
+    // 输入框从未挂载)。overlay 暴露给需要点击遮罩判定的调用方。
+    return { close, box, overlay: ov };
   }
 
   global.AiduModal = {

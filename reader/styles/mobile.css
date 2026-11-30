@@ -55,7 +55,10 @@
     border-top: 1px solid var(--md-sys-color-outline-variant);
   }
   .app-tabbar.tabbar-hidden { display: none; }
-  .app-tabbar.tabbar-disabled { pointer-events: none; opacity: 0.5; }
+
+  /* P3-4: 26px 章节尺在 390px 宽屏上太窄 (16px 可点条) —— 手机上改用顶栏章名下拉,
+     尺隐藏, 不改桌面。 */
+  .rd-ruler { display: none; }  .app-tabbar.tabbar-disabled { pointer-events: none; opacity: 0.5; }
   .app-tabbar-item {
     flex: 1;
     border: none;

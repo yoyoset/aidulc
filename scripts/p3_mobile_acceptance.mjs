@@ -74,6 +74,11 @@ function initScript() {
     users_list: [{ id: USER.id, name: USER.name, role: USER.role }],
     settings_get: { font_size: 18, line_height: 1.7, content_width: 760, theme: 'light', highlight_granularity: 'sentence', child_mode: false, display_mode: 'guess', pace: 'flow', preset: 'shadow', speed: 1.0, palette: 'clay' },
     components_health: [],
+    load_bookpack: { bookpack: FIXTURE.bookpack, basePath: '', bookId: 'b1' },
+    load_bookpack_chapter: FIXTURE.chapter,
+    highlights_list: FIXTURE.highlights,
+    timing_offsets_list: [],
+    bookmarks_list: {},
   };
   // 包成函数源码, 由 Page.addScriptToEvaluateOnNewDocument 注入
   return `(() => {
@@ -194,6 +199,22 @@ async function main() {
       report.viewports.push(entry);
       await page.close();
     }
+
+    // 阅读器 390×844 基线 (P3-4 布局证据): 打开真实 reader_view, 量根溢出 + 底部工具条
+    {
+      const page = await browser.page({ width: 390, height: 844, dpr: 3, mobile: true });
+      await page.addInitScript(initScript());
+      await page.goto(INDEX, "!!document.querySelector('.app-tabbar')");
+      await page.eval("location.hash = '#/reader?book=b1'");
+      await page.waitFor("!!document.querySelector('.reader-page')", 10000);
+      await page.waitFor("document.querySelectorAll('.atomic-block').length > 0", 8000);
+      const m = await measure(page);
+      const bar = await page.eval("(() => { const b = document.querySelector('.rd-mobile-bar'); if (!b) return null; const r = b.getBoundingClientRect(); return { visible: getComputedStyle(b).display !== 'none', height: Math.round(r.height) }; })()");
+      report.reader390 = { ...m, mobileBar: bar };
+      if (m.overflowX > 1) report.blocking.push(`390x844 reader: 横向溢出 ${m.overflowX}px`);
+      await page.shot(join(OUT, 'reader-390x844.png'));
+      await page.close();
+    }
     // 浮层生命周期: 阅读器打开再返回, body 下不应残留 .rd-* 浮层
     const page = await browser.page({ width: 390, height: 844, dpr: 3, mobile: true });
     await page.addInitScript(initScript());
@@ -202,7 +223,7 @@ async function main() {
     await page.waitFor("!!document.querySelector('.reader-page')", 10000);
     await page.eval("location.hash = '#/bookshelf'");
     await page.waitFor("!!document.querySelector('.bookshelf-view')", 8000);
-    const leaked = await page.eval(`Array.from(document.body.children).map((e) => String(e.className || e.tagName)).filter((c) => /rd-|chapter-menu|modal-|settings-overlay/.test(c))`);
+    const leaked = await page.eval(`Array.from(document.body.children).map((e) => String(e.className || e.tagName)).filter((c) => /rd-|hl-panel|bookmarks-panel|chapter-menu|modal-|settings-overlay/.test(c))`);
     report.overlayLeakAfterReader = leaked;
     await page.close();
   } finally {
@@ -227,6 +248,13 @@ async function main() {
   }));
   md.push('', '## 阻断项', '');
   md.push(report.blocking.length ? report.blocking.map((x) => '- ' + x).join('\n') : '- 无');
+  md.push('', '## 阅读器 390×844', '');
+  if (report.reader390) {
+    md.push(`- 横向溢出: ${report.reader390.overflowX}px`);
+    md.push(`- <44px 触控目标: ${report.reader390.smallCount}`);
+    md.push(`- 底部工具条: ${report.reader390.mobileBar ? (report.reader390.mobileBar.visible ? '可见 ' + report.reader390.mobileBar.height + 'px' : '隐藏') : '未渲染'}`);
+    md.push(`- 截图: \`reader-390x844.png\``);
+  }
   md.push('', '## 阅读器返回后 body 浮层残留', '');
   md.push(report.overlayLeakAfterReader && report.overlayLeakAfterReader.length
     ? report.overlayLeakAfterReader.map((x) => '- ' + x).join('\n')

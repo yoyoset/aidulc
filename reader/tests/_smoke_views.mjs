@@ -981,6 +981,10 @@ console.log('== 2g3. UX5 修正 (2026-08-13): 确认框动作失败必须可见 
   await new Promise((r) => setTimeout(r, 30));
   check('UX5修正: onConfirm 失败 → toast 显示错误 (不再静默)', toasts.some(([t]) => t.includes('后端拒绝')), JSON.stringify(toasts));
   check('UX5修正: 失败后确认按钮恢复可用', confirmBtn3 && confirmBtn3.disabled === false);
+  // P3-2a: confirm 现在返回 {close, box, overlay} —— review 的释义编辑靠 box 挂输入框
+  const mBox = globalThis.AiduModal.confirm({ title: 't2', message: 'm2' });
+  check('modal 返回 box/overlay', !!mBox.box && !!mBox.overlay && mBox.overlay.className.includes('modal-overlay'));
+  mBox.close();
   globalThis.AiduToast = toastOrig;
   globalThis.AiduModal = realModal;
   if (ov3 && ov3.remove) ov3.remove();
@@ -1590,6 +1594,9 @@ console.log('== 6. 背单词三栏 (V3, 2026-08-09) ==');
   check('评分按钮初始禁用 (未翻面)', rv.gradeBtns.every((b) => b.disabled === true));
   check('未翻面 canGrade=false', rv.flipLock.canGrade(Date.now()) === false);
   // 翻面: 单向 + 250ms 锁
+  check('P3-2a: 复习卡是按钮语义 (role/tabIndex)', rv._cardEl.getAttribute('role') === 'button' && rv._cardEl.tabIndex === 0);
+  rv._cardEl.onclick();
+  check('P3-2a: 点卡片可翻面 (触控)', rv.flipLock.isFlipped() === true);
   rv._flip();
   check('翻面后 isFlipped=true', rv.flipLock.isFlipped() === true);
   const t0 = Date.now();

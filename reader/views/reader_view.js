@@ -614,6 +614,18 @@
       this.globalStop = new GlobalStopButton({ onToggle: () => this.player.toggle() });
       document.body.appendChild(this.globalStop.el);
 
+      // P3-2b: 窄屏底部工具条 (桌面隐藏, 不改桌面布局)
+      this.mobileBar = new ReaderMobileToolbar({
+        onMode: () => this._cycleMode(),
+        onBookmarks: () => this.bookmarks.showPanel(),
+        onNotes: () => this.highlights.togglePanel(),
+        onSearch: () => this.commandPalette.toggle(),
+        onStats: () => this._showReadingStats(),
+      });
+      document.body.appendChild(this.mobileBar.el);
+      this.mobileBar.setVisible(!!(global.AiduViewport && AiduViewport.isMobile()));
+      this.mobileBar.setModeLabel(this.rd.displayMode);
+
       // 章节尺 (最左 26px, 全屏定位)
       this.ruler = new ChapterRuler({
         chapters: this.bookpack ? this.bookpack.chapters : [],
@@ -1301,6 +1313,14 @@
       if (m !== 'silent' && this.silentCard) this.silentCard.hide();
       this._applyModeChrome();
       this._renderSentences();
+      if (this.mobileBar) this.mobileBar.setModeLabel(m);
+    }
+
+    /** P3-2b: 手机工具条的“模式”按 先答后核 → 静默 → 对照台 循环。 */
+    _cycleMode() {
+      const modes = (global.AiduReaderState && AiduReaderState.DISPLAY_MODES) || ['guess', 'silent', 'bench'];
+      const idx = modes.indexOf(this.rd.displayMode);
+      this._setMode(modes[(idx + 1) % modes.length]);
     }
 
     _toggleSilentCard() {
@@ -1520,6 +1540,17 @@
       if (this._onDocClick) document.removeEventListener('click', this._onDocClick);
       if (this.playMenu && this.playMenu.el.parentNode) this.playMenu.el.parentNode.removeChild(this.playMenu.el);
       this.playMenu = null;
+      // P3-2b: 统一清掉挂在 body 上的浮层 (书签/统计/摘录/模态), 路由退出不留遮挡。
+      ['bookmarks-panel', 'rd-stats-panel'].forEach((id) => {
+        const node = document.getElementById(id);
+        if (node && node.parentNode) node.parentNode.removeChild(node);
+      });
+      Array.from(document.querySelectorAll('body > .hl-panel, body > .modal-overlay')).forEach((n) => n.remove());
+      if (this.dictPanel && this.dictPanel.el && this.dictPanel.el.parentNode) this.dictPanel.el.parentNode.removeChild(this.dictPanel.el);
+      if (this.calibrator && this.calibrator.el && this.calibrator.el.parentNode) this.calibrator.el.parentNode.removeChild(this.calibrator.el);
+      if (this.mobileBar && this.mobileBar.el.parentNode) this.mobileBar.el.parentNode.removeChild(this.mobileBar.el);
+      document.body.classList.remove('has-mobile-bar');
+      if (this.ruler && this.ruler.el.parentNode) this.ruler.el.parentNode.removeChild(this.ruler.el);
       if (this.silentCard) this.silentCard.hide();
       if (this.commandPalette) this.commandPalette.close();
       if (this.followBar && this.followBar.el.parentNode) this.followBar.el.parentNode.removeChild(this.followBar.el);

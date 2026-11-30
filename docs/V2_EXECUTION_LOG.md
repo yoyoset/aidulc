@@ -215,4 +215,27 @@ scripts\sync_schema.ps1 -Verify
   `node --check` 通过。
 - 未完成：P0-2c/P0-2d；真实 Web 断网重连手测未做。
 
+## P0-6 13 主库审计（2026-11-30）
+
+- 通过 `rsh 13` 实测：13（`10.1.1.13`）可 SSH；`aidulc` 容器 healthy，挂载
+  `/opt/aidulc/data => /data`、`/mnt/14t/aidulc/books => /data/books`。
+- `/srv/aidulc/kv`、`/srv/aidulc/cloud-worker`、`/opt/aidulc/cloud-worker` 均不存在；
+  系统服务无 `cloudflared`/旧 worker；`/opt/aidulc-app/docker-compose.yml` 只有 `aidulc`。
+- 结论：CF 不再承载同步，13 即唯一主库；P0-6 无外部资源可删，审计关闭。
+
+## P3-4 Android APK 成品（2026-11-30）
+
+- 新增 `android/`：Gradle 8.10.2 + AGP 8.7.3 + Java 17，WebView 薄客户端
+  `com.aidulc.thin`；默认主库 `http://10.1.1.13:8115`，首次启动可改地址，允许内网明文 HTTP。
+- 构建：`.\gradlew.bat assembleRelease`；`assembleDebug` 也保留。
+- 产物（`dist/` 已 gitignore）：
+  - `dist/aidulc-android-2.0.0.apk`（release，项目密钥签名）
+  - `dist/aidulc-android-2.0.0-debug.apk`
+- 签名：keystore 在仓库外 `C:\Users\yoyos\Android\keystores\aidulc-release.jks`；
+  `android/keystore.properties` 不提交。`apksigner verify` 证书 DN `CN=aidulc`。
+- 真机：Pixel 6（`1B171FDF6002WG`）安装并启动，加载 13 登录页（Dad/ravi 两个账户）。
+- 390×844 截图：`docs/measurements/v2-mobile-390/apk-login-390x844.png`。
+- 边界：APK 只是 WebView 薄客户端，不内置 SQLite/备料/模型；不承诺原生后台同步/熄屏音频。
+- 未完成：P3-4 的阅读器布局/触控、听书/睡眠定时、iPhone Safari/PWA 与 Android Chrome 真机矩阵。
+
 

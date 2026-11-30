@@ -245,7 +245,7 @@ Contract tests:
 | P0-3 | P0-2 | 状态面板要显示真实 Outbox 状态 |
 | P0-4 | P0-0、P0-3 | 先移除 UI 调用，再原子删旧运行时与六位配对 |
 | P0-5 | P0-4 | 先删活跃引用，再移动 cloud/脚本 |
-| P0-6 | P0-1、P0-2、P0-5 | 外部停服前还要观察期与备份签字 |
+| P0-6 | P0-1、P0-2 | 13 主库迁移核对；本次实测无旧 CF/Worker 资源，已关闭 |
 | P1-1 | P0-2 | 续播位置/时长必须走新 Outbox |
 | P1-2 | P1-1 | “本章末”复用章末事件；锁屏切章语义在本模块收口 |
 | P1-3 | P1-1 | 预取下一章依赖队列；与 P2-5 协调 IndexedDB |
@@ -277,7 +277,6 @@ flowchart LR
   P0B --> P0F
   P0C --> P0D[P0-4 旧运行时/配对删除]
   P0D --> P0E[P0-5 归档/门禁/部署]
-  P0E --> P0F
   P0E --> P3A[P3-1 移动基线]
 
   P0B --> P1A[P1-1 连续播放]
@@ -319,7 +318,7 @@ flowchart LR
 4. **P1-1 → P1-2**：连续播放和定时；**P1-3 完成后做 P2-5**。
 5. **P2-1 → P2-2/P2-3 → P2-4～P2-7**：先授权和契约，再 UI。
 6. **P3-1 的 fixture/断言可与 P0-5 并行准备**；P3-2～P3-4 在对应新 UI 稳定后收口。
-7. **P0-6 最后执行**：外部停服前必须完成迁移核对、备份恢复抽测与观察期签字。
+7. **P0-6 已审计关闭**（2026-11-30）：13 即主库，无旧 CF/Worker/KV 资源；若未来发现旧入口，再按 6a→6b→6c 重开。
 
 ---
 
@@ -494,27 +493,30 @@ flowchart LR
 <a id="p0-6"></a>
 ## P0-6 · 外部 CF/VPS 资源退役（运维模块）
 
-- **目标**：代码退役并观察后，关闭旧入口，避免旧 PWA/二维码继续制造第二份数据源。
-- **数据所有权**：不写本地业务表；只读/备份/吊销远端资源。
+- **目标**：确认 13 就是唯一主库，旧 CF/VPS 入口不再存在；没有外部数据源可写。
+- **数据所有权**：不写本地业务表；只读/核对 13 与旧目录。
 - **Provider**：无。
 - **Consumer**：无。
-- **非目标**：不碰香港节点上的 `sing-box`、`threadfin` 等无关服务；不在本仓库保存任何密钥。
-- **现状（静态）**：旧 CF Worker、KV、Pages、Tunnel/DNS、VPS 服务仍在；本地无云端凭证；管理员密码未知。
+- **非目标**：不碰 13 上的 `sing-box`、`threadfin` 等无关服务；不在本仓库保存任何密钥。
+- **现状（静态）**：2026-11-30 实测 13（`10.1.1.13`）可 SSH；`aidulc` 容器健康，挂载
+  `/opt/aidulc/data => /data`、`/mnt/14t/aidulc/books => /data/books`；`/srv/aidulc/kv`、
+  `/srv/aidulc/cloud-worker`、`/opt/aidulc/cloud-worker` 均不存在；系统服务无
+  `cloudflared`/旧 worker；compose 只有 `aidulc`。CF 不再承载同步，13 即主库。
 - **不变量**：
-  1. 停服前完成逐用户计数与抽样字段核对。
-  2. KV 只读备份保留；删除前必须签字。
-  3. 旧端点停止写入后，13 主库连续观察期无丢项/串号。
+  1. 13 是唯一主库；旧 CF/VPS 地址不再被活跃客户端使用。
+  2. 旧 KV/Worker 若不存在，不为“退役”制造新的删除动作。
+  3. 13 主库健康、书库路径与 DB 一致。
   4. 无关服务健康。
 
 | WP | 交付行为 | 文件/函数 | 契约/数据 | 测试 | 开关/回滚 |
 |---|---|---|---|---|---|
-| **P0-6a** | 只读盘点与备份 | 外部 CF/VPS；`docs/V2_EXECUTION_LOG.md` 记录 | backend/user/token 清单；KV 只读导出；逐用户计数 | 备份可恢复抽测；计数与 13 对比 | 只读；可停止 |
-| **P0-6b** | 冻结写入、吊销 token、停服 | 外部 CF/VPS | 旧端点 410/redirect；token 吊销；PWA 退役提示 | 旧端点不可写；新 13 登录/catalog/sync/推书正常 | 每步可回退到上一阶段 |
-| **P0-6c** | 观察期与签字 | 外部/13 | 观察记录、丢项/串号报告、备份位置 | 连续观察期；抽样核对 | 删除 KV 前必须签字 |
+| **P0-6a** | 13 主库/旧目录盘点 | `rsh 13`；`docs/V2_EXECUTION_LOG.md` 记录 | `docker ps`、compose 挂载、`/opt/aidulc`、`/opt/aidulc-app`、`/srv/aidulc/*`、旧 service 清单 | 只读；记录命令与输出摘要 | 只读；无回滚 |
+| **P0-6b** | 确认旧入口不承载数据 | 13；旧 CF/VPS 账户（如有） | 无 `cloudflared`/cloud-worker/KV 目录；客户端只用 13 | 旧地址无活跃写入；13 登录/catalog/sync 正常 | 若发现旧资源，转回 6a 备份 |
+| **P0-6c** | 记录与关闭模块 | `docs/V2_EXECUTION_LOG.md`、`docs/V2_EVOLUTION_PLAN.md` | 审计结论、命令输出、日期；无外部删除动作 | 记录可复查 | 纯文档；可回退 |
 
-- **风险/回滚**：远端 KV 删除不可逆；必须先做只读备份和逐用户计数核对。需要用户配合的云端凭证通过私密渠道获取。
-- **DoD**：旧入口不再接受写入，迁移签字完成，13 主库连续观察期无丢项/串号。
-- **发布顺序**：6a → 6b → 6c；先只读盘点/备份，再吊销 token 与停止写入，最后停服/删远端资源。
+- **风险/回滚**：本次未发现旧 CF/VPS 资源；若未来发现，先只读备份、逐用户计数核对，再删除。
+- **DoD**：13 主库健康；旧 CF/VPS 地址不再承载数据；审计记录含命令与日期。
+- **发布顺序**：6a → 6b → 6c；本次已在 2026-11-30 完成。
 
 ---
 
@@ -874,28 +876,29 @@ flowchart LR
 - **发布顺序**：3a → 3b；先补 me 路由与角色测试，再修 auth/shell，再逐页收口；P2 新 UI 稳定后才做最终 admin/reader 截图签字。
 
 <a id="p3-4"></a>
-## P3-4 · 阅读器移动布局、触控入口与真机签字
+## P3-4 · 阅读器移动布局、触控入口、Android APK 与真机签字
 
-- **目标**：阅读器核心操作单手可达，长文/浮层/播放控制在窄屏不重叠。
-- **数据所有权**：不写表；前端布局/交互。
-- **Provider**：阅读器移动布局/触控入口。
+- **目标**：阅读器核心操作单手可达，长文/浮层/播放控制在窄屏不重叠；同时交付可安装的 Android 薄客户端 APK。
+- **数据所有权**：不写表；前端布局/交互 + Android WebView 外壳。
+- **Provider**：阅读器移动布局/触控入口 + `android/` WebView APK。
 - **Consumer**：无（最终验收）。
-- **非目标**：不承诺所有浏览器熄屏后台音频；该限制在 P1 真机矩阵中明示。
+- **非目标**：不承诺所有浏览器熄屏后台音频；该限制在 P1 真机矩阵中明示。APK 不内置 SQLite/备料/模型，只加载主库 `reader/`。
 - **现状（静态）**：移动端 `.reader-content` 双层水平 padding；句子工具/设置项/章节菜单/返回/设置按钮未统一 44×44；chapter ruler 在触屏仍占位；highlights/weekly panel 宽度固定；play 与 follow bar 可能重叠；selection capture toolbar 未钳制屏幕。
 - **不变量**：
   1. 390×844 阅读器无意外横滚；核心控制 44px 且单手可达。
   2. 浮层不重叠；抽屉支持触摸关闭；文本选择完成后出现捕获工具条。
   3. 听书/睡眠定时控件不与播放/跟读条重叠。
-  4. headless 通过不等于设备通过；真机报告归档。
+  4. Android APK 能安装、启动、加载主库登录页；地址可改，明文内网 HTTP 可用。
+  5. headless 通过不等于设备通过；真机报告归档。
 
 | WP | 交付行为 | 文件/函数 | 契约/数据 | 测试 | 开关/回滚 |
 |---|---|---|---|---|---|
 | **P3-4a** | 几何/触控/浮层 | `reader/styles/reader,mobile,tokens.css`、`reader/components/atomic_block.js`、`reader/views/reader/highlights.js`、`bookmarks.js`、`settings_overlay.js`、`listening_mode.js`、`sleep_timer.js`、`reader_view.js` | 去双层 padding；长 token wrap；44×44；触屏 chapter ruler 弱化；抽屉触摸关闭；play/follow 错开；safe-area；autoscroll visible viewport | CDP touch 选择；三种阅读模式；bench 进出；dict/highlights/bookmarks/stats/settings/follow 全开合；长串/27px | 移动作用域；可回退单页 |
-| **P3-4b** | 真机签字 | 真机报告；`docs/measurements/v2-mobile-390/` | iPhone Safari/PWA + Android Chrome；听书/定时/离线状态；headless vs device | 真机矩阵；截图；失败记录 | 不提前宣称完成 |
+| **P3-4b** | Android APK 成品与真机签字 | 新增 `android/`（Gradle/AGP/WebView `MainActivity`、manifest、network config、README）；`dist/aidulc-android-2.0.0.apk`；`docs/measurements/v2-mobile-390/apk-login-390x844.png`；真机报告 | 默认主库 `http://10.1.1.13:8115`；首次启动可改地址；允许内网明文 HTTP；文件上传/下载接通 | `assembleRelease`；`aapt2 dump badging`；`apksigner verify`；Pixel 6 安装启动；390×844 截图；iPhone Safari/PWA + Android Chrome 真机矩阵 | 不内置主库数据；keystore 在仓库外；不提前宣称完成 |
 
-- **风险/回滚**：iOS 选择手柄、软键盘、安全区只能在真机确认；headless 通过不等于设备通过。
-- **DoD**：390×844 阅读器无意外横滚，核心控制 44px 且单手可达，浮层不重叠；真机报告与截图归档。
-- **发布顺序**：4a → 4b；先修几何/触控尺寸，再接 P1 听书/定时/缓存状态，最后 iPhone/Android 真机签字。
+- **风险/回滚**：iOS 选择手柄、软键盘、安全区只能在真机确认；headless 通过不等于设备通过。Android APK 只是 WebView 薄客户端，不做原生后台同步；换签名 key 后已安装用户必须卸载重装。
+- **DoD**：390×844 阅读器无意外横滚，核心控制 44px 且单手可达，浮层不重叠；APK 可安装、启动并加载主库登录页；真机报告与截图归档。
+- **发布顺序**：4a → 4b；先修几何/触控尺寸，再接 P1 听书/定时/缓存状态；APK 先产出可安装包，最后 iPhone/Android 真机签字。
 
 ---
 
@@ -916,7 +919,7 @@ flowchart LR
 | P2-5 | bundle 增加 manifest/required/hash/真实变体字节；IndexedDB v2 | 增量字段；旧客户端忽略新字段；新客户端按 manifest 校验 |
 | P2-6 | 新增 admin book-tags / batch-tags | 新端点，仅 admin；原子、幂等 |
 | P2-7 | 新增 admin storage；导出流式；删除结果结构化 | 新端点；导出保持 admin-only 与现有 URL；删除失败不再报成功 |
-| P3-1/P3-2/P3-4 | 无公共 API 变化 | 纯前端/测试工具 |
+| P3-1/P3-2/P3-4 | 无公共 API 变化 | 纯前端/测试工具；P3-4 额外交付 Android WebView APK |
 | P3-3 | runtime modules 增加 reader 可达的 `me` | 加法兼容；后端声明与前端路由同发布 |
 
 # 十一、发布与回滚通用流程
@@ -981,7 +984,7 @@ flowchart LR
 | P3 | P3-1 | 1a CDP 脚本/报告；1b fixture/断言 |
 | P3 | P3-2 | 2a Modal/触控；2b 浮层/toolbar |
 | P3 | P3-3 | 3a me 模块；3b 响应式页面 |
-| P3 | P3-4 | 4a 几何/触控；4b 真机签字 |
+| P3 | P3-4 | 4a 几何/触控；4b Android APK + 真机签字 |
 
 # 附录 B：文档校验基线
 

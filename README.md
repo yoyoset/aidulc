@@ -17,6 +17,8 @@
 - **Prep Studio(Windows / Colab)**: 只做书 —— 原书体检 → GPU 备料 → 预览 → 查重并带语种/标签推书。不再持有个人阅读数据。
 - **主控服务端(`aidulc-server`, 单端口 :8115)**: 唯一主库(data.db)、书包仓(`/books`)、真实账户与 `#/dashboard` 管理面板、`/api/v1/*` 网关。
 - **Client(电脑/平板/手机 Web & PWA)**: `#/login` 选人登录 → 书架(按账户语言与书库标签下发) → 阅读 → `#/study` 独立学习域; 学习数据与选定书包可离线, 联网按字段级规则回传。
+- **Android 薄客户端**: `android/` 是 WebView APK，只加载主库 `reader/`；构建见
+  [android/README.md](android/README.md)，产物在 `dist/aidulc-android-2.0.0.apk`。
 
 执行进度与偏离见 [docs/V2_EXECUTION_LOG.md](docs/V2_EXECUTION_LOG.md)，下一步总览见
 [docs/V2_EVOLUTION_PLAN.md](docs/V2_EVOLUTION_PLAN.md)，21 个模块、57 个 work package 的

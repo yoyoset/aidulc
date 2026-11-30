@@ -1,0 +1,58 @@
+plugins {
+    id "com.android.application"
+}
+
+def keystorePropsFile = rootProject.file("keystore.properties")
+def keystoreProps = new Properties()
+if (keystorePropsFile.exists()) {
+    keystoreProps.load(new FileInputStream(keystorePropsFile))
+}
+
+android {
+    namespace "com.aidulc.thin"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.aidulc.thin"
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName "2.0.0"
+        def server = project.findProperty("aidulcServerUrl") ?: "http://10.1.1.13:8115"
+        buildConfigField "String", "AIDULC_SERVER_URL", "\"${server}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePropsFile.exists()) {
+                storeFile new File(keystoreProps["storeFile"])
+                storePassword keystoreProps["storePassword"]
+                keyAlias keystoreProps["keyAlias"]
+                keyPassword keystoreProps["keyPassword"]
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix ".debug"
+            versionNameSuffix "-debug"
+            minifyEnabled false
+        }
+        release {
+            minifyEnabled false
+            // 有 android/keystore.properties 时用项目发布密钥；没有时退回 debug，
+            // 保证仓库 clone 后仍能构建可安装包（正式分发见 android/README.md）。
+            signingConfig keystorePropsFile.exists() ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+}

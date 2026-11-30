@@ -99,12 +99,10 @@
       };
       reloadBtn.onclick = load;
       this._selectAllBtn.onclick = () => {
-        const boxes = list.querySelectorAll('input[type=checkbox][data-book-id]');
-        const allOn = Array.from(boxes).every((c) => c.checked);
+        const boxes = list.querySelectorAll('button[data-book-id]');
+        const allOn = Array.from(boxes).every((c) => c.getAttribute('aria-pressed') === 'true');
         boxes.forEach((c) => {
-          c.checked = !allOn;
-          if (allOn) this._selected.delete(c.dataset.bookId);
-          else this._selected.add(c.dataset.bookId);
+          this._setSelected(c, !allOn);
         });
         this._paintBatchBtn();
       };
@@ -125,6 +123,13 @@
       this._storageEl.textContent = '存储: ' + bits.join(' · ');
     }
 
+    _setSelected(btn, on) {
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.textContent = on ? '已选' : '选择';
+      if (on) this._selected.add(btn.dataset.bookId);
+      else this._selected.delete(btn.dataset.bookId);
+    }
+
     _paintBatchBtn() {
       if (!this._batchBtn) return;
       this._batchBtn.textContent = this._selected.size ? '批量标签 (' + this._selected.size + ')' : '批量标签';
@@ -133,13 +138,16 @@
 
     _row(book, size, reload) {
       const row = el('div', 'admin-book-row');
-      const cb = document.createElement('input');
-      cb.type = 'checkbox';
+      // P3-3b: 用 44px 按钮做行选择 (原生 checkbox 触控面积只有 20px)。
+      const cb = document.createElement('button');
+      cb.className = 'btn-small admin-book-select';
+      cb.type = 'button';
       cb.dataset.bookId = book.id;
+      cb.setAttribute('aria-pressed', 'false');
       cb.setAttribute('aria-label', '选择《' + (book.title || book.id) + '》');
-      cb.onchange = () => {
-        if (cb.checked) this._selected.add(book.id);
-        else this._selected.delete(book.id);
+      cb.textContent = '选择';
+      cb.onclick = () => {
+        this._setSelected(cb, cb.getAttribute('aria-pressed') !== 'true');
         this._paintBatchBtn();
       };
       row.appendChild(cb);

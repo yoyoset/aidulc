@@ -261,6 +261,11 @@
         if (onProgress) onProgress(done, files.length, bytes);
       }
       const status = failed.length === 0 ? 'ready' : (failed.length >= files.length ? 'incomplete' : 'partial');
+      // P2-5a: 下载完整后裁掉上一版留下的旧媒体/多余章节 (换了译本路径/章节数变少时),
+      // 避免旧文件永久占空间。只在 ready 时做 —— 部分失败时保留旧文件仍是可用的。
+      if (status === 'ready') {
+        await pruneUnlisted(id, files.map((f) => f.path), chapters.length);
+      }
       if (failed.length < files.length) {
         await tx('books', 'readwrite').then((s) => {
           s.put({
@@ -296,6 +301,38 @@
         audio_variant: options.audio || 'opus', hash: '', error: String(e && e.message || e),
       }).catch(() => {});
       throw e;
+    }
+  }
+
+  /** P2-5a: ready 后清理不再属于本书的媒体键与超出章节数的章节键。 */
+  async function pruneUnlisted(id, keepFiles, chapterCount) {
+    const keep = new Set(keepFiles || []);
+    const mediaPrefix = [uid(), 'media', id].join(SEP) + SEP;
+    const mediaKeys = await tx('media').then((s) => wrap(s.getAllKeys())).catch(() => []);
+    const staleMedia = (mediaKeys || []).filter((k) => {
+      const key = String(k);
+      if (key.indexOf(mediaPrefix) !== 0) return false;
+      return !keep.has(key.slice(mediaPrefix.length));
+    });
+    if (staleMedia.length) {
+      await tx('media', 'readwrite').then((s) => {
+        staleMedia.forEach((k) => s.delete(k));
+        return doneTransaction(s);
+      });
+    }
+    const chapterPrefix = [uid(), 'ch', id].join(SEP) + SEP;
+    const chKeys = await tx('chapters').then((s) => wrap(s.getAllKeys())).catch(() => []);
+    const staleCh = (chKeys || []).filter((k) => {
+      const key = String(k);
+      if (key.indexOf(chapterPrefix) !== 0) return false;
+      const idx = Number(key.slice(chapterPrefix.length));
+      return Number.isFinite(idx) && idx >= chapterCount;
+    });
+    if (staleCh.length) {
+      await tx('chapters', 'readwrite').then((s) => {
+        staleCh.forEach((k) => s.delete(k));
+        return doneTransaction(s);
+      });
     }
   }
 
@@ -369,14 +406,16 @@
     const out = [];
     for (const b of books) {
       const m = await manifestGet(b.id).catch(() => null);
+      const hash = (m && m.hash) || b.content_sha256 || '';
+      const status = (m && m.status) || b.status || 'ready';
       out.push({
         id: b.id,
         title: b.title,
         bytes: b.downloaded_bytes || (m && m.bytes) || 0,
         saved_at: b.saved_at,
-        content_sha256: b.content_sha256 || '',
+        content_sha256: hash,
         audio_variant: b.audio_variant || 'opus',
-        status: (m && m.status) || b.status || 'ready',
+        status: status,
         failed: (m && m.failed) || [],
         expected: (m && m.expected) || 0,
       });

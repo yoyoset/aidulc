@@ -175,6 +175,11 @@
 .admin-book-title { font-weight: 600; overflow-wrap: anywhere; }
 /* P2-6b/P2-7b: 选择框 / 标签 chip / 存储摘要 */
 .admin-book-row > input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
+.admin-book-select[aria-pressed="true"] {
+  background: var(--md-sys-color-primary);
+  border-color: transparent;
+  color: var(--md-sys-color-on-primary);
+}
 .admin-book-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .admin-book-tag {
   font-size: var(--md-sys-font-size-label-l);

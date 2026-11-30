@@ -73,12 +73,12 @@
 
 ### P0 · 契约基线 + 退役香港/CF 同步概念
 
-- [ ] [P0-0 · 契约基线、F29 与 golden fixtures](V2_MODULE_PLANS.md#p0-0)
-- [ ] [P0-1 · `.aidu-data` 账户隔离与导入合并修复](V2_MODULE_PLANS.md#p0-1)
-- [ ] [P0-2 · 新同步全链路接线与部分失败确认](V2_MODULE_PLANS.md#p0-2)
-- [ ] [P0-3 · 连接状态面板替换旧同步 UI](V2_MODULE_PLANS.md#p0-3)
+- [x] [P0-0 · 契约基线、F29 与 golden fixtures](V2_MODULE_PLANS.md#p0-0)
+- [~] [P0-1 · `.aidu-data` 账户隔离与导入合并修复](V2_MODULE_PLANS.md#p0-1)
+- [x] [P0-2 · 新同步全链路接线与部分失败确认](V2_MODULE_PLANS.md#p0-2)
+- [x] [P0-3 · 连接状态面板替换旧同步 UI](V2_MODULE_PLANS.md#p0-3)
 - [x] [P0-4 · 原子删除旧同步运行时、六位配对与命令](V2_MODULE_PLANS.md#p0-4)
-- [ ] [P0-5 · 云代码归档、门禁与部署/当前文档收口](V2_MODULE_PLANS.md#p0-5)
+- [~] [P0-5 · 云代码归档、门禁与部署/当前文档收口](V2_MODULE_PLANS.md#p0-5)
 - [x] [P0-6 · 外部 CF/VPS 资源退役](V2_MODULE_PLANS.md#p0-6)
 
 > 2026-11-30：P0-0a/0b 契约基线已落地，P0-0c 的 golden fixtures 与解析门禁已落地（服务端双向契约断言待各 API 落地时补）；P0-1a/1b 已落地（导出隔离、导入目标/LWW、服务端目标账户修正）；P0-1c 的显式目标账户 UI、混合包警告、混合包单测与演练清单已落地，真实 13 临时环境演练待走；P0-2a 的逐项结果、entity cursor、has_more 与客户端保守清 Outbox 已落地；P0-2b 的阅读位置 Outbox、阅读时长账单和 Web 双计收敛已落地；P0-2c/2d 已接线（评分/摘录走 Outbox + 镜像）。P0-3 的服务端连接面板、顶栏真实状态与 last-success 持久化已落地。P0-4 已删除旧同步 Rust 运行时、legacy 命令、前端旧同步 UI、六位配对；push token 改名 `api_ingest_key_create`。P0-6 已实测 13：无旧 CF/Worker/KV 目录，13 即主库。其余模块仍不勾选。
@@ -95,7 +95,7 @@
 - [x] [P2-2 · Catalog DTO、详情 API 与元数据物化](V2_MODULE_PLANS.md#p2-2)
 - [~] [P2-3 · 网页上传与 PUT 推书元数据收口](V2_MODULE_PLANS.md#p2-3)
 - [x] [P2-4 · 书架搜索、筛选、排序与请求取消](V2_MODULE_PLANS.md#p2-4)
-- [ ] [P2-5 · 书详情抽屉与离线书包可靠性](V2_MODULE_PLANS.md#p2-5)
+- [x] [P2-5 · 书详情抽屉与离线书包可靠性](V2_MODULE_PLANS.md#p2-5)
 - [~] [P2-6 · 管理台批量标签](V2_MODULE_PLANS.md#p2-6)
 - [~] [P2-7 · 存储用量、Web 导出与删除语义](V2_MODULE_PLANS.md#p2-7)
 
@@ -108,7 +108,7 @@
 
 > 2026-11-30：Android WebView 薄客户端 APK 已产出并安装到 Pixel 6；390×844 登录页截图已归档。P3-4 的阅读器布局/触控/听书/定时真机矩阵仍未完成，模块不勾选。
 >
-> 2026-12-01：P1-1/1-2/1-3、P2-1、P3-1 完成；P2-2 只完成 2a（显式 DTO/六态可判定），2b 物化列/2c 详情 API 未做；P2-4 完成 4a + 书架接入，请求取消（AbortController）未做；P2-6/P2-7 完成服务端事务与端点，管理台 UI 未做；P3-2/P3-3b/P3-4 的触控/浮层/工具栏已完成并有 CDP 基线，真机矩阵仍待设备签字。P2-3、P2-5 已做账户命名空间/manifest 状态与离线打开形状修复，bundle manifest 字段/stale prune 仍待补。
+> 2026-12-01：P1-1/1-2/1-3、P2-1、P3-1 完成；P2-2 只完成 2a（显式 DTO/六态可判定），2b 物化列/2c 详情 API 未做；P2-4 完成 4a + 书架接入，请求取消（AbortController）未做；P2-6/P2-7 完成服务端事务与端点，管理台 UI 未做；P3-2/P3-3b/P3-4 的触控/浮层/工具栏已完成并有 CDP 基线，真机矩阵仍待设备签字。P2-3、P2-5 已做账户命名空间/manifest 状态、bundle 清单字段、stale prune 与详情抽屉。
 
 ## 五、推荐执行顺序
 

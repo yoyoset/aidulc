@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-30T18:38:43.059Z",
+  "generated_at": "2026-11-30T19:02:32.187Z",
   "fixture": "scripts/p3_fixture_books.json",
   "chrome": "Chrome/158.0.8127.88",
   "note": "headless: 安全区为 0, 真机 safe-area 需 Android/iOS 设备复核",
@@ -548,6 +548,64 @@
     "fixedLayers": [],
     "bodyClass": "auth-mode"
   },
+  "admin390": [
+    {
+      "tab": "books",
+      "mounted": true,
+      "vw": 390,
+      "vh": 844,
+      "overflowX": 0,
+      "smallCount": 0,
+      "small": [],
+      "tabbar": {
+        "height": 56
+      },
+      "fixedLayers": [],
+      "bodyClass": "aidulc-server-mode viewport-mobile"
+    },
+    {
+      "tab": "users",
+      "mounted": true,
+      "vw": 390,
+      "vh": 844,
+      "overflowX": 0,
+      "smallCount": 0,
+      "small": [],
+      "tabbar": {
+        "height": 56
+      },
+      "fixedLayers": [],
+      "bodyClass": "aidulc-server-mode viewport-mobile"
+    },
+    {
+      "tab": "keys",
+      "mounted": true,
+      "vw": 390,
+      "vh": 844,
+      "overflowX": 0,
+      "smallCount": 0,
+      "small": [],
+      "tabbar": {
+        "height": 56
+      },
+      "fixedLayers": [],
+      "bodyClass": "aidulc-server-mode viewport-mobile"
+    },
+    {
+      "tab": "sync",
+      "mounted": true,
+      "vw": 390,
+      "vh": 844,
+      "overflowX": 0,
+      "smallCount": 0,
+      "small": [],
+      "tabbar": {
+        "height": 56
+      },
+      "fixedLayers": [],
+      "bodyClass": "aidulc-server-mode viewport-mobile"
+    }
+  ],
   "reader390": {
     "vw": 390,
     "vh": 844,

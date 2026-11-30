@@ -159,6 +159,7 @@ pub async fn get_bundle(
                 "path": rel,
                 "url": format!("/api/books/{}/media/{}", e.id, rel),
                 "bytes": bytes,
+                "required": true,
             }));
         }
     }
@@ -168,7 +169,9 @@ pub async fn get_bundle(
         } else {
             format!("/api/books/{}/media/{}", e.id, rel)
         };
-        files.push(json!({ "path": rel, "url": url, "bytes": bytes, "audio": true }));
+        files.push(
+            json!({ "path": rel, "url": url, "bytes": bytes, "audio": true, "required": true }),
+        );
     }
     // P2-5: 根目录封面 (cover.jpg/png/webp) 与 audio_aac (若打包内自带) 也要进清单,
     // 否则离线书架只能显示占位块 / AAC-only 设备离线无声。
@@ -191,6 +194,7 @@ pub async fn get_bundle(
                     "path": name,
                     "url": format!("/api/books/{}/media/{}", e.id, name),
                     "bytes": m.len() as i64,
+                    "required": true,
                 }));
             }
         }
@@ -204,6 +208,7 @@ pub async fn get_bundle(
                 "bytes": bytes,
                 "audio": true,
                 "aac": true,
+                "required": true,
             }));
         }
     }
@@ -218,6 +223,7 @@ pub async fn get_bundle(
             "data": {
                 "id": e.id,
                 "content_sha256": e.content_sha256,
+                "hash": e.content_sha256,
                 "source_language": e.source_language,
                 "target_language": e.target_language,
                 "tags": e.tags,

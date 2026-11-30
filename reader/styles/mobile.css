@@ -157,6 +157,7 @@
   .app-tabbar-item,
   .app-nav-icon,
   .app-nav-link,
+  .settings-tab,
   .btn-small,
   .btn-primary,
   .shelf-tag,
@@ -166,7 +167,10 @@
   .bookshelf-tools select,
   .bookshelf-search,
   .study-search,
-  .auth-submit { min-height: 44px; }
+  .auth-submit,
+  .settings-tab,
+  .app-nav-icon { min-height: 44px; }
+  .app-nav-icon { min-width: 44px; }
   .shelf-tag, .shelf-progress, .btn-small, .btn-primary { min-width: 44px; }
   .dict-panel { overscroll-behavior: contain; }
 }

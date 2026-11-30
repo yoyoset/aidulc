@@ -464,3 +464,12 @@ scripts\sync_schema.ps1 -Verify
 - 说明：13 上仍是旧镜像，因此真机看到的是旧版 UI；新阅读器布局/触控目标/听书定时需要先部署
   新版本到 13 才能做最终真机签字（部署属于对外环境变更，本轮未自行执行）。
 - 截图：`docs/measurements/v2-mobile-390/apk-login-390x844.png`（本次复核覆盖）。
+
+## P2-5 收尾 / P3-3b 管理台移动端（2026-12-01）
+
+- P2-5 收尾：下载成功后 `pruneUnlisted` 清掉旧媒体键与超出章节数的章节键；`stats` 带 hash/status，
+  stale 由书架按 content_sha256 对比提示；bundle 每项 `required`、`hash`(整包)、`has_bundled_aac`
+  写入契约；管理台书库行的选择从 20px checkbox 改为 44px「选择/已选」按钮。
+- P3-3b：新增管理台 390×844 基线（书库与标签/用户/制片密钥/热备与迁移），修复 `.settings-tab`、
+  `.app-nav-icon` 到 44px；四个分区横向溢出 0、`<44px` 触控目标 **0**，截图 admin-*-390x844.png。
+- 验证：P3 基线 0 阻断；`sync_schema -Verify`、`check_contracts` 通过；full `check.ps1` 全 PASS。

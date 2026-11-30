@@ -1,6 +1,6 @@
 # 390×844 移动端基线 (P3-1)
 
-- 生成: 2026-11-30T18:38:43.059Z
+- 生成: 2026-11-30T19:02:32.187Z
 - 浏览器: Chrome/158.0.8127.88
 - fixture: scripts/p3_fixture_books.json
 - headless: 安全区为 0, 真机 safe-area 需 Android/iOS 设备复核
@@ -32,6 +32,13 @@
 ## 阻断项
 
 - 无
+
+## 管理台 390×844
+
+- books: ✓ · 溢出 0px · <44px 0
+- users: ✓ · 溢出 0px · <44px 0
+- keys: ✓ · 溢出 0px · <44px 0
+- sync: ✓ · 溢出 0px · <44px 0
 
 ## 登录页 390×844
 

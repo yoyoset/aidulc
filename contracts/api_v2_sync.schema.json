@@ -66,6 +66,8 @@
           "properties": {
             "id": { "type": "string" },
             "content_sha256": { "type": ["string", "null"] },
+            "hash": { "type": ["string", "null"], "description": "整包 sha256 (与 content_sha256 同值, 便于客户端统一读 hash)" },
+            "has_bundled_aac": { "type": "boolean", "description": "打包内自带 audio_aac/* (AAC-only 设备可离线直取)" },
             "source_language": { "type": "string" },
             "target_language": { "type": "string" },
             "tags": { "type": "array", "items": { "type": "string" } },
@@ -84,7 +86,9 @@
                   "path": { "type": "string" },
                   "url": { "type": "string" },
                   "bytes": { "type": "integer" },
-                  "audio": { "type": "boolean" }
+                  "audio": { "type": "boolean" },
+                  "aac": { "type": "boolean" },
+                  "required": { "type": "boolean", "description": "缺这个文件属于 partial, 不能标 ready" }
                 }
               }
             },

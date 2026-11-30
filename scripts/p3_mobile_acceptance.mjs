@@ -130,6 +130,57 @@ function loginInitScript() {
   })();`;
 }
 
+function adminInitScript() {
+  const admin = {
+    id: 'u-admin', username: 'admin', name: '家长', role: 'admin',
+    languages: ['en'], allowed_tags: [], target_lang: 'zh-CN',
+  };
+  const caps = {
+    runtime: 'server', mode: 'reader-server', api_version: '1', scope: 'admin',
+    modules: ['bookshelf', 'study', 'reader', 'vocab', 'me', 'admin'],
+    features: {
+      local_gpu_prep: false, local_llm_dict: false, local_tts_daemon: false,
+      local_models: false, native_file_dialog: false, data_root_management: false,
+      book_upload_import: true, remote_push: false, auth_required: true, audio_aac: true,
+    },
+    bookpack_schema: { min: 1, max: 1 },
+    ai_lookup: { configured: false, enabled: false, model: '' },
+  };
+  return `(() => {
+    try { localStorage.setItem('aidulc.session.v2', ${JSON.stringify(JSON.stringify({ token: 'fixture-admin', user: admin }))}); } catch (_) {}
+    const admin = ${JSON.stringify(admin)};
+    const caps = ${JSON.stringify(caps)};
+    const books = ${JSON.stringify(FIXTURE.books)};
+    const json = (v) => new Response(JSON.stringify(v), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const invokeData = {
+      runtime_capabilities: caps,
+      library_list: books,
+      users_list: [admin],
+      profile_list: [{ id: 'default', name: '成人自读', explain_strategy: 'brief', voice: 'af_heart', speed: 1.0, highlight_granularity: 'sentence' }],
+      settings_get: { font_size: 18, line_height: 1.7, content_width: 760, theme: 'light', highlight_granularity: 'sentence', child_mode: false, display_mode: 'guess', pace: 'flow', preset: 'shadow', speed: 1.0, palette: 'clay' },
+    };
+    window.fetch = (url) => {
+      const u = String(url);
+      if (u.indexOf('/api/v1/bootstrap') === 0) return Promise.resolve(json({ ok: true, data: { initialized: true, users: [admin] } }));
+      if (u.indexOf('/api/capabilities') === 0) return Promise.resolve(json({ ok: true, data: { runtime: 'server' } }));
+      if (u.indexOf('/api/v1/catalog') === 0) return Promise.resolve(json({ ok: true, data: { books, languages: ['en'], allowed_tags: [] } }));
+      if (u.indexOf('/api/v1/admin/storage') === 0) return Promise.resolve(json({ ok: true, data: {
+        total_bytes: 241591910, shared_pack_dirs: 3, disk_free_bytes: 91364352000, disk_free_known: true,
+        books: books.map((b) => ({ id: b.id, title: b.title, bytes: b.pack_size_bytes, pack_present: true, shared: false })),
+      } }));
+      if (u.indexOf('/api/v1/admin/book-tags') === 0) return Promise.resolve(json({ ok: true, data: { tags: [
+        { tag: 'classic', books: 2 }, { tag: 'kids', books: 1 }, { tag: 'business', books: 1 }, { tag: 'advanced', books: 1 },
+      ] } }));
+      if (u.indexOf('/api/invoke/') === 0) {
+        const cmd = decodeURIComponent(u.slice('/api/invoke/'.length).split('?')[0]);
+        const data = Object.prototype.hasOwnProperty.call(invokeData, cmd) ? invokeData[cmd] : null;
+        return Promise.resolve(json({ ok: true, data }));
+      }
+      return Promise.resolve(json({ ok: true, data: null }));
+    };
+  })();`;
+}
+
 async function measure(page) {
   return page.eval(`(() => {
     const de = document.documentElement;
@@ -238,6 +289,34 @@ async function main() {
       await page.close();
     }
 
+    // 管理台 390×844 (P3-3b): 书库与标签 / 用户 / 制片密钥 / 热备与迁移
+    {
+      const page = await browser.page({ width: 390, height: 844, dpr: 3, mobile: true });
+      await page.addInitScript(adminInitScript());
+      await page.goto(INDEX, "!!document.querySelector('.app-tabbar')");
+      await page.eval("location.hash = '#/dashboard'");
+      await page.waitFor("!!document.querySelector('.settings-tabs')", 10000);
+      report.admin390 = [];
+      const tabs = [
+        ['books', '书库与标签', ".admin-book-row, .book-empty"],
+        ['users', '用户与权限', ".admin-user-row, .settings-form"],
+        ['keys', '制片密钥', ".settings-form"],
+        ['sync', '热备与迁移', ".connection-panel, .settings-form"],
+      ];
+      for (const [id, label, waitSel] of tabs) {
+        try {
+          await page.click('.settings-tab', label);
+          await page.waitFor(`!!document.querySelector(${JSON.stringify(waitSel)})`, 8000);
+        } catch (_) { /* 分区未渲染也继续量, mounted=false 会记录 */ }
+        const m = await measure(page);
+        const mounted = await page.eval(`!!document.querySelector(${JSON.stringify(waitSel)})`);
+        report.admin390.push({ tab: id, mounted, ...m });
+        if (m.overflowX > 1) report.blocking.push(`390x844 admin/${id}: 横向溢出 ${m.overflowX}px`);
+        await page.shot(join(OUT, `admin-${id}-390x844.png`));
+      }
+      await page.close();
+    }
+
     // 阅读器 390×844 基线 (P3-4 布局证据): 打开真实 reader_view, 量根溢出 + 底部工具条
     {
       const page = await browser.page({ width: 390, height: 844, dpr: 3, mobile: true });
@@ -302,6 +381,10 @@ async function main() {
   }));
   md.push('', '## 阻断项', '');
   md.push(report.blocking.length ? report.blocking.map((x) => '- ' + x).join('\n') : '- 无');
+  md.push('', '## 管理台 390×844', '');
+  (report.admin390 || []).forEach((r) => {
+    md.push(`- ${r.tab}: ${r.mounted ? '✓' : '✗'} · 溢出 ${r.overflowX}px · <44px ${r.smallCount}`);
+  });
   md.push('', '## 登录页 390×844', '');
   if (report.login390) {
     md.push(`- 挂载: ${report.login390.mounted ? '✓' : '✗'}`);

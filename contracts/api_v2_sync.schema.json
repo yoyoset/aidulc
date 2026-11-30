@@ -104,6 +104,9 @@
           "properties": {
             "server_time": { "type": "integer", "description": "客户端下次作为 ?since= 传回" },
             "since": { "type": "integer" },
+            "next_since": { "type": "integer" },
+            "has_more": { "type": "boolean" },
+            "entity_cursors": { "$ref": "#/$defs/entityCursors" },
             "reading": { "type": "array", "items": { "type": "object" } },
             "vocab": { "type": "array", "items": { "type": "object" } },
             "highlights": { "type": "array", "items": { "type": "object" } },
@@ -132,12 +135,17 @@
       "type": "object",
       "description": "POST /api/v1/sync 的请求体。所有字段可省略。任何 user_id 字段都会被服务端忽略。",
       "properties": {
+        "client_id": {
+          "type": "string",
+          "description": "整批请求的稳定 id；重放同一批时复用，便于服务端幂等与客户端对账。"
+        },
         "reading": {
           "type": "array",
           "items": {
             "type": "object",
             "required": ["book_key", "chapter", "position_ms"],
             "properties": {
+              "client_id": { "type": "string" },
               "book_key": { "type": "string" },
               "chapter": { "type": "integer" },
               "position_ms": { "type": "integer" },
@@ -155,6 +163,7 @@
             "type": "object",
             "required": ["session_id", "book_key", "delta_ms"],
             "properties": {
+              "client_id": { "type": "string" },
               "session_id": {
                 "type": "string",
                 "description": "客户端每段连续阅读生成的唯一 id; 服务端 INSERT OR IGNORE 幂等入账"
@@ -171,6 +180,7 @@
             "type": "object",
             "required": ["lemma", "updatedAt"],
             "properties": {
+              "client_id": { "type": "string" },
               "lemma": { "type": "string" },
               "word": { "type": "string" },
               "lang": { "type": "string", "default": "en" },
@@ -186,6 +196,7 @@
             "type": "object",
             "required": ["lang", "lemma", "deleted_at"],
             "properties": {
+              "client_id": { "type": "string" },
               "lang": { "type": "string" },
               "lemma": { "type": "string" },
               "deleted_at": { "type": "integer" }
@@ -198,6 +209,7 @@
             "type": "object",
             "required": ["id", "updated_at"],
             "properties": {
+              "client_id": { "type": "string" },
               "id": { "type": "string" },
               "book_key": { "type": "string" },
               "chapter": { "type": "integer" },
@@ -219,6 +231,7 @@
             "type": "object",
             "required": ["id", "deleted_at"],
             "properties": {
+              "client_id": { "type": "string" },
               "id": { "type": "string" },
               "deleted_at": { "type": "integer" }
             }
@@ -245,10 +258,32 @@
                 "errors": { "type": "array", "items": { "type": "string" } }
               }
             },
+            "results": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/syncItemResult" }
+            },
+            "next_since": { "type": "integer" },
+            "has_more": { "type": "boolean" },
+            "entity_cursors": { "$ref": "#/$defs/entityCursors" },
             "server_time": { "type": "integer" }
           }
         }
       }
+    },
+    "syncItemResult": {
+      "type": "object",
+      "required": ["client_id", "status"],
+      "properties": {
+        "client_id": { "type": "string" },
+        "status": { "enum": ["accepted", "rejected", "retry"] },
+        "code": { "type": "string" },
+        "message": { "type": "string" }
+      }
+    },
+    "entityCursors": {
+      "type": "object",
+      "description": "按实体分开的拉取游标; 只有该实体页完整时才推进。",
+      "additionalProperties": { "type": "integer" }
     }
   }
 }

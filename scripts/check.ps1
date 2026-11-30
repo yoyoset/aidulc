@@ -32,6 +32,12 @@ Run-Check "schema:verify" {
     & "$root\scripts\sync_schema.ps1" -Verify
 }
 
+# 1b. 契约基线 (P0-0b): 所有 contracts/*.schema.json 可解析、$id 无重复、$ref 能落到本地 $defs/fixture。
+# 不冒充 JSON Schema 校验器; 只保证契约文件本身不坏、引用不断。
+Run-Check "contracts:parse" {
+    node "$root\scripts\check_contracts.mjs"
+}
+
 # 2. Rust 格式
 Run-Check "cargo fmt --check" {
     Push-Location "$root\src-tauri"

@@ -172,4 +172,18 @@ scripts\sync_schema.ps1 -Verify
 - 本轮只改规划文档，**未实施、未跑浏览器/真机、未重新跑全量门禁**；上一轮已知 `_smoke_views.mjs` 旧文案失败仍在，
   `pytest` 串行 360 passed 的事实不变。各 WP 实施时按 DoD 补实测。
 
+## P0-0 / P0-1a-b 基础实施（2026-11-30）
+
+- P0-0：新增 `contracts/README.md`、`contracts/api_v2_library.schema.json`、`scripts/check_contracts.mjs`；
+  `api_v2_sync.schema.json` 加法增加 `client_id`、逐项 `results`、`next_since/has_more/entity_cursors`；
+  新增 3 个 golden fixture；`check.ps1` 增加 `contracts:parse` 门禁。
+- P0-1a：`.aidu-data` 导出改为 `highlights_repo::list_by_user(user_id)`，单用户包不再带全库摘录；
+  `reading_state` 导出补 `position_updated_at/last_opened_at`。
+- P0-1b：导入把摘录 `user_id` 改写为目标账户；同 id 跨账户冲突跳过并计入 `failed_highlights`；
+  摘录按 `updated_at` LWW；阅读导入改用 `merge_client_state`，旧包缺时间键不覆盖已有位置；
+  服务端 `transfer_import` 缺省目标从 legacy `DEFAULT_USER_ID` 改为当前登录账户。
+- 验证：`cargo test --release -p aidulc transfer_service::tests:: -- --test-threads=1` = 19 passed / 1 ignored；
+  `cargo check --no-default-features --features server --bin aidulc-server` 通过；`node scripts\check_contracts.mjs` 通过。
+- 未完成：P0-1c 的旧混合包 UI 确认/迁移演练；P0-2 全链路；未跑全量 `check.ps1`，既有 `_smoke_views` 旧文案失败未改。
+
 

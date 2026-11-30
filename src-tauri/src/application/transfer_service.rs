@@ -65,7 +65,8 @@ pub fn export_aidu_data(db: &Db, user_id: &str) -> Result<serde_json::Value, Str
     let mut highlights = serde_json::Map::new();
     {
         let hrepo = crate::store::highlights_repo::HighlightsRepo::new(db);
-        for h in hrepo.list_all() {
+        // 用户级隔离：单用户包绝不能把别人的摘录一起导出（P0-1）。
+        for h in hrepo.list_by_user(user_id) {
             let key = format!("highlights_{}", h.book_key);
             let arr = highlights
                 .entry(key)
@@ -85,9 +86,9 @@ pub fn export_aidu_data(db: &Db, user_id: &str) -> Result<serde_json::Value, Str
         let uid = user_id;
         let conn = db.conn.lock_or_recover();
         let mut stmt = conn
-            .prepare("SELECT book_key, chapter, position_ms, bookmarks, verified, time_spent_ms FROM reading_state WHERE user_id = ?1")
+            .prepare("SELECT book_key, chapter, position_ms, bookmarks, verified, time_spent_ms, position_updated_at, last_opened_at FROM reading_state WHERE user_id = ?1")
             .map_err(|e| format!("查阅读进度失败: {e}"))?;
-        let rows: Vec<(String, i64, i64, String, String, i64)> = stmt
+        let rows: Vec<(String, i64, i64, String, String, i64, i64, i64)> = stmt
             .query_map(params![uid], |r| {
                 Ok((
                     r.get(0)?,
@@ -96,6 +97,8 @@ pub fn export_aidu_data(db: &Db, user_id: &str) -> Result<serde_json::Value, Str
                     r.get(3)?,
                     r.get(4)?,
                     r.get(5)?,
+                    r.get(6)?,
+                    r.get(7)?,
                 ))
             })
             .map_err(|e| format!("查阅读进度失败: {e}"))?
@@ -103,7 +106,17 @@ pub fn export_aidu_data(db: &Db, user_id: &str) -> Result<serde_json::Value, Str
             .collect();
         drop(stmt);
         drop(conn);
-        for (book_key, chapter, position_ms, bm_text, verified_text, time_spent_ms) in rows {
+        for (
+            book_key,
+            chapter,
+            position_ms,
+            bm_text,
+            verified_text,
+            time_spent_ms,
+            position_updated_at,
+            last_opened_at,
+        ) in rows
+        {
             let bm_val: serde_json::Value =
                 serde_json::from_str(&bm_text).unwrap_or(serde_json::json!({}));
             bookmarks_data.insert(format!("bookmarks_{book_key}"), bm_val);
@@ -116,6 +129,9 @@ pub fn export_aidu_data(db: &Db, user_id: &str) -> Result<serde_json::Value, Str
                     "position_ms": position_ms,
                     "verified": verified_val,
                     "time_spent_ms": time_spent_ms,
+                    // P0-1: 导入端做 LWW 需要这两个时间；旧包没有时按“不覆盖非空本地”处理。
+                    "position_updated_at": position_updated_at,
+                    "last_opened_at": last_opened_at,
                 }),
             );
         }
@@ -178,31 +194,40 @@ pub fn import_aidu_data(
     let (imported_vocab, failed_vocab) = import_vocab_section(db, data, user_id);
     let (imported_dict, failed_dict) = import_dictionary_section(db, data, user_id);
 
-    // M7 R31: 摘录 (data.highlights["highlights_<book_key>"] = [Highlight...])
-    // upsert 按 id 覆盖, 重复备份幂等。
+    // M7 R31 / P0-1: 摘录导入必须落到目标账户，并按 updated_at 做 LWW。
+    // id 是全局主键：如果目标库里已有同 id 但属于另一个账户，跳过并计数，
+    // 不能让单用户包覆盖别人的笔记。
     let mut imported_hl = 0usize;
+    let mut failed_hl = 0usize;
     if let Some(hl_map) = data.get("highlights").and_then(|v| v.as_object()) {
         let hrepo = crate::store::highlights_repo::HighlightsRepo::new(db);
         for (_key, arr) in hl_map {
             if let Some(items) = arr.as_array() {
                 for item in items {
-                    if let Ok(h) = serde_json::from_value::<crate::store::highlights_repo::Highlight>(
-                        item.clone(),
-                    ) {
-                        if hrepo.upsert(&h).is_ok() {
-                            imported_hl += 1;
+                    let Ok(mut h) = serde_json::from_value::<
+                        crate::store::highlights_repo::Highlight,
+                    >(item.clone()) else {
+                        failed_hl += 1;
+                        continue;
+                    };
+                    h.user_id = user_id.to_string();
+                    if let Some(cur) = hrepo.get_any(&h.id) {
+                        if cur.user_id != user_id || h.updated_at < cur.updated_at {
+                            failed_hl += 1;
+                            continue;
                         }
+                    }
+                    match hrepo.upsert(&h) {
+                        Ok(()) => imported_hl += 1,
+                        Err(_) => failed_hl += 1,
                     }
                 }
             }
         }
     }
 
-    // K27 (2026-08-14): 书签(data.bookmarks["bookmarks_<book_key>"])+ 阅读进度
-    // (data.reading_state["reading_state_<book_key>"])。ReadingState 结构体没有
-    // updated_at 字段暴露给应用层(表里有列, struct 没带), 做不了 vocab 那种
-    // "按更新时间谁新谁赢"的合并——这里就是"备份恢复"最朴素的语义: 备份里有就覆盖本地,
-    // 缺的那一半(比如只导出了书签, 没导出阅读进度)从本地已有行补, 没有本地行就补 0。
+    // K27 / P0-1: 书签 + 阅读进度。新包带 position_updated_at/last_opened_at，
+    // 按字段级规则合并；旧包没有时间键时默认不覆盖已有本地的位置（只并书签/已核对）。
     let mut imported_reading = 0usize;
     {
         let uid = user_id;
@@ -228,7 +253,14 @@ pub fn import_aidu_data(
                         .map(|l| l.bookmarks.clone())
                         .unwrap_or_default(),
                 };
-                let (chapter, position_ms, verified, time_spent_ms) = match rs_val {
+                let (
+                    remote_chapter,
+                    remote_position,
+                    remote_verified,
+                    remote_time,
+                    remote_pos_at,
+                    remote_opened_at,
+                ) = match rs_val {
                     Some(v) => (
                         v.get("chapter").and_then(|x| x.as_i64()).unwrap_or(0),
                         v.get("position_ms").and_then(|x| x.as_i64()).unwrap_or(0),
@@ -236,6 +268,12 @@ pub fn import_aidu_data(
                             .and_then(|x| serde_json::from_value(x.clone()).ok())
                             .unwrap_or_default(),
                         v.get("time_spent_ms").and_then(|x| x.as_i64()).unwrap_or(0),
+                        v.get("position_updated_at")
+                            .and_then(|x| x.as_i64())
+                            .unwrap_or(0),
+                        v.get("last_opened_at")
+                            .and_then(|x| x.as_i64())
+                            .unwrap_or(0),
                     ),
                     None => match &local {
                         Some(l) => (
@@ -243,22 +281,33 @@ pub fn import_aidu_data(
                             l.position_ms,
                             l.verified.clone(),
                             l.time_spent_ms,
+                            l.position_updated_at,
+                            l.last_opened_at,
                         ),
-                        None => (0, 0, Default::default(), 0),
+                        None => (0, 0, Default::default(), 0, 0, 0),
                     },
                 };
+                let has_remote_position = remote_pos_at > 0;
+                let (chapter, position_ms, position_updated_at) =
+                    if has_remote_position || local.is_none() {
+                        (remote_chapter, remote_position, remote_pos_at)
+                    } else {
+                        let l = local.as_ref().expect("local checked");
+                        (l.chapter, l.position_ms, l.position_updated_at)
+                    };
                 let state = crate::store::reading_repo::ReadingState {
                     user_id: uid.to_string(),
                     book_key: book_key.to_string(),
                     chapter,
                     position_ms,
                     bookmarks,
-                    verified,
-                    time_spent_ms,
-                    position_updated_at: 0,
-                    last_opened_at: 0,
+                    verified: remote_verified,
+                    time_spent_ms: remote_time,
+                    position_updated_at,
+                    last_opened_at: remote_opened_at
+                        .max(local.as_ref().map(|l| l.last_opened_at).unwrap_or(0)),
                 };
-                if repo.upsert(&state).is_ok() {
+                if repo.merge_client_state(&state).is_ok() {
                     imported_reading += 1;
                 }
             }
@@ -271,6 +320,7 @@ pub fn import_aidu_data(
         "failed_vocab": failed_vocab,
         "failed_dictionary": failed_dict,
         "imported_highlights": imported_hl,
+        "failed_highlights": failed_hl,
         "imported_reading_state": imported_reading,
     }))
 }
@@ -439,6 +489,35 @@ mod tests {
             edition_id: None,
             chapter_index: None,
             sentence_index: None,
+        }
+    }
+
+    fn highlight(
+        id: &str,
+        user_id: &str,
+        updated_at: i64,
+    ) -> crate::store::highlights_repo::Highlight {
+        crate::store::highlights_repo::Highlight {
+            id: id.into(),
+            user_id: user_id.into(),
+            book_key: "book_a".into(),
+            chapter: 0,
+            sentence_index: 3,
+            selected_text: "the quick fox".into(),
+            note: "重点".into(),
+            start_seg: Some(1),
+            end_seg: Some(2),
+            kind: "default".into(),
+            lang: "en".into(),
+            category: "note".into(),
+            context_sentence: String::new(),
+            translation: String::new(),
+            explanation: String::new(),
+            book_title: String::new(),
+            srs_stage: "none".into(),
+            next_review: None,
+            created_at: 100,
+            updated_at,
         }
     }
 
@@ -652,6 +731,100 @@ mod tests {
         assert_eq!(got[0].selected_text, "the quick fox");
         assert_eq!(got[0].start_seg, Some(1));
         assert_eq!(got[0].end_seg, Some(2));
+    }
+
+    #[test]
+    fn p0_export_highlights_are_user_scoped_and_import_rewrites_target() {
+        let db = temp_db();
+        let hrepo = crate::store::highlights_repo::HighlightsRepo::new(&db);
+        hrepo.upsert(&highlight("hl-me", "me", 100)).unwrap();
+        hrepo.upsert(&highlight("hl-kid", "kid", 100)).unwrap();
+
+        let backup = export_aidu_data(&db, "me").unwrap();
+        let arr = backup["data"]["highlights"]["highlights_book_a"]
+            .as_array()
+            .expect("摘录数组");
+        assert_eq!(arr.len(), 1, "只能导出当前用户: {backup}");
+        assert_eq!(arr[0]["id"], "hl-me");
+        assert!(!serde_json::to_string(&backup).unwrap().contains("hl-kid"));
+
+        let db2 = temp_db();
+        let report = import_aidu_data(&db2, &backup, "target").unwrap();
+        assert_eq!(report["imported_highlights"], 1, "{report}");
+        let repo2 = crate::store::highlights_repo::HighlightsRepo::new(&db2);
+        assert_eq!(repo2.list_by_book("target", "book_a").len(), 1);
+        assert_eq!(repo2.list_by_book("me", "book_a").len(), 0);
+    }
+
+    #[test]
+    fn p0_import_highlights_keeps_newer_and_rejects_foreign_id_collision() {
+        let db = temp_db();
+        let hrepo = crate::store::highlights_repo::HighlightsRepo::new(&db);
+        hrepo.upsert(&highlight("hl-me", "me", 500)).unwrap();
+        hrepo.upsert(&highlight("hl-kid", "kid", 500)).unwrap();
+
+        let backup = serde_json::json!({
+            "version": 3,
+            "data": { "highlights": { "highlights_book_a": [
+                highlight("hl-me", "someone", 100),
+                highlight("hl-kid", "me", 900)
+            ] } }
+        });
+        let report = import_aidu_data(&db, &backup, "me").unwrap();
+        assert_eq!(report["imported_highlights"], 0, "{report}");
+        assert_eq!(report["failed_highlights"], 2, "{report}");
+        assert_eq!(hrepo.get("me", "hl-me").unwrap().updated_at, 500);
+        assert_eq!(hrepo.get("kid", "hl-kid").unwrap().updated_at, 500);
+        assert!(hrepo.get("me", "hl-kid").is_none(), "不能抢走别的账户的行");
+    }
+
+    #[test]
+    fn p0_import_reading_old_package_does_not_rollback_newer_local() {
+        let db = temp_db();
+        let repo = crate::store::reading_repo::ReadingRepo::new(&db);
+        let local = crate::store::reading_repo::ReadingState {
+            user_id: "me".into(),
+            book_key: "book-a".into(),
+            chapter: 2,
+            position_ms: 1500,
+            bookmarks: Default::default(),
+            verified: Default::default(),
+            time_spent_ms: 60000,
+            position_updated_at: 5000,
+            last_opened_at: 5000,
+        };
+        repo.upsert(&local).unwrap();
+
+        let old_backup = serde_json::json!({
+            "version": 3,
+            "data": { "reading_state": { "reading_state_book-a": {
+                "chapter": 0, "position_ms": 0, "verified": {}, "time_spent_ms": 0
+            } } }
+        });
+        import_aidu_data(&db, &old_backup, "me").unwrap();
+        let got = repo.get("me", "book-a").unwrap();
+        assert_eq!(
+            (got.chapter, got.position_ms),
+            (2, 1500),
+            "旧包不能回滚位置"
+        );
+        assert_eq!(got.time_spent_ms, 60000);
+
+        let new_backup = serde_json::json!({
+            "version": 3,
+            "data": { "reading_state": { "reading_state_book-a": {
+                "chapter": 3, "position_ms": 3000, "verified": {}, "time_spent_ms": 90000,
+                "position_updated_at": 9000, "last_opened_at": 9000
+            } } }
+        });
+        import_aidu_data(&db, &new_backup, "me").unwrap();
+        let got = repo.get("me", "book-a").unwrap();
+        assert_eq!(
+            (got.chapter, got.position_ms),
+            (3, 3000),
+            "新包应按时间合并"
+        );
+        assert_eq!(got.time_spent_ms, 90000);
     }
 
     #[test]

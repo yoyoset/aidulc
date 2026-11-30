@@ -1,0 +1,27 @@
+{
+  "ok": true,
+  "data": {
+    "applied": {
+      "reading": 1,
+      "sessions": 1,
+      "vocab": 1,
+      "highlights": 0,
+      "vocab_deletes": 0,
+      "highlight_deletes": 0
+    },
+    "rejected": {
+      "vocab": 0,
+      "highlights": 1,
+      "errors": []
+    },
+    "results": [
+      { "client_id": "r-1", "status": "accepted" },
+      { "client_id": "s-1", "status": "accepted" },
+      { "client_id": "v-1", "status": "accepted" },
+      { "client_id": "h-1", "status": "rejected", "code": "STALE", "message": "墓碑或更旧数据" }
+    ],
+    "next_since": 1764547200000,
+    "has_more": true,
+    "server_time": 1764547200000
+  }
+}

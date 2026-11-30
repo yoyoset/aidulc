@@ -133,6 +133,16 @@ impl<'a> HighlightsRepo<'a> {
         h
     }
 
+    /// 按主键查任意账户的笔记。只给导入冲突检测用：id 全局唯一，不能让
+    /// 单用户包把另一个账户同 id 的行覆盖掉（P0-1）。
+    pub fn get_any(&self, id: &str) -> Option<Highlight> {
+        let conn = self.db.conn.lock_or_recover();
+        let sql = format!("SELECT {COLS} FROM highlights WHERE id = ?1");
+        let h = conn.query_row(&sql, params![id], Self::row).ok();
+        drop(conn);
+        h
+    }
+
     pub fn upsert(&self, h: &Highlight) -> Result<(), String> {
         let conn = self.db.conn.lock_or_recover();
         conn.execute(

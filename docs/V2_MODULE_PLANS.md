@@ -342,9 +342,9 @@ flowchart LR
 
 | WP | 交付行为 | 文件/函数 | 契约/数据 | 测试 | 开关/回滚 |
 |---|---|---|---|---|---|
-| **P0-0a** | 契约注册表与统一约定 | `contracts/api_v1.schema.json`、`contracts/api_v2_sync.schema.json`、新增 `contracts/api_v2_library.schema.json` 的 `$defs` 骨架；`docs/V2_MODULE_PLANS.md` | 固定成功/错误/逐项结果/分页/幂等模板；`api_v2_library` 先放 `error`、`batchTagRequest`、`storageResponse` 定义 | `node` schema 语法校验；`sync_schema.ps1 -Verify` | 纯文档/schema；可单独回退 |
-| **P0-0b** | F29、schema gate、规模基线收口 | `scripts/check.ps1`、`scripts/sync_schema.ps1`、`scripts/file_size_baseline.json`、`ipc/registry.rs` | 新契约必须进 `sync_schema`；F29 路径检查；clippy/file/fn 基线只降 | `.\scripts\check.ps1`；`cargo test --release -p aidulc -- --test-threads=1` | 门禁改动可回退；不调高基线 |
-| **P0-0c** | golden fixtures 与双向契约测试 | `contracts/fixtures/`、`src-tauri/src/server/tests/`、`reader/tests/` | 同步部分失败、分页、墓碑拒绝、隐藏资源 404、批量标签幂等各一组 fixture | server 契约测试；vitest；`sync_schema.ps1 -Verify` | 测试夹具可单独回退 |
+| **P0-0a** | 契约注册表与统一约定 | `contracts/README.md`；`contracts/api_v1.schema.json`、`contracts/api_v2_sync.schema.json`、新增 `contracts/api_v2_library.schema.json`；`docs/V2_MODULE_PLANS.md` | 固定成功/错误/逐项结果/分页/幂等模板；`api_v2_sync` 加 `syncItemResult/entityCursors`；`api_v2_library` 放 `batchTagRequest/batchTagResponse/storageResponse/deleteResponse` | `node scripts\check_contracts.mjs`；`sync_schema.ps1 -Verify` | 纯文档/schema；可单独回退 |
+| **P0-0b** | F29、schema gate、规模基线收口 | `scripts/check.ps1`、`scripts/sync_schema.ps1`、新增 `scripts/check_contracts.mjs`、`scripts/file_size_baseline.json`、`ipc/registry.rs` | 侧车 schema（bookpack/job/progress）必须进 `sync_schema`；所有 `contracts/*.schema.json` 必须可解析；F29 路径检查；clippy/file/fn 基线只降 | `node scripts\check_contracts.mjs`；`.\scripts\check.ps1`；`cargo test --release -p aidulc -- --test-threads=1` | 门禁改动可回退；不调高基线 |
+| **P0-0c** | golden fixtures 与双向契约测试 | `contracts/fixtures/v2_sync_partial.json`、`v2_library_batch_tags.json`、`v2_library_storage.json`、`scripts/check_contracts.mjs`、`src-tauri/src/server/tests/`、`reader/tests/` | 同步部分失败、分页、墓碑拒绝、隐藏资源 404、批量标签幂等各一组 fixture | `node scripts\check_contracts.mjs`；server 契约测试；vitest | 测试夹具可单独回退 |
 
 - **风险/回滚**：schema 骨架过早固化会限制 P2；只固化错误/分页/幂等，不固化业务字段。回滚只删新增文件/测试，不影响运行时代码。
 - **DoD**：每个模块卡都有 Provider/Consumer；所有对外 API/事件都能在契约矩阵里查到；`check.ps1` 的 schema/F29/规模项可跑；每个新 API 有 golden fixture。
@@ -372,8 +372,8 @@ flowchart LR
 
 | WP | 交付行为 | 文件/函数 | 契约/数据 | 测试 | 开关/回滚 |
 |---|---|---|---|---|---|
-| **P0-1a** | 导出按当前用户隔离 | `application/transfer_service.rs::export_aidu_data`、`export_aidu_data_scoped`；`store/highlights_repo.rs` 增加按用户读取 | 只导出 `user_id` 匹配的 highlights；`reading_state` 增加 `position_updated_at/last_opened_at` 可选键；文件版本仍为 3 | 双账户导出：A 包无 B 摘录；`reading_state` 含时间字段 | 纯导出逻辑；可回退；旧包仍可读 |
-| **P0-1b** | 导入目标账户与 LWW | `application/transfer_service.rs::import_aidu_data`；新增 `import_highlights`；`store/reading_repo.rs::merge_client_state`；`server/dispatch_system.rs::handle_transfer_import`；`server/media.rs::import_transfer`；`ipc::commands::transfer_import` | 所有 highlights 改写为目标 `user_id`；阅读用 `merge_client_state`；摘录按 `updated_at` LWW；旧包无时间键默认不覆盖；忽略请求体 `userId` | 双账户导入闭环；旧备份不回滚；旧包缺时间键；摘录抽样字段一致；invoke/HTTP 行为一致 | 默认只允许 admin；可回退代码；原包先备份 |
+| **P0-1a** | 导出按当前用户隔离 | `application/transfer_service.rs::export_aidu_data`、`export_aidu_data_scoped`；复用 `store/highlights_repo.rs::list_by_user` | 只导出 `user_id` 匹配的 highlights；`reading_state` 增加 `position_updated_at/last_opened_at` 可选键；文件版本仍为 3 | 双账户导出：A 包无 B 摘录；`reading_state` 含时间字段 | 纯导出逻辑；可回退；旧包仍可读 |
+| **P0-1b** | 导入目标账户与 LWW | `application/transfer_service.rs::import_aidu_data`（内联摘录导入）；`store/highlights_repo.rs::get_any`；`store/reading_repo.rs::merge_client_state`；`server/dispatch_system.rs::handle_transfer_import`；`server/media.rs::import_transfer`；`ipc::commands::transfer_import` | 所有 highlights 改写为目标 `user_id`；同 id 跨账户冲突跳过；阅读用 `merge_client_state`；摘录按 `updated_at` LWW；旧包无时间键默认不覆盖；忽略请求体 `userId`；服务端缺省落到当前登录账户 | 双账户导入闭环；旧备份不回滚；旧包缺时间键；摘录抽样字段一致；invoke/HTTP 行为一致 | 默认只允许 admin；可回退代码；原包先备份 |
 | **P0-1c** | 旧混合包演练与 UI 确认 | `reader/views/admin/data_section.js`、`reader/ipc/bridge.js`、`docs/SMOKE_NEW_USER.md` | UI 明确目标账户、覆盖范围、保留项；旧混合包二次确认 | 迁移演练：备份→导入→计数/抽样→恢复；UI 文案检查 | 功能默认关；失败保留原包 |
 
 - **风险/回滚**：历史混合包内容不可逆；先备份原包与 DB。语义修复不改 schema，可单独回退代码。

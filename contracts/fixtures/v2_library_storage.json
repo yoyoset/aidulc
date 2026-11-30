@@ -1,0 +1,20 @@
+{
+  "ok": true,
+  "data": {
+    "total_bytes": 2000000000000,
+    "free_bytes": 800000000000,
+    "used_bytes": 1200000000000,
+    "capacity_known": true,
+    "scan_errors": [],
+    "classes": [
+      { "name": "pack", "bytes": 900000000000, "files": 1200, "known": true },
+      { "name": "transcode", "bytes": 200000000000, "files": 300, "known": true },
+      { "name": "temp", "bytes": 0, "files": 0, "known": true },
+      { "name": "database", "bytes": 50000000, "files": 1, "known": true },
+      { "name": "orphan", "bytes": 0, "files": 0, "known": true }
+    ],
+    "books": [
+      { "id": "b-1", "bytes": 46000000, "known": true }
+    ]
+  }
+}

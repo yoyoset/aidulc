@@ -1,0 +1,10 @@
+{
+  "ok": true,
+  "data": {
+    "updated": 2,
+    "visible_impact": [
+      { "tag": "grade-7", "affected_accounts": 1 }
+    ],
+    "rejected": []
+  }
+}

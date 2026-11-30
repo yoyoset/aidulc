@@ -30,7 +30,7 @@ pub fn try_dispatch(
         "wizard_finish" => Some(handle_wizard_finish(state)),
         "wizard_reset" => Some(handle_wizard_reset(state)),
         "transfer_export" => Some(handle_transfer_export(state, args, user)),
-        "transfer_import" => Some(handle_transfer_import(state, args)),
+        "transfer_import" => Some(handle_transfer_import(state, args, user)),
         _ => None,
     }
 }
@@ -218,12 +218,17 @@ fn handle_transfer_export(
     }
 }
 
-fn handle_transfer_import(state: &ServerState, args: &Value) -> Result<Value, String> {
+fn handle_transfer_import(
+    state: &ServerState,
+    args: &Value,
+    current_user: &str,
+) -> Result<Value, String> {
     let backup = args.get("backup").ok_or("缺少 backup")?;
-    // 导入是管理员动作: 可显式指定落到哪个账户 (默认导入到管理员自己名下)。
+    // 导入是管理员动作: 可显式指定落到哪个账户；缺省落到当前登录账户，
+    // 不再用 legacy DEFAULT_USER_ID（2.0 的账户是 u-*，me 可能不存在）。
     let target = arg_str(args, "targetUserId", "");
     let target = if target.is_empty() {
-        store::users_repo::DEFAULT_USER_ID.to_string()
+        current_user.to_string()
     } else {
         target
     };

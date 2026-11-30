@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aidulc.local/contracts/api_v2_library.schema.json",
+  "title": "Aidulc 2.0 管理书库契约: 批量标签 / 存储 / 删除",
+  "description": "P2-6/P2-7 的 admin-only 契约。身份来自会话; 请求体里的 user_id 一律忽略。",
+  "$defs": {
+    "error": {
+      "$ref": "api_v1.schema.json#/$defs/error"
+    },
+    "batchTagOperation": {
+      "enum": ["add", "remove", "replace"]
+    },
+    "batchTagRequest": {
+      "type": "object",
+      "required": ["operation_id", "book_ids", "operation", "tags"],
+      "properties": {
+        "operation_id": {
+          "type": "string",
+          "description": "同一批操作重放时复用; 服务端按它幂等。"
+        },
+        "book_ids": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" }
+        },
+        "operation": { "$ref": "#/$defs/batchTagOperation" },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "batchTagResponse": {
+      "type": "object",
+      "required": ["ok", "data"],
+      "properties": {
+        "ok": { "const": true },
+        "data": {
+          "type": "object",
+          "required": ["updated", "visible_impact"],
+          "properties": {
+            "updated": { "type": "integer", "minimum": 0 },
+            "visible_impact": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["tag", "affected_accounts"],
+                "properties": {
+                  "tag": { "type": "string" },
+                  "affected_accounts": { "type": "integer", "minimum": 0 }
+                }
+              }
+            },
+            "rejected": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["id", "reason"],
+                "properties": {
+                  "id": { "type": "string" },
+                  "reason": { "type": "string" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "bookTag": {
+      "type": "object",
+      "required": ["tag", "count"],
+      "properties": {
+        "tag": { "type": "string" },
+        "count": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "bookTagsResponse": {
+      "type": "object",
+      "required": ["ok", "data"],
+      "properties": {
+        "ok": { "const": true },
+        "data": {
+          "type": "object",
+          "required": ["tags"],
+          "properties": {
+            "tags": { "type": "array", "items": { "$ref": "#/$defs/bookTag" } }
+          }
+        }
+      }
+    },
+    "storageClass": {
+      "type": "object",
+      "required": ["name", "bytes", "files", "known"],
+      "properties": {
+        "name": { "enum": ["pack", "transcode", "temp", "database", "orphan"] },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "files": { "type": "integer", "minimum": 0 },
+        "known": { "type": "boolean" }
+      }
+    },
+    "storageResponse": {
+      "type": "object",
+      "required": ["ok", "data"],
+      "properties": {
+        "ok": { "const": true },
+        "data": {
+          "type": "object",
+          "required": ["total_bytes", "free_bytes", "used_bytes", "capacity_known", "scan_errors", "classes"],
+          "properties": {
+            "total_bytes": { "type": "integer", "minimum": 0 },
+            "free_bytes": { "type": "integer", "minimum": 0 },
+            "used_bytes": { "type": "integer", "minimum": 0 },
+            "capacity_known": { "type": "boolean" },
+            "scan_errors": {
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "classes": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/storageClass" }
+            },
+            "books": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["id", "bytes", "known"],
+                "properties": {
+                  "id": { "type": "string" },
+                  "bytes": { "type": "integer", "minimum": 0 },
+                  "known": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "deleteResponse": {
+      "type": "object",
+      "required": ["ok", "data"],
+      "properties": {
+        "ok": { "const": true },
+        "data": {
+          "type": "object",
+          "required": ["deleted", "files_removed", "files_failed", "highlights_kept", "vocab_kept"],
+          "properties": {
+            "deleted": { "type": "boolean" },
+            "files_removed": { "type": "integer", "minimum": 0 },
+            "files_failed": { "type": "integer", "minimum": 0 },
+            "highlights_kept": { "type": "integer", "minimum": 0 },
+            "vocab_kept": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    }
+  },
+  "oneOf": [
+    { "$ref": "#/$defs/batchTagRequest" },
+    { "$ref": "#/$defs/batchTagResponse" },
+    { "$ref": "#/$defs/bookTagsResponse" },
+    { "$ref": "#/$defs/storageResponse" },
+    { "$ref": "#/$defs/deleteResponse" }
+  ]
+}

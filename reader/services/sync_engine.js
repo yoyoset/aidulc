@@ -11,6 +11,7 @@
   'use strict';
 
   const CURSOR_KEY = 'sync:cursor';
+  const LAST_KEY = 'sync:last';
   const state = {
     pending: 0,
     online: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
@@ -41,6 +42,22 @@
     if (!global.AiduOffline) return;
     state.pending = await AiduOffline.outboxCount();
     emit();
+  }
+
+  async function loadLast() {
+    if (!global.AiduOffline) return;
+    try {
+      const v = await AiduOffline.kvGet(LAST_KEY);
+      if (v) state.lastSync = Number(v) || 0;
+      emit();
+    } catch (_) { /* 持久化失败不影响当前状态 */ }
+  }
+
+  async function markSynced() {
+    state.lastSync = Date.now();
+    if (global.AiduOffline) {
+      try { await AiduOffline.kvSet(LAST_KEY, state.lastSync); } catch (_) { /* 忽略 */ }
+    }
   }
 
   function storeAvailable() {
@@ -137,7 +154,7 @@
         state.lastError = '服务端未返回逐项结果，已保留 Outbox 待升级';
       }
       state.online = true;
-      state.lastSync = Date.now();
+      await markSynced();
       state.pending = await AiduOffline.outboxCount();
       emit();
       return res;
@@ -207,7 +224,7 @@
     await AiduOffline.saveMirror(uid, 'reading', reading);
     const next = c && c.nextCursor ? c.nextCursor(cursors, d) : cursors;
     await AiduOffline.kvSet(CURSOR_KEY + ':' + uid, next);
-    state.lastSync = Date.now();
+    await markSynced();
     state.online = true;
     state.lastError = '';
     emit();
@@ -224,6 +241,7 @@
     if (_started || !enabled()) return;
     _started = true;
     watchNetwork();
+    loadLast();
     refreshPending();
     syncNow().catch(() => {});
     _timer = setInterval(() => {

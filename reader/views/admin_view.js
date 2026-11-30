@@ -98,7 +98,7 @@
       if (usersPane && global.AdminUsersMgr) new AdminUsersMgr().render(usersPane);
       if (keysPane && global.AdminIngestMgr) new AdminIngestMgr().render(keysPane);
       if (devicesPane && global.AdminDevicesSection) new AdminDevicesSection().render(devicesPane);
-      if (admin && global.SettingsSyncTab) new SettingsSyncTab().render(syncPane);
+      if (admin && global.AiduConnectionPanel) new AiduConnectionPanel().render(syncPane);
       if (global.AdminDataSection) new AdminDataSection().render(syncPane, { scope });
       if (global.AdminAccountSection) new AdminAccountSection().render(accountPane, { scope });
     }

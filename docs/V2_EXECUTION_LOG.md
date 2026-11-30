@@ -238,4 +238,14 @@ scripts\sync_schema.ps1 -Verify
 - 边界：APK 只是 WebView 薄客户端，不内置 SQLite/备料/模型；不承诺原生后台同步/熄屏音频。
 - 未完成：P3-4 的阅读器布局/触控、听书/睡眠定时、iPhone Safari/PWA 与 Android Chrome 真机矩阵。
 
+## P0-3 连接状态面板（2026-11-30，服务端侧）
+
+- 新增 `reader/core/connection_status.js`：online/pending/error/lastSync 到展示语义的纯映射。
+- 新增 `reader/components/connection_panel.js`：地址、账户、待推、上次成功、错误；只读
+  `AiduSyncEngine`，监听 `aidulc:sync-state`，提供“立即同步/刷新状态”。
+- 服务端「我的 → 热备与迁移」不再渲染旧 `SettingsSyncTab`，改为连接面板 + 数据导入导出。
+- 顶栏同步图标改为消费 `AiduSyncEngine.summary()`，不再轮询旧 `AiduSyncService.status()`。
+- `sync_engine` 把 last success 持久化到 IndexedDB `sync:last`，冷启动可恢复。
+- 未完成：桌面 Prep Studio 的旧“同步与数据”tab 仍在，归 P0-4 原子删除。
+
 

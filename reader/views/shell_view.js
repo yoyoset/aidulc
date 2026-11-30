@@ -280,8 +280,8 @@
       // V6 (2026-08-09): 同步状态 —— L6 改成图标 + tooltip, 不用文字块 (离线↔已同步切换
       // 时右侧不因文字长度位移)。2026-11-29: 目标页随形态变化 —— 桌面前往设置同步区,
       // 服务端前往「我的 → 同步与备份」。
-      if (global.AiduSyncService && global.AiduUserService && (this._hasModule('settings') || this._hasModule('admin'))) {
-        const syncBtn = iconBtn('cloud_done', '背单词同步状态 · 点击进入同步设置');
+      if (global.AiduSyncEngine && global.AiduUserService && (this._hasModule('settings') || this._hasModule('admin'))) {
+        const syncBtn = iconBtn('cloud_done', '同步状态 · 点击进入连接设置');
         syncBtn.dataset.route = this._hasModule('settings') ? 'settings' : 'admin';
         syncBtn.classList.add('nav-sync');
         right.appendChild(syncBtn);
@@ -292,25 +292,18 @@
           if (this.router) this.router.navigate(this._hasModule('settings') ? 'settings' : 'admin');
         };
         const refreshSync = () => {
-          AiduSyncService.status().then((res) => {
-            if (!res.ok || !res.data) return;
-            const d = res.data;
-            const iconEl = syncBtn.querySelector && syncBtn.querySelector('.icon-msr');
-            const syncIcon = (name, cls, tip) => {
-              if (iconEl) iconEl.textContent = name;
-              syncBtn.className = 'app-nav-icon nav-sync nav-sync-' + cls;
-              syncBtn.title = tip;
-            };
-            if (d.status === 'synced') syncIcon('cloud_done', 'synced', '已同步');
-            else if (d.status === 'pending') syncIcon('cloud_upload', 'pending', d.pending_count + ' 条待推');
-            else if (d.status === 'offline') syncIcon('cloud_off', 'offline', '离线');
-            else if (d.status === 'failed') syncIcon('cloud_off', 'failed', '同步失败');
-            else syncIcon('cloud_queue', 'unconfigured', '同步未连接');
-          });
+          const s = AiduSyncEngine.summary();
+          const d = global.AiduConnectionStatus
+            ? AiduConnectionStatus.describe(s)
+            : { icon: 'cloud_queue', label: '同步', state: 'unconfigured' };
+          const iconEl = syncBtn.querySelector && syncBtn.querySelector('.icon-msr');
+          if (iconEl) iconEl.textContent = d.icon;
+          syncBtn.className = 'app-nav-icon nav-sync nav-sync-' + d.state;
+          syncBtn.title = d.label + (d.pending ? ' · ' + d.pending + ' 条待推' : '') + ' · 点击进入连接设置';
         };
         refreshSync();
-        setInterval(refreshSync, 30000).unref?.();
         if (typeof window.addEventListener === 'function') {
+          window.addEventListener('aidulc:sync-state', refreshSync);
           window.addEventListener('aidulc:user-changed', () => setTimeout(refreshSync, 50));
         }
       }

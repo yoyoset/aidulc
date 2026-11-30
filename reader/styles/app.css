@@ -1506,3 +1506,27 @@ body.auth-mode { overflow: auto; }
 .admin-key .admin-user-name { font-size: var(--md-sys-font-size-title-s); }
 .admin-key .admin-user-meta { flex: 1; min-width: 180px; }
 .admin-lang-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+/* P0-3: 主库连接状态（地址/账户/待推/上次成功/错误） */
+.connection-panel {
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-radius-md);
+  padding: var(--md-sys-space-4);
+  margin-bottom: var(--md-sys-space-4);
+  background: var(--md-sys-color-surface-container-low);
+}
+.connection-main {
+  display: flex;
+  align-items: center;
+  gap: var(--md-sys-space-3);
+  margin: var(--md-sys-space-3) 0;
+}
+.connection-icon {
+  font-size: 28px;
+  color: var(--md-sys-color-primary);
+}
+.connection-main[data-state="pending"] .connection-icon { color: var(--md-sys-color-warning); }
+.connection-main[data-state="failed"] .connection-icon,
+.connection-main[data-state="offline"] .connection-icon { color: var(--md-sys-color-error); }
+.connection-main[data-state="synced"] .connection-icon { color: var(--md-sys-color-success); }
+.connection-label { font-weight: 600; }

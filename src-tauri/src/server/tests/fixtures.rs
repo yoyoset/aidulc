@@ -2,6 +2,26 @@
 
 use super::*;
 
+/// 用户名 + 口令登录, 返回 (Cookie, Bearer Token)。放 fixtures 供多个测试文件共用。
+pub(super) async fn login_password(
+    app: Router,
+    username: &str,
+    password: &str,
+) -> (String, String) {
+    let (st, body, headers) = call(
+        app,
+        Method::POST,
+        "/api/v1/auth/login",
+        json!({ "username": username, "password": password }),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "登录失败: {body}");
+    let token = body["data"]["token"].as_str().unwrap().to_string();
+    (cookie_from(&headers), token)
+}
+
 pub(super) fn insert_edition(state: &Arc<ServerState>, id: &str, pack: &std::path::Path) {
     let now = crate::store::now_ms_for_store();
     crate::store::editions_repo::EditionsRepo::new(&state.db)
@@ -29,6 +49,11 @@ pub(super) fn insert_edition(state: &Arc<ServerState>, id: &str, pack: &std::pat
             tags: Vec::new(),
             author: String::new(),
             pack_size_bytes: 0,
+            cover_file: None,
+            sentence_count: None,
+            audio_seconds: None,
+            aac_status: None,
+            meta_updated_at: None,
         })
         .unwrap();
 }

@@ -292,6 +292,11 @@ mod tests {
             tags: Vec::new(),
             author: String::new(),
             pack_size_bytes: 0,
+            cover_file: None,
+            sentence_count: None,
+            audio_seconds: None,
+            aac_status: None,
+            meta_updated_at: None,
         };
         EditionsRepo::new(db).upsert(&edition).unwrap();
     }

@@ -393,6 +393,11 @@ mod tests {
                 tags: Vec::new(),
                 author: String::new(),
                 pack_size_bytes: 0,
+                cover_file: None,
+                sentence_count: None,
+                audio_seconds: None,
+                aac_status: None,
+                meta_updated_at: None,
             })
             .unwrap();
         let c = db.conn.lock().unwrap();
@@ -536,6 +541,11 @@ mod tests {
                 tags: Vec::new(),
                 author: String::new(),
                 pack_size_bytes: 0,
+                cover_file: None,
+                sentence_count: None,
+                audio_seconds: None,
+                aac_status: None,
+                meta_updated_at: None,
             })
             .unwrap();
         }

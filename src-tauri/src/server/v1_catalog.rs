@@ -58,20 +58,8 @@ pub fn book_visible(e: &Edition, languages: &[String], allowed_tags: &[String]) 
 }
 
 fn catalog_entry(state: &ServerState, e: &Edition, user_id: &str) -> Value {
-    use crate::application::catalog_service::{aac_state, catalog_dto, CatalogMeta};
-    let pack = Path::new(&e.pack_dir);
-    let bp = pack.join("bookpack.json");
-    let mut meta = CatalogMeta::default();
-    meta.cover_file = crate::application::library_service::read_bookpack_cover(&bp);
-    if let Ok(text) = std::fs::read_to_string(&bp) {
-        let (sentences, audio_seconds) =
-            crate::application::library_service::parse_bookpack_counts(&text);
-        meta.sentence_count = Some(sentences);
-        meta.audio_seconds = Some(audio_seconds);
-    }
-    if pack.join("audio").is_dir() {
-        meta.aac_status = Some(aac_state(e, &state.paths.data_dir, state.audio_aac).to_string());
-    }
+    use crate::application::catalog_service::{catalog_dto, resolve_meta};
+    let meta = resolve_meta(&state.db, &state.paths.data_dir, state.audio_aac, e);
     let reading = ReadingRepo::new(&state.db).get(user_id, &e.id);
     catalog_dto(e, reading.as_ref(), meta)
 }

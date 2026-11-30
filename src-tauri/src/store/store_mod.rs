@@ -1561,8 +1561,26 @@ impl Db {
         if version < 41 {
             migrate_v41(&conn)?;
         }
+        // v42 (P2-2b, 2026-12-01): catalog 元数据物化。列表不再为每本书读整本
+        // bookpack.json (N+1); 缺列时由 catalog 首次访问回填 (幂等)。
+        if version < 42 {
+            migrate_v42_catalog_meta(&conn)?;
+        }
         Ok(())
     }
+}
+
+fn migrate_v42_catalog_meta(conn: &Connection) -> Result<(), String> {
+    add_column(conn, "editions", "cover_file", "TEXT")?;
+    add_column(conn, "editions", "sentence_count", "INTEGER")?;
+    add_column(conn, "editions", "audio_seconds", "INTEGER")?;
+    add_column(conn, "editions", "aac_status", "TEXT")?;
+    add_column(conn, "editions", "meta_updated_at", "INTEGER")?;
+    conn.execute_batch(
+        "INSERT INTO schema_migrations (version, applied_at) VALUES (42, strftime('%s','now')*1000);",
+    )
+    .map_err(|e| format!("迁移 v42 失败: {e}"))?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -2547,7 +2565,17 @@ mod tests {
                     r.get(0)
                 })
                 .unwrap();
-            assert_eq!(version, 41);
+            assert_eq!(version, 42);
+            // v42: catalog 物化列存在 (回填幂等, 缺文件不影响升级)
+            for col in [
+                "cover_file",
+                "sentence_count",
+                "audio_seconds",
+                "aac_status",
+                "meta_updated_at",
+            ] {
+                assert!(has_column(&conn, "editions", col), "缺列 {col}");
+            }
             // 账户化: 存量 me 变管理员; 用户名唯一
             let (username, role, langs): (String, String, String) = conn
                 .query_row(

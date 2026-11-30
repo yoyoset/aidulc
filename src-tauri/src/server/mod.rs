@@ -25,7 +25,7 @@ use axum::{
         sse::{Event, KeepAlive, Sse},
         IntoResponse,
     },
-    routing::{get, post, put},
+    routing::{get, post},
     Json, Router,
 };
 use serde_json::{json, Value};
@@ -232,7 +232,7 @@ pub fn build_router(state: Arc<ServerState>, reader_dir: PathBuf) -> Router {
         )
         .route(
             "/api/v1/admin/books/:id",
-            axum::routing::patch(v1_admin_books::update_book),
+            axum::routing::get(v1_admin_books::get_book_admin).patch(v1_admin_books::update_book),
         )
         .route(
             "/api/v1/admin/book-tags",
@@ -252,7 +252,8 @@ pub fn build_router(state: Arc<ServerState>, reader_dir: PathBuf) -> Router {
         .route("/api/v1/books", get(v1_books::list_books))
         .route(
             "/api/v1/books/:id",
-            put(v1_books::put_book)
+            get(v1_books::get_book)
+                .put(v1_books::put_book)
                 .delete(v1_books::delete_book)
                 .layer(DefaultBodyLimit::max(1024 * 1024 * 1024)),
         )

@@ -106,6 +106,45 @@ pub async fn batch_book_tags(
     }
 }
 
+/// `GET /api/v1/admin/books/:id` —— 管理端单书详情 (P2-2c)。
+/// 管理员视角可见全部; 返回 catalog DTO + `origin_id` (排障/推书幂等对照用),
+/// 仍不下发 `pack_dir` 等服务器内部路径。
+pub async fn get_book_admin(
+    State(state): State<Arc<ServerState>>,
+    Extension(p): Extension<Principal>,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    if let Some(r) = require_admin(&p) {
+        return r;
+    }
+    let Some(user_id) = p.user_id.as_deref() else {
+        return err(StatusCode::FORBIDDEN, "FORBIDDEN", "需要管理员账户");
+    };
+    let Some(viewer) =
+        crate::application::catalog_service::Viewer::for_management(&state.db, user_id)
+    else {
+        return err(StatusCode::NOT_FOUND, "NOT_FOUND", "书包不存在");
+    };
+    let Some(e) = crate::store::editions_repo::EditionsRepo::new(&state.db).get(&id) else {
+        return err(StatusCode::NOT_FOUND, "NOT_FOUND", "书包不存在");
+    };
+    if !viewer.can_view(&e) {
+        return err(StatusCode::NOT_FOUND, "NOT_FOUND", "书包不存在");
+    }
+    let meta = crate::application::catalog_service::resolve_meta(
+        &state.db,
+        &state.paths.data_dir,
+        state.audio_aac,
+        &e,
+    );
+    // 管理端看的是书目资产, 不带某个读者的进度 (进度是 per-user, 不在这里猜)。
+    let mut dto = crate::application::catalog_service::catalog_dto(&e, None, meta);
+    if let Some(obj) = dto.as_object_mut() {
+        obj.insert("origin_id".into(), json!(e.origin_id));
+    }
+    (StatusCode::OK, Json(json!({ "ok": true, "data": dto }))).into_response()
+}
+
 pub async fn update_book(
     State(state): State<Arc<ServerState>>,
     Extension(p): Extension<Principal>,

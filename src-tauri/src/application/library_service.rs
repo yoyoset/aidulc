@@ -202,6 +202,11 @@ pub fn register_book(
         tags: Vec::new(),
         author: String::new(),
         pack_size_bytes: 0,
+        cover_file: None,
+        sentence_count: None,
+        audio_seconds: None,
+        aac_status: None,
+        meta_updated_at: None,
     };
     if repo.upsert(&edition).is_err() {
         return None;

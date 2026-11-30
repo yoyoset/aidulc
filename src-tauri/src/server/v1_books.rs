@@ -59,6 +59,37 @@ fn safe_origin(origin: &str) -> Option<String> {
     }
 }
 
+/// `GET /api/v1/books/:id` —— 单本书详情 (P2-2c)。不返回完整 bookpack, 不含内部字段;
+/// 不可见/不存在统一 404 (与 catalog/bundle 同一可见性策略)。
+pub async fn get_book(
+    State(state): State<Arc<ServerState>>,
+    Extension(p): Extension<Principal>,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    let Ok(user_id) = p.require_user() else {
+        return v1_error(StatusCode::FORBIDDEN, "FORBIDDEN", "推书密钥不能读详情");
+    };
+    let Some(e) = crate::application::catalog_service::visible_edition(&state.db, user_id, &id)
+    else {
+        return v1_error(StatusCode::NOT_FOUND, "NOT_FOUND", "书包不存在");
+    };
+    let meta = crate::application::catalog_service::resolve_meta(
+        &state.db,
+        &state.paths.data_dir,
+        state.audio_aac,
+        &e,
+    );
+    let reading = crate::store::reading_repo::ReadingRepo::new(&state.db).get(user_id, &id);
+    (
+        StatusCode::OK,
+        Json(json!({
+            "ok": true,
+            "data": crate::application::catalog_service::catalog_dto(&e, reading.as_ref(), meta),
+        })),
+    )
+        .into_response()
+}
+
 pub async fn put_book(
     State(state): State<Arc<ServerState>>,
     Extension(principal): Extension<Principal>,

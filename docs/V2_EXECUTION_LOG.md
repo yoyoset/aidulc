@@ -419,3 +419,15 @@ scripts\sync_schema.ps1 -Verify
 - 验证：`_smoke_views` / `_smoke_no_silent` exit 0；P3 基线 0 阻断；full `check.ps1` 全 PASS。
 - 未完成：离线 manifest v2 的 hash/staging 状态机与按 user 命名空间仍是 P2-5 剩余；
   管理台批量标签的 UI 自动化（真实浏览器点选）未纳入 P3 fixture。
+
+## P2-2b / P2-2c catalog 物化与详情 API（2026-12-01）
+
+- 迁移 v42：`editions` 新增 `cover_file/sentence_count/audio_seconds/aac_status/meta_updated_at`
+  （`add_column` 幂等，迁移测试断言版本 42 与五列存在）。
+- `EditionsRepo` 扩列 + `set_meta`；新增 `catalog_service::resolve_meta`：有物化列直接用，
+  没回填的首次解析一次 bookpack 并写回，稳态 catalog/library_list 不再逐本读整包。
+  AAC 状态不物化（随转码进度变化），每次按目录实时判定。
+- 新增 `GET /api/v1/books/:id`（读者可见性，隐藏 404，不含内部字段）与
+  `GET /api/v1/admin/books/:id`（admin-only，管理视角 + `origin_id`，仍不下发 `pack_dir`）。
+- 前端 `AiduLibraryService.detail` 接入：书详情抽屉优先取详情接口，失败回退列表条目。
+- 验证：`server::` **36 passed**（新增详情可见性/物化断言、隐藏书详情 404）；`store::` 108 passed。

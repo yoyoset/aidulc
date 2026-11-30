@@ -253,6 +253,11 @@ pub fn library_register(
         tags: Vec::new(),
         author: String::new(),
         pack_size_bytes: 0,
+        cover_file: None,
+        sentence_count: None,
+        audio_seconds: None,
+        aac_status: None,
+        meta_updated_at: None,
     };
     store::editions_repo::EditionsRepo::new(db.inner()).upsert(&edition)
 }
@@ -501,6 +506,11 @@ mod library_tests {
                 tags: Vec::new(),
                 author: String::new(),
                 pack_size_bytes: 0,
+                cover_file: None,
+                sentence_count: None,
+                audio_seconds: None,
+                aac_status: None,
+                meta_updated_at: None,
             })
             .unwrap();
         drop(db);

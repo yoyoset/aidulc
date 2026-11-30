@@ -17,6 +17,14 @@
         : AiduBridge.invoke('library_list', { kind: kind || null, userId: currentUser() });
     },
     open(id) { return AiduBridge.library.open(id); },
+    /** P2-2c: 单书详情 (服务端) / edition_lookup (桌面)。失败时调用方回退到列表条目。 */
+    detail(id) {
+      if (typeof window !== 'undefined' && window.__TAURI__) {
+        return AiduBridge.library.editionLookup(id).then((r) => (r && r.ok ? r : r));
+      }
+      if (!global.AiduAuth || !AiduAuth.request) return Promise.resolve({ ok: false, error: '无会话' });
+      return AiduAuth.request('/api/v1/books/' + encodeURIComponent(id));
+    },
     // K12 (2026-08-14): 老 edition 补封面 (只重跑封面抽取, 不重新备料整本书)
     backfillCover(editionId) { return AiduBridge.invoke('backfill_cover', { editionId }); },
     editionLookup(editionId) { return AiduBridge.library.editionLookup(editionId); },

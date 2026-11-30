@@ -34,6 +34,51 @@ pub fn dir_size(path: &std::path::Path) -> i64 {
         .sum()
 }
 
+/// P2-2b: catalog 列表的元数据解析。已物化 (`meta_updated_at` 非空) 就直接用列;
+/// 首次访问解析一次 bookpack 并写回, 之后稳态列表不再读整本包。
+/// AAC 状态不物化: 它会随转码进度变化, 每次按目录实时判定 (只 stat, 不读包)。
+pub fn resolve_meta(
+    db: &Db,
+    data_dir: &std::path::Path,
+    can_transcode: bool,
+    e: &Edition,
+) -> CatalogMeta {
+    let pack = std::path::Path::new(&e.pack_dir);
+    let mut meta = if e.meta_updated_at.is_some() {
+        CatalogMeta {
+            cover_file: e.cover_file.clone(),
+            sentence_count: e.sentence_count,
+            audio_seconds: e.audio_seconds,
+            aac_status: None,
+        }
+    } else {
+        let bp = pack.join("bookpack.json");
+        let cover = crate::application::library_service::read_bookpack_cover(&bp);
+        let counts = std::fs::read_to_string(&bp)
+            .ok()
+            .map(|text| crate::application::library_service::parse_bookpack_counts(&text));
+        let m = CatalogMeta {
+            cover_file: cover.clone(),
+            sentence_count: counts.map(|(s, _)| s),
+            audio_seconds: counts.map(|(_, a)| a),
+            aac_status: None,
+        };
+        // 回填失败只影响性能, 不影响本次响应。
+        let _ = EditionsRepo::new(db).set_meta(
+            &e.id,
+            m.cover_file.as_deref(),
+            m.sentence_count,
+            m.audio_seconds,
+            None,
+        );
+        m
+    };
+    if pack.join("audio").is_dir() {
+        meta.aac_status = Some(aac_state(e, data_dir, can_transcode).to_string());
+    }
+    meta
+}
+
 /// 读者可见性 (纯函数): 不涉及角色, 只看账户的语言白名单与标签白名单。
 pub fn reader_can_view(edition: &Edition, languages: &[String], allowed_tags: &[String]) -> bool {
     let lang_ok = languages.is_empty()
@@ -235,6 +280,11 @@ mod dto_tests {
             tags: vec!["kids".into()],
             author: "作者".into(),
             pack_size_bytes: 99,
+            cover_file: None,
+            sentence_count: None,
+            audio_seconds: None,
+            aac_status: None,
+            meta_updated_at: None,
         }
     }
 
@@ -308,6 +358,11 @@ mod tests {
             tags: Vec::new(),
             author: String::new(),
             pack_size_bytes: 0,
+            cover_file: None,
+            sentence_count: None,
+            audio_seconds: None,
+            aac_status: None,
+            meta_updated_at: None,
         };
         e.tags = tags.iter().map(|s| s.to_string()).collect();
         e

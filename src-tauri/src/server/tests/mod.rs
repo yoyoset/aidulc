@@ -9,7 +9,7 @@ use axum::http::{header, HeaderMap, Method, Request, StatusCode};
 use tower::ServiceExt;
 
 mod fixtures;
-use fixtures::insert_edition;
+use fixtures::{insert_edition, login_password};
 
 fn temp_state(name: &str, auth: Option<&str>) -> Arc<ServerState> {
     temp_state_with(name, auth, false)
@@ -412,6 +412,11 @@ async fn media_supports_range_without_loading_whole_file() {
             tags: Vec::new(),
             author: String::new(),
             pack_size_bytes: 0,
+            cover_file: None,
+            sentence_count: None,
+            audio_seconds: None,
+            aac_status: None,
+            meta_updated_at: None,
         })
         .unwrap();
     let app = router(&state);
@@ -591,3 +596,4 @@ async fn aac_cache_is_served_with_range() {
 mod push;
 mod v1_data;
 mod v2_accounts;
+mod v2_admin_books;

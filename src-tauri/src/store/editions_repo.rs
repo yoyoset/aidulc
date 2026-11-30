@@ -39,6 +39,18 @@ pub struct Edition {
     /// v41: 书包体积 (字节) —— 客户端点「离线下载」前预知大小。
     #[serde(default)]
     pub pack_size_bytes: i64,
+    /// v42 (P2-2b): catalog 物化元数据。None = 还没回填, 首次列表访问时解析一次
+    /// bookpack.json 后写回 (`meta_updated_at`), 之后列表不再 N+1 读包。
+    #[serde(default)]
+    pub cover_file: Option<String>,
+    #[serde(default)]
+    pub sentence_count: Option<i64>,
+    #[serde(default)]
+    pub audio_seconds: Option<i64>,
+    #[serde(default)]
+    pub aac_status: Option<String>,
+    #[serde(default)]
+    pub meta_updated_at: Option<i64>,
 }
 
 pub struct EditionsRepo<'a> {
@@ -53,7 +65,8 @@ impl<'a> EditionsRepo<'a> {
     const COLS: &'static str = "id, source_id, title, pack_dir, profile_id, status,
         chapter_count, failed_count, last_opened_at, source_language, target_language,
         llm_id, tts_id, nlp_id, created_at, updated_at, origin_id, content_sha256,
-        tags, author, pack_size_bytes";
+        tags, author, pack_size_bytes, cover_file, sentence_count, audio_seconds, aac_status,
+        meta_updated_at";
 
     fn row(r: &rusqlite::Row) -> rusqlite::Result<Edition> {
         let tags: String = r.get(18)?;
@@ -79,6 +92,11 @@ impl<'a> EditionsRepo<'a> {
             tags: serde_json::from_str(&tags).unwrap_or_default(),
             author: r.get(19)?,
             pack_size_bytes: r.get(20)?,
+            cover_file: r.get(21)?,
+            sentence_count: r.get(22)?,
+            audio_seconds: r.get(23)?,
+            aac_status: r.get(24)?,
+            meta_updated_at: r.get(25)?,
         })
     }
 
@@ -87,8 +105,8 @@ impl<'a> EditionsRepo<'a> {
         conn.execute(
             "INSERT INTO editions (id,source_id,title,pack_dir,profile_id,status,chapter_count,failed_count,
                 last_opened_at,source_language,target_language,llm_id,tts_id,nlp_id,created_at,updated_at,origin_id,content_sha256,
-                tags,author,pack_size_bytes)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)
+                tags,author,pack_size_bytes,cover_file,sentence_count,audio_seconds,aac_status,meta_updated_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26)
              ON CONFLICT(id) DO UPDATE SET source_id=excluded.source_id,title=excluded.title,
                 pack_dir=excluded.pack_dir,profile_id=excluded.profile_id,status=excluded.status,
                 chapter_count=excluded.chapter_count,failed_count=excluded.failed_count,
@@ -96,13 +114,44 @@ impl<'a> EditionsRepo<'a> {
                 llm_id=excluded.llm_id,tts_id=excluded.tts_id,nlp_id=excluded.nlp_id,
                 origin_id=excluded.origin_id,content_sha256=excluded.content_sha256,
                 tags=excluded.tags,author=excluded.author,pack_size_bytes=excluded.pack_size_bytes,
+                cover_file=excluded.cover_file,sentence_count=excluded.sentence_count,
+                audio_seconds=excluded.audio_seconds,aac_status=excluded.aac_status,
+                meta_updated_at=excluded.meta_updated_at,
                 updated_at=excluded.updated_at",
             params![e.id,e.source_id,e.title,e.pack_dir,e.profile_id,e.status,e.chapter_count,e.failed_count,
                 e.last_opened_at,e.source_language,e.target_language,e.llm_id,e.tts_id,e.nlp_id,e.created_at,e.updated_at,
                 e.origin_id,e.content_sha256,
                 serde_json::to_string(&e.tags).unwrap_or_else(|_| "[]".into()),
-                e.author,e.pack_size_bytes],
+                e.author,e.pack_size_bytes,
+                e.cover_file,e.sentence_count,e.audio_seconds,e.aac_status,e.meta_updated_at],
         ).map_err(|e| format!("写成品失败: {e}"))?;
+        Ok(())
+    }
+
+    /// v42 (P2-2b): 写回物化的 catalog 元数据 (cover/句数/音频时长/AAC 状态)。
+    /// 由 catalog 列表首次访问回填, 之后列表不再解析 bookpack.json。
+    pub fn set_meta(
+        &self,
+        id: &str,
+        cover_file: Option<&str>,
+        sentence_count: Option<i64>,
+        audio_seconds: Option<i64>,
+        aac_status: Option<&str>,
+    ) -> Result<(), String> {
+        let conn = self.db.conn.lock_or_recover();
+        conn.execute(
+            "UPDATE editions SET cover_file=?1, sentence_count=?2, audio_seconds=?3,
+                aac_status=?4, meta_updated_at=?5 WHERE id=?6",
+            params![
+                cover_file,
+                sentence_count,
+                audio_seconds,
+                aac_status,
+                crate::store::now_ms_for_store(),
+                id
+            ],
+        )
+        .map_err(|e| format!("写 catalog 元数据失败: {e}"))?;
         Ok(())
     }
 

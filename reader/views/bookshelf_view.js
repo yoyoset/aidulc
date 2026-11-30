@@ -438,21 +438,28 @@
 
     _detail(book) {
       if (!global.AiduBookDetail) return;
-      const cached = this._offline.get(book.id) || null;
-      const eb = (global.AiduAudioFormat && AiduAudioFormat.canPlayOggOpus && !AiduAudioFormat.canPlayOggOpus()) ? 'aac' : 'opus';
-      global.AiduBookDetail.open(book, {
-        cached: cached,
-        offline: !!this._offlineMode,
-        onOpen: (b) => this._open(b),
-        onDownload: () => this._download(book, eb),
-        onRelease: async () => {
-          if (!global.AiduOffline) return;
-          await AiduOffline.bookRemove(book.id);
-          this._offline.delete(book.id);
-          if (global.AiduToast) AiduToast.show('已释放本机缓存', 'info');
-          this._renderList();
-        },
-      });
+      const openWith = (b) => {
+        const cached = this._offline.get(b.id) || null;
+        const eb = (global.AiduAudioFormat && AiduAudioFormat.canPlayOggOpus && !AiduAudioFormat.canPlayOggOpus()) ? 'aac' : 'opus';
+        global.AiduBookDetail.open(b, {
+          cached: cached,
+          offline: !!this._offlineMode,
+          onOpen: (x) => this._open(x),
+          onDownload: () => this._download(b, eb),
+          onRelease: async () => {
+            if (!global.AiduOffline) return;
+            await AiduOffline.bookRemove(b.id);
+            this._offline.delete(b.id);
+            if (global.AiduToast) AiduToast.show('已释放本机缓存', 'info');
+            this._renderList();
+          },
+        });
+      };
+      // 详情接口失败不阻塞: 列表条目已经带全部只读字段。
+      if (!AiduLibraryService.detail) { openWith(book); return; }
+      AiduLibraryService.detail(book.id)
+        .then((r) => openWith(r && r.ok && r.data ? Object.assign({}, book, r.data) : book))
+        .catch(() => openWith(book));
     }
 
     async _download(book, audio) {

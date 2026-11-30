@@ -81,23 +81,13 @@ pub(crate) fn edition_list_json(state: &ServerState, user_id: &str) -> Result<Va
     let eds = application::catalog_service::visible_editions(&state.db, user_id);
     let mut out = Vec::with_capacity(eds.len());
     for e in eds {
-        // P2-2a: 与 `/api/v1/catalog` 共用显式 DTO, 不再整行序列化 Edition。
-        let pd = std::path::Path::new(&e.pack_dir);
-        let bp = pd.join("bookpack.json");
-        let mut meta = application::catalog_service::CatalogMeta::default();
-        meta.cover_file = application::library_service::read_bookpack_cover(&bp);
-        if let Ok(text) = std::fs::read_to_string(&bp) {
-            let (sentences, audio_seconds) =
-                application::library_service::parse_bookpack_counts(&text);
-            meta.sentence_count = Some(sentences);
-            meta.audio_seconds = Some(audio_seconds);
-        }
-        if pd.join("audio").is_dir() {
-            meta.aac_status = Some(
-                application::catalog_service::aac_state(&e, &state.paths.data_dir, state.audio_aac)
-                    .to_string(),
-            );
-        }
+        // P2-2a/P2-2b: 与 `/api/v1/catalog` 共用显式 DTO 与物化元数据 (不再逐本读 bookpack)。
+        let meta = application::catalog_service::resolve_meta(
+            &state.db,
+            &state.paths.data_dir,
+            state.audio_aac,
+            &e,
+        );
         let reading = reading_repo.get(user_id, &e.id);
         out.push(application::catalog_service::catalog_dto(
             &e,

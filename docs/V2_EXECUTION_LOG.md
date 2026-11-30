@@ -386,3 +386,12 @@ scripts\sync_schema.ps1 -Verify
 - P3 基线复跑：全部视口横向溢出 0；阅读器 390×844 溢出 0、`<44px` 目标 **0**、底部工具条可见 52px；
   阅读器返回后 body 浮层残留 0。截图 `reader-390x844.png`、`bookshelf-390x844.png` 等已归档。
 - 未完成：P3-4 真机 (Android/iOS) 阅读器/听书/锁屏矩阵仍需设备签字；P2-5 离线 manifest v2 未做。
+
+## P2-5（部分）离线打开形状与释放清理（2026-12-01）
+
+- 新增 `AiduOffline.bookpackWithChapters`：离线打开时从 chapters store 重组
+  `bookpack.chapters`（标题 + audioFile），阅读器拿到与在线一致的
+  `{bookpack, basePath, bookId, offline}`，不再因缺 chapters 崩溃，也不会"有缓存音频却当无音频"。
+- `bookRemove` 补删 `bookpack:<id>`，释放后不会出现"删了还能打开"。
+- 未完成：离线 manifest v2（expected/missing/hash/staging 状态机）、按 user_id 命名空间、
+  详情抽屉与离线状态 UI —— 这些仍是 P2-5 剩余工作。

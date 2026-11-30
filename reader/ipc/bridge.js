@@ -123,9 +123,19 @@
     if (!off) return null;
     try {
       if (cmd === 'load_bookpack') {
-        const bp = await off.bookpack(args && args.bookId);
+        // P2-5: 离线形状必须与在线一致 (bookpack/basePath/bookId), 否则阅读器读
+        // res.data.bookpack.chapters 直接崩; chapters 从本地 chapters store 重组。
+        const bp = await off.bookpackWithChapters(args && args.bookId);
         if (!bp) return null;
-        return { ok: true, data: Object.assign({}, bp.head, { pack_dir: '', offline: true }) };
+        return {
+          ok: true,
+          data: {
+            bookpack: bp.bookpack,
+            basePath: '',
+            bookId: args && args.bookId,
+            offline: true,
+          },
+        };
       }
       if (cmd === 'load_bookpack_chapter') {
         const id = args && args.bookId;

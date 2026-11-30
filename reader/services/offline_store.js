@@ -132,6 +132,8 @@
   async function bookRemove(id) {
     const db = await open();
     await tx('books', 'readwrite').then((s) => wrap(s.delete(id)));
+    // P2-5: 释放必须清掉 bookpack:<id>, 否则下次 bookpack() 仍命中、书“删了还在”。
+    await kvDel('bookpack:' + id).catch(() => {});
     // 章节/媒体按前缀删 (IndexedDB 没有前缀删除, 遍历一次)
     for (const store of ['chapters', 'media']) {
       const keys = await tx(store).then((s) => wrap(s.getAllKeys()));
@@ -236,6 +238,24 @@
     return { head: head.head, chapter_count: head.chapter_count, meta: meta };
   }
 
+  /** P2-5: 离线打开需要和在线同形的 bookpack.chapters (标题/audioFile 决定能否播缓存音频)。
+   *  章节元数据本来就在 chapters store 里, 按序号重组即可, 不额外占空间。 */
+  async function bookpackWithChapters(id) {
+    const head = await kvGet('bookpack:' + id);
+    if (!head) return null;
+    const total = Number(head.chapter_count) || 0;
+    const chapters = [];
+    for (let i = 0; i < total; i += 1) {
+      const ch = await chapterGet(id, i);
+      chapters.push({
+        title: (ch && ch.title) || ('第 ' + (i + 1) + ' 章'),
+        audioFile: (ch && (ch.audioFile || ch.audio_file)) || '',
+      });
+    }
+    const pack = Object.assign({}, head.head, { chapters });
+    return { bookpack: pack, chapter_count: total, meta: await bookGet(id) };
+  }
+
   async function chapterJson(id, idx) {
     return chapterGet(id, idx);
   }
@@ -304,6 +324,7 @@
     bookGet,
     bookRemove,
     bookpack,
+    bookpackWithChapters,
     chapterJson,
     audioUrl,
     mediaObjectUrl,

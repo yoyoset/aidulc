@@ -1,9 +1,6 @@
 /**
- * views/reader/highlights.js —— 摘录标注 (M7 R16/R17, 2026-08-08)
- * 精读划句留痕: 选中文字 → 浮动"摘录"按钮 → 保存 (sentence_index + selected_text) →
- * 句块加标记; 命令面板里可打开摘录列表回看/跳转/删除。
- *
- * 本轮范围: 句级标记 + 文字展示。精确到词范围的 span 高亮是后续工作 (登记 ROADMAP)。
+ * views/reader/highlights.js —— 摘录标注 (M7 R16/R17): 选中文字 → "摘录" → 句块标记+
+ * 命令面板回看/跳转/删除; 精确到词范围的 span 高亮是后续工作 (登记 ROADMAP)。
  */
 (function (global) {
   'use strict';
@@ -148,7 +145,7 @@
       document.removeEventListener('mousedown', this._onMouseDown);
       document.removeEventListener('scroll', this._onScroll);
       this._hideButton();
-      // P3-2b: 路由退出不能把摘录面板留在 body 上 (它会一直盖住书架/学习页)。
+      // P3-2b: 路由退出不能把摘录面板留在 body 上 (会一直盖住书架/学习页)。
       if (this._panel && this._panel.parentNode) this._panel.parentNode.removeChild(this._panel);
       this._panel = null;
     }

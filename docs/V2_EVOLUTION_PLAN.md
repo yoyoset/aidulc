@@ -81,32 +81,34 @@
 - [ ] [P0-5 · 云代码归档、门禁与部署/当前文档收口](V2_MODULE_PLANS.md#p0-5)
 - [x] [P0-6 · 外部 CF/VPS 资源退役](V2_MODULE_PLANS.md#p0-6)
 
-> 2026-11-30：P0-0a/0b 契约基线已落地，P0-0c 的 golden fixtures 与解析门禁已落地（服务端双向契约断言待各 API 落地时补）；P0-1a/1b 已落地（导出隔离、导入目标/LWW、服务端目标账户修正）；P0-1c 的显式目标账户 UI、混合包警告、混合包单测与演练清单已落地，真实 13 临时环境演练待走；P0-2a 的逐项结果、entity cursor、has_more 与客户端保守清 Outbox 已落地；P0-2b 的阅读位置 Outbox、阅读时长账单和 Web 双计收敛已落地；P0-2c/2d 未接线。P0-3 的服务端连接面板、顶栏真实状态与 last-success 持久化已落地。P0-4 已删除旧同步 Rust 运行时、legacy 命令、前端旧同步 UI、六位配对；push token 改名 `api_ingest_key_create`。P0-6 已实测 13：无旧 CF/Worker/KV 目录，13 即主库。其余模块仍不勾选。
+> 2026-11-30：P0-0a/0b 契约基线已落地，P0-0c 的 golden fixtures 与解析门禁已落地（服务端双向契约断言待各 API 落地时补）；P0-1a/1b 已落地（导出隔离、导入目标/LWW、服务端目标账户修正）；P0-1c 的显式目标账户 UI、混合包警告、混合包单测与演练清单已落地，真实 13 临时环境演练待走；P0-2a 的逐项结果、entity cursor、has_more 与客户端保守清 Outbox 已落地；P0-2b 的阅读位置 Outbox、阅读时长账单和 Web 双计收敛已落地；P0-2c/2d 已接线（评分/摘录走 Outbox + 镜像）。P0-3 的服务端连接面板、顶栏真实状态与 last-success 持久化已落地。P0-4 已删除旧同步 Rust 运行时、legacy 命令、前端旧同步 UI、六位配对；push token 改名 `api_ingest_key_create`。P0-6 已实测 13：无旧 CF/Worker/KV 目录，13 即主库。其余模块仍不勾选。
 
 ### P1 · 听书模式（连播 + 睡眠定时）
 
-- [ ] [P1-1 · 连续播放队列与跨章切换](V2_MODULE_PLANS.md#p1-1)
-- [ ] [P1-2 · 睡眠定时与锁屏元数据](V2_MODULE_PLANS.md#p1-2)
-- [ ] [P1-3 · 离线音频预取与设备播放偏好](V2_MODULE_PLANS.md#p1-3)
+- [x] [P1-1 · 连续播放队列与跨章切换](V2_MODULE_PLANS.md#p1-1)
+- [x] [P1-2 · 睡眠定时与锁屏元数据](V2_MODULE_PLANS.md#p1-2)
+- [x] [P1-3 · 离线音频预取与设备播放偏好](V2_MODULE_PLANS.md#p1-3)
 
 ### P2 · 专业书库控制台
 
-- [ ] [P2-1 · 统一书目可见性、媒体与上传权限](V2_MODULE_PLANS.md#p2-1)
-- [ ] [P2-2 · Catalog DTO、详情 API 与元数据物化](V2_MODULE_PLANS.md#p2-2)
+- [x] [P2-1 · 统一书目可见性、媒体与上传权限](V2_MODULE_PLANS.md#p2-1)
+- [~] [P2-2 · Catalog DTO、详情 API 与元数据物化](V2_MODULE_PLANS.md#p2-2)
 - [ ] [P2-3 · 网页上传与 PUT 推书元数据收口](V2_MODULE_PLANS.md#p2-3)
-- [ ] [P2-4 · 书架搜索、筛选、排序与请求取消](V2_MODULE_PLANS.md#p2-4)
+- [~] [P2-4 · 书架搜索、筛选、排序与请求取消](V2_MODULE_PLANS.md#p2-4)
 - [ ] [P2-5 · 书详情抽屉与离线书包可靠性](V2_MODULE_PLANS.md#p2-5)
-- [ ] [P2-6 · 管理台批量标签](V2_MODULE_PLANS.md#p2-6)
-- [ ] [P2-7 · 存储用量、Web 导出与删除语义](V2_MODULE_PLANS.md#p2-7)
+- [~] [P2-6 · 管理台批量标签](V2_MODULE_PLANS.md#p2-6)
+- [~] [P2-7 · 存储用量、Web 导出与删除语义](V2_MODULE_PLANS.md#p2-7)
 
 ### P3 · 390×844 移动端走查
 
-- [ ] [P3-1 · 390×844 CDP 验收基线与截图报告](V2_MODULE_PLANS.md#p3-1)
-- [ ] [P3-2 · 触控语义、模态与阅读器浮层生命周期](V2_MODULE_PLANS.md#p3-2)
-- [ ] [P3-3 · 登录/书架/学习/管理页响应式收口与 me](V2_MODULE_PLANS.md#p3-3)
-- [ ] [P3-4 · 阅读器移动布局、触控入口、Android APK 与真机签字](V2_MODULE_PLANS.md#p3-4)
+- [x] [P3-1 · 390×844 CDP 验收基线与截图报告](V2_MODULE_PLANS.md#p3-1)
+- [~] [P3-2 · 触控语义、模态与阅读器浮层生命周期](V2_MODULE_PLANS.md#p3-2)
+- [~] [P3-3 · 登录/书架/学习/管理页响应式收口与 me](V2_MODULE_PLANS.md#p3-3)
+- [~] [P3-4 · 阅读器移动布局、触控入口、Android APK 与真机签字](V2_MODULE_PLANS.md#p3-4)
 
 > 2026-11-30：Android WebView 薄客户端 APK 已产出并安装到 Pixel 6；390×844 登录页截图已归档。P3-4 的阅读器布局/触控/听书/定时真机矩阵仍未完成，模块不勾选。
+>
+> 2026-12-01：P1-1/1-2/1-3、P2-1、P3-1 完成；P2-2 只完成 2a（显式 DTO/六态可判定），2b 物化列/2c 详情 API 未做；P2-4 完成 4a + 书架接入，请求取消（AbortController）未做；P2-6/P2-7 完成服务端事务与端点，管理台 UI 未做；P3-2/P3-3b/P3-4 的触控/浮层/工具栏已完成并有 CDP 基线，真机矩阵仍待设备签字。P2-3、P2-5 未开始。
 
 ## 五、推荐执行顺序
 

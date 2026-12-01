@@ -48,21 +48,35 @@
     open() {
       if (!this.deps.triggerEl) return;
       this._renderList();
-      if (!this.el.parentNode) document.body.appendChild(this.el);
+      if (global.AiduOverlayHost) {
+        global.AiduOverlayHost.manager().open({
+          id: 'popover-chapter-menu',
+          layer: 'popover',
+          element: this.el,
+          onClose: () => this._resetOpenState(),
+        });
+      } else if (!this.el.parentNode) {
+        document.body.appendChild(this.el);
+      }
       this._open = true;
-      // Esc 关闭 + 点外部关闭 (document 级, 触发点在元素自身的 stopPropagation 已挡住)
       this._onKey = (e) => { if (e.key === 'Escape') this.close(); };
       this._onDocClick = () => { if (this._open) this.close(); };
       document.addEventListener('keydown', this._onKey);
-      // setTimeout 0: 让这次的点击事件先完成, 否则点击触发点自身会立即触发 doc click 关掉
       setTimeout(() => document.addEventListener('click', this._onDocClick), 0);
     }
 
-    close() {
+    _resetOpenState() {
       if (this._onKey) { document.removeEventListener('keydown', this._onKey); this._onKey = null; }
       if (this._onDocClick) { document.removeEventListener('click', this._onDocClick); this._onDocClick = null; }
-      if (this.el.parentNode) this.el.parentNode.removeChild(this.el);
       this._open = false;
+    }
+
+    close() {
+      if (global.AiduOverlayHost) {
+        global.AiduOverlayHost.manager().close('popover-chapter-menu');
+      }
+      this._resetOpenState();
+      if (this.el.parentNode) this.el.parentNode.removeChild(this.el);
     }
 
     isOpen() { return this._open; }

@@ -76,9 +76,27 @@
 
     get isOpen() { return this._open; }
 
-    open() { this._open = true; this.el.hidden = false; this.refresh(); }
+    open() {
+      this._open = true;
+      this.el.hidden = false;
+      this.refresh();
+      if (global.AiduOverlayHost) {
+        global.AiduOverlayHost.manager().open({
+          id: 'popover-play-menu',
+          layer: 'popover',
+          element: this.el,
+          onClose: () => { this._open = false; this.el.hidden = true; },
+        });
+      }
+    }
 
-    close() { this._open = false; this.el.hidden = true; }
+    close() {
+      if (global.AiduOverlayHost) {
+        global.AiduOverlayHost.manager().close('popover-play-menu');
+      }
+      this._open = false;
+      this.el.hidden = true;
+    }
 
     toggle() { if (this._open) this.close(); else this.open(); }
 

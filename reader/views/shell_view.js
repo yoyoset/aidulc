@@ -123,123 +123,104 @@
 
     render() {
       this.app.innerHTML = '';
-
-      // 阶段6 设计交付 §01/§10 item 3: 三层导航 —— 左「我的书·生词本」右「处理中(n)·同步·设置」
-      // H1 (2026-08-11): 顶栏回到两个每日目的地「我的书 / 生词本」—— 背单词是生词本的
-      // 模式 (入口在生词本页「今日队列」卡), 不是第三个 tab。
-      // L6 (2026-08-11): 去掉「导入」(书库页已有导入格, 顶栏再放是重复入口); 右侧统一为
-      // 定宽图标形态 (处理中带角标 / 同步状态 / 设置齿轮), 用户选择器「我」放最左紧邻品牌
-      // (不定长文字, 放右侧会撑乱图标对齐)。
       this.navEl = el('nav', 'app-nav');
-      const brand = el('span', 'app-brand', 'aidulc 精读工作站');
-      this.navEl.appendChild(brand);
+      this.navEl.appendChild(el('span', 'app-brand', 'aidulc 精读工作站'));
+      this._renderUserSlot();
+      this.navEl.append(this._renderNavLeft(), this._renderNavRight());
+      this.errorEl = el('div', 'global-error');
+      this.errorEl.style.display = 'none';
+      this.viewContainer = el('div', 'app-view');
+      this.tabbarEl = this._buildTabbar();
+      this.app.append(this.navEl, this.errorEl, this.viewContainer, this.tabbarEl);
+      this._applyNavEnabled();
+      this._bindViewport();
+    }
 
-      // 2.0 (Jellyfin 模式): Web 端身份由登录会话决定, 顶栏不再提供"切换成员"下拉
-      // (那等于让任何拿到浏览器的人改别人数据)。桌面端仍是本机单人多档案, 保留旧行为。
+    _renderUserSlot() {
       if (global.AiduAuth && AiduAuth.isWeb && AiduAuth.isWeb()) {
         this.navEl.appendChild(this._buildAccountChip());
-      } else if (global.AiduUserService) {
-        const userSel = el('select', 'app-nav-link nav-user-select');
-        userSel.title = '切换用户';
-        const NEW_USER_VALUE = '__new__';
-        // 删除当前用户按钮: 只有"空用户"(名下无任何数据)才能删, 后端会校验;
-        // 用户列表只剩 1 个时隐藏, 避免删到 0 个。
-        const delUserBtn = el('button', 'app-nav-link', '🗑');
-        delUserBtn.title = '删除当前用户(仅空用户可删)';
-        delUserBtn.setAttribute('aria-label', delUserBtn.title);
-        const renderUsers = (users) => {
-          userSel.innerHTML = '';
-          users.forEach((u) => {
-            const opt = el('option', null, u.name || u.id);
-            opt.value = u.id;
-            userSel.appendChild(opt);
-          });
-          const newOpt = el('option', null, '＋ 新建成员');
-          newOpt.value = NEW_USER_VALUE;
-          userSel.appendChild(newOpt);
-          userSel.value = AiduUserService.currentId();
-          delUserBtn.style.display = (users.length > 1) ? '' : 'none';
-        };
-        const usersRefresh = () => {
-          AiduUserService.list().then((res) => {
-            if (!res.ok) return;
-            renderUsers(res.data || []);
-          });
-        };
+        return;
+      }
+      if (!global.AiduUserService) return;
+      const userSel = el('select', 'app-nav-link nav-user-select');
+      userSel.title = '切换用户';
+      const NEW_USER_VALUE = '__new__';
+      const delUserBtn = el('button', 'app-nav-link', '🗑');
+      delUserBtn.title = '删除当前用户(仅空用户可删)';
+      delUserBtn.setAttribute('aria-label', delUserBtn.title);
+      const usersRefresh = () => AiduUserService.list().then((res) => {
+        if (!res.ok) return;
+        const users = res.data || [];
+        userSel.innerHTML = '';
+        users.forEach((u) => {
+          const opt = el('option', null, u.name || u.id);
+          opt.value = u.id;
+          userSel.appendChild(opt);
+        });
+        const newOpt = el('option', null, '＋ 新建成员');
+        newOpt.value = NEW_USER_VALUE;
+        userSel.appendChild(newOpt);
+        userSel.value = AiduUserService.currentId();
+        delUserBtn.style.display = (users.length > 1) ? '' : 'none';
+      });
+      usersRefresh();
+      userSel.onchange = () => this._onUserSelectChange(userSel, NEW_USER_VALUE, usersRefresh);
+      delUserBtn.onclick = () => this._onDeleteUserClick(userSel.value, usersRefresh);
+      this.navEl.append(userSel, delUserBtn);
+      if (typeof window.addEventListener === 'function') {
+        window.addEventListener('aidulc:user-changed', () => {
+          if (global.AiduUserService) userSel.value = AiduUserService.currentId();
+        });
+      }
+    }
+
+    async _onUserSelectChange(userSel, newVal, usersRefresh) {
+      if (userSel.value !== newVal) {
+        AiduUserService.setCurrent(userSel.value);
         usersRefresh();
-        userSel.onchange = async () => {
-          if (userSel.value === NEW_USER_VALUE) {
-            const name = global.AiduPromptModal
-              ? await AiduPromptModal.ask({ title: '新建成员', message: '新成员名字 (如"孩子")。', confirmText: '创建' })
-              : (global.window.prompt ? window.prompt('新成员名字 (如"孩子"):', '') : null);
-            if (!name || !name.trim()) {
-              userSel.value = AiduUserService.currentId();
-              return;
-            }
-            AiduUserService.create(name.trim()).then((r) => {
-              if (!r.ok) {
-                userSel.value = AiduUserService.currentId();
-                if (typeof AiduToast !== 'undefined') AiduToast.show('新建成员失败: ' + r.error, 'error');
-                return;
-              }
-              const nu = r.data;
-              AiduUserService.setCurrent(nu.id);
-              usersRefresh();
-              if (typeof AiduToast !== 'undefined') {
-                AiduToast.show('已新建「' + nu.name + '」。这位成员还没连同步, 去设置页邀请。', 'info');
-              }
-              if (this.router) {
-                const hash = (window.location.hash || '#/library').replace('#/', '');
-                this.router.navigate(hash);
-              }
-            });
+        if (this.router) this.router.navigate((window.location.hash || '#/library').replace('#/', ''));
+        return;
+      }
+      const name = global.AiduPromptModal
+        ? await AiduPromptModal.ask({ title: '新建成员', message: '新成员名字 (如"孩子")。', confirmText: '创建' })
+        : (global.window.prompt ? window.prompt('新成员名字 (如"孩子"):', '') : null);
+      if (!name || !name.trim()) { userSel.value = AiduUserService.currentId(); return; }
+      const r = await AiduUserService.create(name.trim());
+      if (!r.ok) {
+        userSel.value = AiduUserService.currentId();
+        if (typeof AiduToast !== 'undefined') AiduToast.show('新建成员失败: ' + r.error, 'error');
+        return;
+      }
+      AiduUserService.setCurrent(r.data.id);
+      usersRefresh();
+      if (typeof AiduToast !== 'undefined') AiduToast.show('已新建「' + r.data.name + '」。这位成员还没连同步, 去设置页邀请。', 'info');
+      if (this.router) this.router.navigate((window.location.hash || '#/library').replace('#/', ''));
+    }
+
+    _onDeleteUserClick(id, usersRefresh) {
+      AiduModal.confirm({
+        title: '删除当前用户?',
+        message: '只有完全没有任何数据的用户才能删除。',
+        confirmText: '删除',
+        danger: true,
+        onConfirm: () => AiduUserService.delete(id).then((r) => {
+          if (!r.ok) {
+            if (typeof AiduToast !== 'undefined') AiduToast.show('删除失败: ' + r.error, 'error');
             return;
           }
-          AiduUserService.setCurrent(userSel.value);
-          usersRefresh();
-          if (this.router) {
-            const hash = (window.location.hash || '#/library').replace('#/', '');
-            this.router.navigate(hash);
-          }
-        };
-        delUserBtn.onclick = () => {
-          const id = userSel.value;
-          AiduModal.confirm({
-            title: '删除当前用户?',
-            message: '只有完全没有任何数据的用户才能删除。',
-            confirmText: '删除',
-            danger: true,
-            onConfirm: () => AiduUserService.delete(id).then((r) => {
-              if (!r.ok) {
-                if (typeof AiduToast !== 'undefined') AiduToast.show('删除失败: ' + r.error, 'error');
-                return;
-              }
-              if (typeof AiduToast !== 'undefined') AiduToast.show('已删除用户', 'info');
-              AiduUserService.list().then((lr) => {
-                const remaining = lr.data || [];
-                if (remaining.length) AiduUserService.setCurrent(remaining[0].id);
-                usersRefresh();
-                if (this.router) {
-                  const hash = (window.location.hash || '#/library').replace('#/', '');
-                  this.router.navigate(hash);
-                }
-              });
-            }),
+          if (typeof AiduToast !== 'undefined') AiduToast.show('已删除用户', 'info');
+          AiduUserService.list().then((lr) => {
+            const remaining = lr.data || [];
+            if (remaining.length) AiduUserService.setCurrent(remaining[0].id);
+            usersRefresh();
+            if (this.router) this.router.navigate((window.location.hash || '#/library').replace('#/', ''));
           });
-        };
-        this.navEl.appendChild(userSel);
-        this.navEl.appendChild(delUserBtn);
-        if (typeof window.addEventListener === 'function') {
-          window.addEventListener('aidulc:user-changed', () => {
-            if (global.AiduUserService) userSel.value = AiduUserService.currentId();
-          });
-        }
-      }
+        }),
+      });
+    }
 
-      // 两个每日目的地 (文字按钮, 与右侧图标按钮区分: 左侧导航是"去哪儿", 右侧是"状态/工具")
+    _renderNavLeft() {
       const left = el('div', 'app-nav-links app-nav-left');
-      // 2026-11-29: 导航由后端 modules 决定 —— 服务端是「书架 · 生词本」,
-      // 桌面端仍是「我的书 · 生词本」; 不再靠 CSS/隐藏按钮打补丁。
       const items = (!this.modules && global.AiduRuntimeModules)
         ? global.AiduRuntimeModules.navItems(null).map((x) => [x.route, x.label])
         : (this.modules && global.AiduRuntimeModules)
@@ -261,15 +242,11 @@
         }
         left.appendChild(a);
       });
-      // K9 (2026-08-14): 生词到期数此前只在生词本页内"今日队列"卡片可见, 不主动点进去
-      // 完全看不到——SRS 效果依赖按时复习, 镜像"处理中(n)"已有的顶栏角标机制补上。
       if (global.AiduDictionaryService && global.AiduReviewCore) {
         const refreshVocabDue = () => AiduDictionaryService.vocabAll('default').then((res) => {
           if (!res.ok || !vocabDueBadge) return;
-          const entries = res.data || [];
-          const q = AiduReviewCore.buildQueue(entries, Date.now());
-          const due = q ? (q.counts.review || 0) + (q.counts.learning || 0) + (q.counts.new || 0) : 0;
-          vocabDueBadge.textContent = String(due);
+          const q = AiduReviewCore.buildQueue(res.data || [], Date.now());
+          vocabDueBadge.textContent = String(q ? (q.counts.review || 0) + (q.counts.learning || 0) + (q.counts.new || 0) : 0);
         });
         refreshVocabDue();
         setInterval(refreshVocabDue, 60000).unref?.();
@@ -277,12 +254,13 @@
           window.addEventListener('aidulc:user-changed', () => setTimeout(refreshVocabDue, 50));
         }
       }
-      // 右侧: 统一定宽图标 (处理中带角标 / 同步状态 / 设置齿轮 / 我的)
+      return left;
+    }
+
+    _renderNavRight() {
       const right = el('div', 'app-nav-links app-nav-right');
-      // 处理中(n): 只有启用了备料的形态才有这个入口 (服务端不再出现)
-      let prepBtn = null;
       if (this._hasModule('prep')) {
-        prepBtn = iconBtn('progress_activity', '处理中', '0');
+        const prepBtn = iconBtn('progress_activity', '处理中', '0');
         prepBtn.dataset.route = 'prep';
         prepBtn.onclick = () => this.router.navigate('prep');
         right.appendChild(prepBtn);
@@ -297,37 +275,9 @@
           setInterval(refresh, 5000).unref?.();
         }
       }
-      // V6 (2026-08-09): 同步状态 —— L6 改成图标 + tooltip, 不用文字块 (离线↔已同步切换
-      // 时右侧不因文字长度位移)。2026-11-29: 目标页随形态变化 —— 桌面前往设置同步区,
-      // 服务端前往「我的 → 同步与备份」。
       if (global.AiduSyncEngine && global.AiduUserService && (this._hasModule('settings') || this._hasModule('admin'))) {
-        const syncBtn = iconBtn('cloud_done', '同步状态 · 点击进入连接设置');
-        syncBtn.dataset.route = this._hasModule('settings') ? 'settings' : 'admin';
-        syncBtn.classList.add('nav-sync');
-        right.appendChild(syncBtn);
-        syncBtn.onclick = () => {
-          if (this.store) {
-            this.store.set(this._hasModule('settings') ? { settingsTab: 'sync' } : { adminTab: 'sync' });
-          }
-          if (this.router) this.router.navigate(this._hasModule('settings') ? 'settings' : 'admin');
-        };
-        const refreshSync = () => {
-          const s = AiduSyncEngine.summary();
-          const d = global.AiduConnectionStatus
-            ? AiduConnectionStatus.describe(s)
-            : { icon: 'cloud_queue', label: '同步', state: 'unconfigured' };
-          const iconEl = syncBtn.querySelector && syncBtn.querySelector('.icon-msr');
-          if (iconEl) iconEl.textContent = d.icon;
-          syncBtn.className = 'app-nav-icon nav-sync nav-sync-' + d.state;
-          syncBtn.title = d.label + (d.pending ? ' · ' + d.pending + ' 条待推' : '') + ' · 点击进入连接设置';
-        };
-        refreshSync();
-        if (typeof window.addEventListener === 'function') {
-          window.addEventListener('aidulc:sync-state', refreshSync);
-          window.addEventListener('aidulc:user-changed', () => setTimeout(refreshSync, 50));
-        }
+        right.appendChild(this._buildSyncNavBtn());
       }
-      // 设置齿轮 (仅桌面/备料形态; 服务端用「我的」)
       if (this._hasModule('settings')) {
         const settingsBtn = iconBtn('settings', '设置');
         settingsBtn.dataset.route = 'settings';
@@ -335,8 +285,6 @@
         settingsBtn.onclick = () => this.router.navigate('settings');
         right.appendChild(settingsBtn);
       }
-      // 2026-11-29 (§3.3): 服务端叫「我的」不叫「管理」—— reader 设备不该看到管理语义。
-      // 2.0: Web 端已有左上账户菜单 (含管理面板入口), 右侧不再重复一个人形按钮。
       const webAccount = !!(global.AiduAuth && AiduAuth.isWeb && AiduAuth.isWeb());
       if (!webAccount) {
         const meRoute = this._hasModule('admin') ? 'admin' : (this._hasModule('me') ? 'me' : '');
@@ -348,21 +296,30 @@
           right.appendChild(meBtn);
         }
       }
-      this.navEl.append(left, right);
+      return right;
+    }
 
-        // 全局错误条 (3.5: 后台失败必须可见)
-      this.errorEl = el('div', 'global-error');
-      this.errorEl.style.display = 'none';
-
-      // 路由容器
-      this.viewContainer = el('div', 'app-view');
-
-      // 2026-11-29 (Rev.2 §3.2-1): 移动端底部 Tab 栏 (<768px 由 mobile.css 显示)。
-      // 桌面端保留顶部横向导航, 两者共用 modules 推导出的入口。
-      this.tabbarEl = this._buildTabbar();
-      this.app.append(this.navEl, this.errorEl, this.viewContainer, this.tabbarEl);
-      this._applyNavEnabled();
-      this._bindViewport();
+    _buildSyncNavBtn() {
+      const syncBtn = iconBtn('cloud_done', '同步状态 · 点击进入连接设置');
+      syncBtn.dataset.route = this._hasModule('settings') ? 'settings' : 'admin';
+      syncBtn.classList.add('nav-sync');
+      syncBtn.onclick = () => {
+        if (this.store) this.store.set(this._hasModule('settings') ? { settingsTab: 'sync' } : { adminTab: 'sync' });
+        if (this.router) this.router.navigate(this._hasModule('settings') ? 'settings' : 'admin');
+      };
+      const refreshSync = () => {
+        const d = global.AiduConnectionStatus ? AiduConnectionStatus.describe(AiduSyncEngine.summary()) : { icon: 'cloud_queue', label: '同步', state: 'unconfigured' };
+        const iconEl = syncBtn.querySelector && syncBtn.querySelector('.icon-msr');
+        if (iconEl) iconEl.textContent = d.icon;
+        syncBtn.className = 'app-nav-icon nav-sync nav-sync-' + d.state;
+        syncBtn.title = d.label + (d.pending ? ' · ' + d.pending + ' 条待推' : '') + ' · 点击进入连接设置';
+      };
+      refreshSync();
+      if (typeof window.addEventListener === 'function') {
+        window.addEventListener('aidulc:sync-state', refreshSync);
+        window.addEventListener('aidulc:user-changed', () => setTimeout(refreshSync, 50));
+      }
+      return syncBtn;
     }
 
     _buildTabbar() {

@@ -38,6 +38,11 @@ Run-Check "contracts:parse" {
     node "$root\scripts\check_contracts.mjs"
 }
 
+# 1c. 文档一致性 (2026-12-01): 活跃文档不再互相矛盾 (旧状态/schema 41/断链/模块表缺项)
+Run-Check "docs:consistency" {
+    node "$root\scripts\check_docs.mjs"
+}
+
 # 2. Rust 格式
 Run-Check "cargo fmt --check" {
     Push-Location "$root\src-tauri"

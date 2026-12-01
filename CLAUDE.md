@@ -156,5 +156,7 @@
 ## 项目记忆
 
 `memory/pipeline.md` 记录 pipeline 踩过的坑(ffmpeg concat/编码超时、TTS 时间轴对齐等),
-`docs/BASELINE.md` 是 `v0.1.0-working-3books` tag 时的非回归基准。改动前后如果涉及这两份文件覆盖的
-领域,先读一遍。
+`memory/v2_jellyfin.md` 记录 2.0 分体架构现状/部署坑,`docs/BASELINE.md` 是
+`v0.1.0-working-3books` tag 时的非回归基准。2.0 当前状态与证据看 `docs/V2_EXECUTION_LOG.md`
+与 `docs/V2_EVOLUTION_PLAN.md`,部署/回滚看 `docs/DEPLOY_13.md`;当前 schema `v42`,13 已部署。
+改动前后如果涉及这些领域,先读一遍。

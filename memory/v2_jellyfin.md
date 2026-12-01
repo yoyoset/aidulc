@@ -11,8 +11,8 @@
 - **外部系统集成**：在线 AI 仍是 reqwest 直连，但提示词按 `(source_lang, target_lang)`
   动态生成（`online_client::lang_name` + `lookup_word` / `analyze_usage`）。
 - **依赖与交付**：没有新增 crate；PBKDF2-HMAC-SHA256 自己实现（`domain/auth_hash.rs`）。
-  服务端镜像仍是单二进制单端口；仓库 compose 为 `/data` + `/books`，13 实机用嵌套挂载
-  `/mnt/14t/aidulc/books:/data/books` 保持既有 `pack_dir`，P0-5 负责统一。
+  服务端镜像仍是单二进制单端口；仓库 compose 与 13 实机统一为 `/data` + `/data/books`
+  （`/mnt/14t/aidulc/books:/data/books`），部署/回滚见 `docs/DEPLOY_13.md`。
 - **状态管理**：Client 的真相源分成三层 —— 服务器主库、IndexedDB 镜像+Outbox、
   界面内存。回传合并规则集中在 `application/sync_v2_service.rs`，纯前端规则在
   `reader/core/sync_outbox_core.js`（vitest 覆盖）。
@@ -49,14 +49,31 @@
 - **文件行数门禁只扫 .js/.rs**：CSS 不受 600 行限制，但新 JS 文件要注意；本轮因此把
   `server/auth.rs` 拆成 `auth.rs`（身份/中间件）+ `auth_http.rs`（HTTP 表面）。
 
-## 还没做
+## 现状（2026-12-01）
 
-活跃清单见 `docs/V2_EVOLUTION_PLAN.md`；`docs/V2_MODULE_PLANS.md` 已全量细化为 21 个模块、57 个 work package，
-含 Provider/Consumer 契约、错误/幂等/分页、F29 与 golden fixtures 基线。
-2026-11-30 静态审计新增的前置认知：
+- 21 个模块/57 WP 代码侧已落地并勾选；`scripts/check.ps1` 22 项全 PASS
+  （desktop 397/1 ignored、server 36、vitest 269）。
+- schema 已到 **v42**：v41 账户化 + v42 catalog 物化列（cover/句数/时长/aac/meta_updated_at）。
+- 13 已部署：备份 `/opt/aidulc/data.bak-<时间>`，旧镜像 tag `aidulc:pre-v2`，
+  `/api/health` 返回 schema 42；Pixel 6 真机确认书架筛选/详情/我的/阅读器与进度保留。
+- 范围决定：iPhone Safari/PWA 矩阵暂缓，不影响已交付功能。
 
-- 新 `/api/v1/sync` 骨架已在，但生产端只有 highlights 入 Outbox；reading/vocab/SRS 仍直连 invoke，退役旧同步前必须补齐。
-- `.aidu-data` 导出/导入有跨账户摘录隔离缺口，不能直接当迁移保证。
-- 实际书架/媒体/章节读取尚未统一执行 catalog 的账户可见性；P2 先修权限链再做 UI。
-- 离线部分下载会标成已缓存，且离线 bookpack 返回形状与阅读器不一致。
-- P3 不只是 390 宽溢出：触控翻卡、移动阅读器入口、浮层清理、reader 的“我的”路由都是阻断项。
+## 还没做 / 已知边界
+
+- **P0-1c 13 临时环境迁移演练**：需要管理员口令或临时账号，且会对生产库写入，未擅自执行。
+- iPhone/iPad Safari/PWA 与软键盘矩阵（用户决定暂缓）。
+- `github_release_asset_url`（首次运行自动下载模型）与在线核对句子仍标 `TODO(未接线)`，
+  不在 2.0 主链路；见 `CLAUDE.md`。
+
+## 本轮踩过的坑（部署/2.0 收尾）
+
+- **v42 物化不能物化 AAC**：`aac_status` 随转码进度变化，只能每次 stat；cover/句数/时长可以物化。
+- **索引/详情不能整行序列化 Edition**：`pack_dir/source_id/profile_id/origin_id` 会泄漏；
+  统一 `catalog_dto` 后，前端封面改走 `/api/books/:id/media/:rel`。
+- **媒体端点必须自己查可见性**：auth middleware 只证明"有会话"，不证明"能看这本书"；
+  ingest key 也要显式拒绝（当前 403）。
+- **离线缓存必须按账户命名空间**：v1 的共享键无法判断归属，升级 v2 时一次性清空；
+  单文件失败要落 `partial/incomplete`，不能写 ready。
+- **本机没有 rsync**：部署用 `tar over ssh`，且远端解包必须 `--no-same-owner`，
+  否则 Windows uid 触发 ownership 报错导致解包失败。
+- **13 上没有 sqlite3**：备份采用"停容器 + 复制 data 目录（db+wal+shm）"；不要只拷 data.db。

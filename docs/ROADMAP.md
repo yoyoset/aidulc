@@ -11,14 +11,14 @@
 - 已归档的 GOAL / STAGE_REPORT / WATCH 文档见 [archive/](archive/); 其它文档里写着 `docs/GOAL_*` 的
   路径, 现在都在 `docs/archive/` 下。
 
-## 当前主线: Aidulc 2.0（蓝图已落地，做进化计划）
+## 当前主线: Aidulc 2.0（P0–P3 已落地并部署 13）
 
-- 蓝图（冻结）: [ARCH_V2_JELLYFIN.md](ARCH_V2_JELLYFIN.md) —— 三大边界 / v41 / G1–G14。
-- 已落地（追加）: [V2_EXECUTION_LOG.md](V2_EXECUTION_LOG.md) —— 阶段 1–4 完成情况、与计划的偏离、实机验证。
-- 下一步（活文档）: [V2_EVOLUTION_PLAN.md](V2_EVOLUTION_PLAN.md) —— 21 个可独立交付模块的总览与勾选清单。
-- 模块实施卡: [V2_MODULE_PLANS.md](V2_MODULE_PLANS.md) —— 2026-11-30 全量细化：21 个模块、57 个 work package，
-  含 Provider/Consumer 契约、依赖、文件/函数、测试、风险与 DoD；先做 P0-0 契约基线，再做 P0 数据安全/同步接线、
-  P0 退役、P1 听书、P2 书库、P3 390 走查。
+- 蓝图（冻结）: [ARCH_V2_JELLYFIN.md](ARCH_V2_JELLYFIN.md) —— 三大边界 / v41+v42 / G1–G14。
+- 已落地（追加）: [V2_EXECUTION_LOG.md](V2_EXECUTION_LOG.md) —— 逐模块证据、部署与真机验证。
+- 当前状态/剩余: [V2_EVOLUTION_PLAN.md](V2_EVOLUTION_PLAN.md) —— 只剩 P0-1c（13 迁移演练）与
+  iPhone 矩阵（用户决定暂缓）。
+- 模块状态表: [V2_MODULE_PLANS.md](V2_MODULE_PLANS.md) —— 21 个模块 / 57 WP 的定义与当前状态。
+- 部署/回滚: [DEPLOY_13.md](DEPLOY_13.md) —— 13 已升级 schema 42，旧镜像 `aidulc:pre-v2` 保留。
 
 ## 历史执行计划: 评估改进方案(来源 [EVALUATION_2026-11-15.md](EVALUATION_2026-11-15.md))
 
@@ -47,24 +47,23 @@
 
 - **真人在 exe 里确认**(代码侧已就位, 只差人点): 暂停→继续(checkpoint 续跑); 学习档案新建/编辑模态;
   儿童模式读 kid 书的字号; 单次拖拽只产生一个 batch; **快照恢复整条流程**(S2, 只有单测, 没有真实界面走过)。
-- **写了测试但没接线**(`#[allow(dead_code)]` + `TODO(未接线)`): CF 同步断开 `credentials.rs::delete_cf_token`;
-  旧单 token 读取 `credentials.rs::get_cf_token`(仅测试用); 首次下载 URL 构造
+- **写了测试但没接线**(`#[allow(dead_code)]` + `TODO(未接线)`): 首次下载 URL 构造
   `downloader/mod.rs::github_release_asset_url`; 阅读器「在线核对这一句」`online_client.rs`(K3 第二档授权, 无 UI);
-  `profile_repo::get`(界面只走 list)。接线前先确认是复用还是删。
+  `profile_repo::get`(界面只走 list)。接线前先确认是复用还是删。CF 相关两项已随 P0-4 删除。
 - **书籍资产模型收口**(详见 requirements.md): F43 历史 product 可能共享同一 `pack_dir`, v18 迁到 `editions`
   但没有物理复制出独占目录; F44 历史 jobs 无法全部可靠回填 `edition_id`, 无法匹配的由启动孤儿清理处理,
   缺"可追溯的人工处理策略"。
 - **F45 残余**: 重复导入的真实触发路径(文件选择双对话框 / 旧 exe 监听累积)没在 exe 里复现过。
 - **查词与备料并发抢 GPU(反向)**: `spawn_prep` 会先停词典守护释放显存, 但备料进行中回阅读器**查词**,
   `dict_daemon::lookup` 会再拉起第二份 LLM, 小显存卡上可能 OOM。
-- **E5 限流的残留**: ① KV 读-改-写不原子, CF KV 还是最终一致, 并发/跨区时计数会少记, 属尽力而为; ② `ipfail:<来源>` 键不过期, 会随来源数累积(文件存储/KV 里都是); ③ 全站窗口被刷满时配对停用 1 分钟(已配对设备同步不受影响); ④ 每次失败写 2 个 KV 键, 持续攻击仍可能消耗 CF 免费档 1000 次/天写配额(比旧实现每次失败写 1 个但无上限已好很多)。**已部署的 worker / VPS 要重新部署才生效**; 经 CF Tunnel 的 VPS 要加 `TRUST_PROXY=cf`。
+- **E5 限流的残留（历史）**: CF worker/配对已随 P0-4/P0-5 退役，以下仅保留供追溯旧实现；现行账户登录的限流由服务端 `auth_http.rs` 负责。原记录：① KV 读-改-写不原子, CF KV 还是最终一致, 并发/跨区时计数会少记, 属尽力而为; ② `ipfail:<来源>` 键不过期, 会随来源数累积(文件存储/KV 里都是); ③ 全站窗口被刷满时配对停用 1 分钟(已配对设备同步不受影响); ④ 每次失败写 2 个 KV 键, 持续攻击仍可能消耗 CF 免费档 1000 次/天写配额(比旧实现每次失败写 1 个但无上限已好很多)。
 - **E7 未覆盖**: 没有真人用读屏软件 / 开系统「减少动态效果」实际走过; 非按钮元素(只靠 `.title` 的)没审; `aria-label` 目前只加在图标按钮上, 表单控件/对话框焦点管理没查。
 - **E2 失败句标记的残留**: ① 重试是**整本书**的失败句一起重排(`job_retry_failed` 按 checkpoint 只跑失败/未完成的), 不是只重试点开的这一句; ② 没做章节级汇总("本章 N 句没处理成功"); 书卡上原本就有"N 句失败"(`library_view.js`), 但原书/译本子卡是否都显示未逐一核对; ③ 重试要等备料跑完、重新打开这本书才看到结果, 阅读器里没有实时刷新; ④ 没有真人在真实书上点过(只有 DOM stub 冒烟 + 单测); ⑤ 判定只信后端写的 `failedStages`/`status`, 老书包(无这两个字段)不会有任何标记。
 - **E1/E3/E4/E6 的残留**: ① **E3** 系统通知用 WebView 自带 `Notification` API (没加 Rust 插件), **WebView2 在 Tauri 里是否真的弹出、权限提示是否可见都没在真机验证**; 启动时请求权限的做法也未验证不会打扰用户; 若不弹, 退路是加 `tauri-plugin-notification`。② **E4** 阈值是固定 2 GiB 下限, 不是按句数估体积 (备料中途的磁盘变化也不管); `job_retry_failed` 没加预检。③ **E1** 样书导入后停在书库, 没有直接打开它; 没有真人听过声音与逐句高亮是否对齐; 资产是 LLM 输出, 重新生成会变 (见 `src-tauri/resources/sample_book/README.md`); 译文/讲解质量只看了日志里的 11/11 成功率, 没逐句审校。④ **E6** `main.rs` 命令列表为避免超 150 行改成每行多个命令 (`#[rustfmt::skip]`), 以后加命令要沿用这种写法, 且 `app_handler` 的文档注释里**不能**写出完整的 generate_handler 宏字面量 (F29 测试按首次出现截取)。拆分只改了结构, 没有真实窗口跑过启动。剩余超标函数 15 个, 最大的 `store_mod.rs::migrate` 1201 行 (顺序可审计, 拆了更糟, 见 file_size_baseline 的说明)。
 - **词典守护读响应是阻塞 `read_line`**: 侧车挂死会阻塞查词线程(进程退出时 EOF 转 Err, 属理论风险)。
   可选加固: 读超时线程。
-- **成熟度审计里仍存的 P2**: `model_repo::list_all_with_bound` N+1; `sync_service::pending_count` 读错误吞成 "0 已同步";
-  `reader_view` 模式切换丢滚动位置; `_onWordClick` O(N) 扫描取错上下文; `job_retry_failed` 的 `"partial"` 分支(job 无此状态, 死分支)。
+- **成熟度审计里仍存的 P2**: `model_repo::list_all_with_bound` N+1; `reader_view` 模式切换丢滚动位置;
+  `_onWordClick` O(N) 扫描取错上下文; `job_retry_failed` 的 `"partial"` 分支(job 无此状态, 死分支)。
 - **S5 未审完**: `commands/misc.rs`、`services/components.rs`、`infrastructure/*_daemon.rs` 里各 7–9 处 `let _ =`
   多为进程清理类, 未逐条审(分类标准见 `memory/maturity.md` 2026-11-15 一节)。
 - **本轮 UX 审计明确没做**(2026-08-09, 理由在 `memory/ux_audit_2026-08-09.md`): 用户可见「取消」按钮、下载切页状态恢复、

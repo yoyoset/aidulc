@@ -5,7 +5,8 @@
 阅读器里精读、查词、收生词、跟读。
 
 架构与强制规约见 [CLAUDE.md](CLAUDE.md)(存储所有权表、contracts 校验、测试门禁、已知坑)。
-当前待办见 [docs/ROADMAP.md](docs/ROADMAP.md); 历史执行记录(已归档, 仅供追溯)在
+当前待办见 [docs/V2_EVOLUTION_PLAN.md](docs/V2_EVOLUTION_PLAN.md)（2.0 主线）与
+[docs/ROADMAP.md](docs/ROADMAP.md)（桌面/产品缺口）；历史执行记录(已归档, 仅供追溯)在
 [docs/archive/](docs/archive/)。变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## Aidulc 2.0: 分体架构
@@ -89,22 +90,25 @@ parse 阶段、和手动体检脚本三处**复用同一份定义**(`prep/aidulc
 - **生词积累可见**: 近 14 天每日新增条形图 + 四阶段掌握度概览; .aidu-data 备份/恢复
   (生词/词典/摘录)。
 - **完整闭环**: 书库(原书 + 译本层级) → 阅读准备(按批次分组, 暂停/继续/重试失败句/查看详情)
-  → 译本 → 阅读 → 生词本 → CF 同步(可断开, 显示当前 Worker)。
+  → 译本 → 阅读 → 生词本 / 学习中心 → 主库同步（`/api/v1/sync` + 离线 Outbox）。
 
 ## 结构
 
 ```
-src-tauri/  Rust 外壳 (Tauri): 窗口/SQLite/子进程治理/CF 同步/常驻词典守护
-reader/     WebView 前端: 三模式阅读器 + 书库/备料台/生词本/模型/设置/向导
+src-tauri/  Rust 外壳 + 服务端: Tauri 桌面(备料) 与 aidulc-server(主库/网关) 同一 crate
+reader/     WebView 前端: Client 书架 + 阅读器 + 学习中心 + 管理面板(#/dashboard) + 备料台
 prep/       Python 侧车: 一本书跑一次的离线批处理流水线
+android/    Android WebView 薄客户端 (只加载主库 reader/)
 contracts/  三端共享的 JSON Schema (唯一权威; prep/aidulc_prep/schemas/ 是打包拷贝)
 memory/     踩过的坑 (配置/外部集成/状态管理/错误反馈/阅读器), 改动前先读
-docs/       BASELINE.md(回滚基准) + ROADMAP.md(活跃待办) + requirements.md(需求账本)
-            + ARCHITECTURE.md(实测现状) + BOOK_WORKFLOW.md(书籍主流程基线)
-            + FORENSIC_P0.md(取证报告) + ACCEPTANCE_P5.md(exe 验收) + UX_REQUIREMENTS.md
-            + archive/(历史记录) + measurements/(实测数据)
+docs/       ARCH_V2_JELLYFIN.md(冻结蓝图) + V2_EVOLUTION_PLAN.md(活清单)
+            + V2_MODULE_PLANS.md(21 模块/57 WP 实施卡) + V2_EXECUTION_LOG.md(追加证据)
+            + DEPLOY_13.md(部署/回滚) + BASELINE.md + BOOK_WORKFLOW.md
+            + ARCHITECTURE.md(2026-08 历史现状, 已加 LEGACY 标记) + archive/(历史记录)
+            + measurements/(实测报告与截图)
 scripts/    check.ps1(全量门禁) + run.ps1(构建并启动) + sync_schema.ps1(契约同步)
-            + audit_sources.py(源书 S1-S6 批量体检) + watch_run.py(跑批期间只读抽查)
+            + cdp_client.mjs(零依赖 CDP) + p3_mobile_acceptance.mjs(移动端基线)
+            + audit_sources.py(源书 S1-S6 批量体检)
 ```
 
 ## 工程纪律
@@ -169,22 +173,27 @@ cd src-tauri; cargo run
 
 单独跑某一层见 [CLAUDE.md](CLAUDE.md)(Rust 必须 `--test-threads=1`)。
 
-## Docker Web 版 (`aidulc-server`)
+## 主控服务端 (`aidulc-server`)
 
-无 GPU 服务器可用纯 Web + Docker 模式运行阅读器、书库、在线 API 查词、生词本 SRS 与 CF 同步（备料由本机 GPU 或 Colab 完成后导出 `.zip` 书包在网页上传导入）：
+无 GPU 服务器（当前生产：`13`，内网 `:8115`）用单二进制单端口运行主库、书库、账户、
+`/api/v1/*` 网关与管理面板。备料由本机 GPU 或 Colab 完成，用 Ingest Key 幂等推书，
+或在网页上传 `.zip`（管理员）。
 
 ```bash
 docker compose up -d --build
-# 默认监听 http://0.0.0.0:8115 (数据卷挂载 /opt/aidulc/data:/data)
+# 默认监听 0.0.0.0:8115；13 实机：/opt/aidulc/data:/data，/mnt/14t/aidulc/books:/data/books
 ```
 
-**接入公网前必须设置访问口令**（`docker-compose.yml` 里取消 `AIDULC_AUTH_TOKEN` 的注释）。之后：
-- 电脑首次打开：输入这个口令登录（浏览器拿到一枚 admin 设备令牌，不再保存口令本身）。
-- 手机：管理员在「我的 → 设备与令牌」生成 6 位配对码，手机在登录框输入即可（10 分钟有效、只能用一次）。
-- 备料台：同一页生成 push 令牌（明文只显示一次），填到备料电脑的推送设置里。
-- 经 VPS/隧道反代时设 `AIDULC_TRUST_PROXY=1`，否则所有设备会被当成同一个来源 IP，10 次失败会锁住全家；
-  反代终结 HTTPS 时按 `X-Forwarded-Proto` 自动给 Cookie 加 `Secure`。
-- 设备丢失：同一页吊销对应令牌，下一次请求即 401，其他设备不受影响。
+- **登录**：`#/login` 选择成员 + 口令/PIN（账户由管理员在 `#/dashboard` 创建；六位配对码已退役）。
+- **推书**：管理员在「我的 → 制片密钥」签发 Ingest Key（明文只显示一次），填到备料电脑；
+  备料台 `PUT /api/v1/books/:origin` 幂等推送。
+- **权限**：`/api/v1/admin/*` 仅 admin；读者拿不到管理面板模块，知道书 ID 也读不到不可见书。
+- **同步**：Client 学习数据走 `/api/v1/sync` + IndexedDB Outbox；离线书包按账户命名空间缓存。
+- **内网优先**：默认只在 Tailscale/家庭内网监听；如需反代，设 `AIDULC_TRUST_PROXY=1`
+  （Cookie `Secure` 按 `X-Forwarded-Proto` 自动加），并在反代层做 HTTPS。
+- **设备吊销**：管理面板「设备与令牌」吊销后下一次请求即 401，其他设备不受影响。
+- **升级/回滚**：见 [docs/DEPLOY_13.md](docs/DEPLOY_13.md)（停容器备份数据、保留旧镜像 tag）。
 
-架构与阶段计划见 [docs/UPDATE_2026-11-29_MODULAR_ARCH.md](docs/UPDATE_2026-11-29_MODULAR_ARCH.md)（Phase 1a/1b 已落地）；
-解耦评估见 [docs/EVALUATION_2026-11-28_DECOUPLE.md](docs/EVALUATION_2026-11-28_DECOUPLE.md)。
+架构蓝图见 [docs/ARCH_V2_JELLYFIN.md](docs/ARCH_V2_JELLYFIN.md)，
+执行记录见 [docs/V2_EXECUTION_LOG.md](docs/V2_EXECUTION_LOG.md)，
+下一步清单见 [docs/V2_EVOLUTION_PLAN.md](docs/V2_EVOLUTION_PLAN.md)。

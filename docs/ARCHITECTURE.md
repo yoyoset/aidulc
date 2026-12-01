@@ -1,5 +1,11 @@
 # aidulc 架构记录
 
+> **LEGACY / 历史快照（2026-08-08）**：本文件记录的是 2.0 分体架构之前的单体形态
+> （含 `sync_state`、CF 同步、19 个迁移版本等已退役概念）。**不要把它当现状**。
+> 现行架构看 [ARCH_V2_JELLYFIN.md](ARCH_V2_JELLYFIN.md)（蓝图）与
+> [V2_EXECUTION_LOG.md](V2_EXECUTION_LOG.md)（实施证据）；存储所有权/门禁等强制规约看
+> [`CLAUDE.md`](../CLAUDE.md)；部署看 [DEPLOY_13.md](DEPLOY_13.md)。
+
 > 本文件记录**实测验证过的现状**(源码取证 + 运行/测试结果), 不是设计意图的复述。
 > 与 `CLAUDE.md`(强制规约)、`docs/requirements.md`(需求账本)、`memory/pipeline.md`
 > (流水线踩坑)互为引用。发现现状与本文件矛盾时, 以现状为准并回来改本文件。

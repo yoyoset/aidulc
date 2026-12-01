@@ -1,5 +1,9 @@
 # 13 部署手册（2.0，2026-12-01）
 
+> **最近一次部署（2026-12-01）**：schema `v42`；备份 `/opt/aidulc/data.bak-20261201-0135`；
+> 旧镜像 `aidulc:pre-v2`；`/api/health` 返回 42；Pixel 6 真机确认新书架/我的/阅读器。
+> 13 上的 `docker-compose.yml` 以本机为准，不要用仓库版本覆盖。
+
 主库：`10.1.1.13`，容器 `aidulc`，端口 `8115 -> 8080`。数据 `/opt/aidulc/data`，
 书库 `/mnt/14t/aidulc/books`，前端静态目录 `/opt/aidulc-app/reader`（宿主挂载，改前端不必重建镜像）。
 

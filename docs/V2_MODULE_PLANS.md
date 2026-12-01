@@ -1,6 +1,6 @@
 # Aidulc 2.0 模块实施计划：P0–P3 全量细化（WBS）
 
-> 细化日期：2026-11-30。状态：**待实施**。
+> 细化日期：2026-11-30。状态：**已实施（2026-12-01）**，当前状态见下表；本文保留 WP 定义与回滚口径。
 >
 > 文档分工不变：[ARCH_V2_JELLYFIN.md](ARCH_V2_JELLYFIN.md) 是冻结蓝图，
 > [V2_EXECUTION_LOG.md](V2_EXECUTION_LOG.md) 只追加真实实施结果，
@@ -8,6 +8,37 @@
 >
 > 本版是**静态代码/文档审查后的规划细化**，没有实施、没有跑浏览器或真机。
 > 下文“现状”均指代码事实，不冒充运行时验收；每个模块的 DoD 必须在上线前实测。
+>
+> **2026-12-01 更新**：本文件保留为实施卡（work package 定义）；当前落地状态以下表为准，
+> 详细证据见 [V2_EXECUTION_LOG.md](V2_EXECUTION_LOG.md)。下文各模块里的「现状（静态）」
+> 是 **2026-11-30 审计时点快照**，不是当前状态——读它前先看本表。
+
+## 实施状态总表（2026-12-01）
+
+| 模块 | 状态 | 关键证据 |
+|---|---|---|
+| P0-0 契约基线/F29/golden | ✅ | `contracts:parse`、schema verify、F29 注册表校验 |
+| P0-1 `.aidu-data` 隔离与合并 | 🟡 | 导出/导入/目标账户/LWW 完成；13 临时环境迁移演练未做 |
+| P0-2 同步全链路 | ✅ | 逐项 `results`/entity cursor；vocab/SRS/摘录/阅读走 Outbox+镜像；5000+ 行旧同步已删 |
+| P0-3 连接状态面板 | ✅ | 服务端连接面板 + `sync:last` 持久化 + 顶栏真实状态 |
+| P0-4 旧同步/六位配对退役 | ✅ | legacy Rust/前端/CF 凭据/配对全部删除，push token 改名 |
+| P0-5 云代码归档/部署收口 | ✅ | `docs/archive/cloud`、CDP helper、13 已部署新版（`DEPLOY_13.md`） |
+| P0-6 外部 CF/VPS 资源退役 | ✅ | 13 审计无 CF/Worker/KV |
+| P1-1 连续播放 | ✅ | `continuous_playback` + 章末自动接章（vitest） |
+| P1-2 睡眠定时/锁屏 | ✅ | 分钟/本章末定时、MediaSession 章边界；真机锁屏待 iPhone |
+| P1-3 离线音频/偏好 | ✅ | Opus/AAC 缓存优先 + 预取；设备偏好 localStorage |
+| P2-1 可见性/媒体/上传 | ✅ | catalog/list/open/chapter/media/bundle 统一策略；隐藏 404；上传 admin |
+| P2-2 Catalog DTO/物化/详情 | ✅ | v42 物化列 + `GET /books/:id` + `admin/books/:id`；无 N+1 |
+| P2-3 入库元数据统一 | ✅ | `book_ingest_service` 两条路径共用；失败清理半成品 |
+| P2-4 书架搜索/筛选/排序 | ✅ | `library_query` + 深链接 + 请求代数守卫 |
+| P2-5 详情/离线可靠性 | ✅ | 详情抽屉、离线 v2 命名空间/manifest、bundle 清单、stale prune |
+| P2-6 管理台批量标签 | ✅ | repo 事务 + admin 端点 + 多选 UI + 影响提示 |
+| P2-7 存储/导出/删除 | ✅ | `admin/storage`、流式导出、删除补清 `reading_sessions` |
+| P3-1 390×844 CDP 基线 | ✅ | `p3_mobile_acceptance.mjs` + 报告/截图 |
+| P3-2 触控/模态/浮层 | ✅ | 翻卡、模态输入、浮层清理、手机工具条 |
+| P3-3 响应式 + `me` | ✅ | reader 有「我的」；登录/书架/学习/我的/管理台 0 溢出/0 小目标 |
+| P3-4 阅读器布局/APK/真机 | ✅（Android） | Pixel 6 安装并打开 13 新 UI；iPhone Safari/PWA 按用户决定暂缓 |
+
 
 ## 一、审查结论与本版修正
 
@@ -487,7 +518,7 @@ flowchart LR
 | **P0-5d** | 文档/CI/基线收口 | `README.md`、`CLAUDE.md`、`docs/ARCHITECTURE.md`、`docs/DESIGN_CONFORMANCE.md`、`docs/ROADMAP.md`、`memory/`、`scripts/check.ps1` | 当前文档不再教 CF 同步/六位登录；`sync_schema -Verify`、F29、file/fn size 全在门禁 | `.\scripts\check.ps1`；文档链接校验；`git diff --check` | 文档可回退；门禁只降不升 |
 
 - **风险/回滚**：目录移动影响脚本/忽略规则；先更新引用再移动。部署只换应用/配置，不移动现有书库文件。本机 `docker` 不可用，compose 只能静态检查，需在 13 上补实测。
-- **DoD**：门禁、构建、部署文档一致；当前 README 不再教用户 CF 同步；archive 不含本机秘密；`scripts/cdp_client.mjs` 可被 P3-1 复用。
+- **DoD（2026-12-01 已达成）**：门禁、构建、部署文档一致；README 不再教用户 CF 同步；archive 不含本机秘密；`scripts/cdp_client.mjs` 已被 P3-1 复用；13 上 compose/部署实测通过。
 - **发布顺序**：5a → 5b → 5c → 5d；先改 check/ignore/文档引用，再移动 cloud 与脚本；最后更新 13 compose 并校验 `pack_dir`。
 
 <a id="p0-6"></a>

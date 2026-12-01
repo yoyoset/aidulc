@@ -506,3 +506,23 @@ scripts\sync_schema.ps1 -Verify
     连接状态（http://10.1.1.13:8115 · ravi）/立即同步/刷新状态/退出登录，进度 57% 保留。
 - 部署手册：`docs/DEPLOY_13.md`（含回滚步骤）。
 - 仍未完成：P3-4 的 iPhone/iPad Safari/PWA 矩阵与软键盘真机；P0-1c 的 13 临时环境迁移演练。
+
+## 收口快照（2026-12-01，文档一致性基线）
+
+- **范围**：P0–P3 共 21 个模块 / 57 个 WP。代码侧全部落地；P0-1c（13 临时环境迁移演练）
+  因需要管理员口令且会写生产库而留待用户，其余完成。
+- **数据库/部署**：schema `v42`；13 已部署新镜像（旧镜像 tag `aidulc:pre-v2`，数据备份
+  `/opt/aidulc/data.bak-20261201-0135`），`/api/health` 返回 schema 42，Pixel 6 真机验证。
+- **质量门禁（最后一次全量）**：`scripts/check.ps1` 22 项全 PASS；桌面 397/1 ignored；
+  server 36；vitest 269；P3 基线 0 阻断（登录/书架/学习/我的/阅读器/管理台四分区：
+  横向溢出 0、`<44px` 触控目标 0）；离线真实 IndexedDB 下载 `ready/media/chapters/uid` 通过。
+- **范围决定**：iPhone Safari/PWA 与软键盘矩阵按用户要求暂缓；Android APK + Pixel 6 已签字。
+- **文档地图**（一致性以这四份为准）：
+  1. `docs/ARCH_V2_JELLYFIN.md` —— 冻结蓝图（不写实施状态，顶部有当前快照指针）
+  2. `docs/V2_MODULE_PLANS.md` —— 21 模块 WP 定义 + 顶部「实施状态总表」
+  3. `docs/V2_EXECUTION_LOG.md` —— 本文件，追加式证据
+  4. `docs/V2_EVOLUTION_PLAN.md` —— 活清单与当前状态
+  5. `docs/DEPLOY_13.md` —— 部署/回滚手册
+  6. `CLAUDE.md` —— 强制规约/存储所有权/已知坑
+  `docs/ARCHITECTURE.md` 与 `docs/UPDATE_2026-11-29_MODULAR_ARCH.md` 已标为历史/被取代，
+  只供追溯。

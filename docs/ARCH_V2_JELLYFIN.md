@@ -3,6 +3,10 @@
 > **状态**：2026-11-29 深度代码审查定稿（取代过渡期文档 [UPDATE_2026-11-29_MODULAR_ARCH.md](UPDATE_2026-11-29_MODULAR_ARCH.md) 与 `MODULES_AND_DATA_2026-11-29.md`）。
 > **本文是冻结的蓝图**，只描述"拆成什么、数据长什么样"；**实施状态不在这里更新**：
 > 已落地见 [V2_EXECUTION_LOG.md](V2_EXECUTION_LOG.md)，下一步见 [V2_EVOLUTION_PLAN.md](V2_EVOLUTION_PLAN.md)。
+>
+> **当前实现快照（2026-12-01）**：schema `v42`（v41 账户化 + v42 catalog 物化列）；`13`
+> 已部署新版并通过真机验证；21 个模块/57 WP 的当前状态见 [V2_MODULE_PLANS.md](V2_MODULE_PLANS.md)
+> 顶部「实施状态总表」。iPhone Safari/PWA 矩阵按用户决定暂缓。
 > 文档分工：蓝图（本文件，冻结）→ 执行记录（追加）→ 进化计划（活文档）。
 > **设计母型**：对标 **Jellyfin / Audiobookshelf** 的成熟分体模型 —— **一个单端口主控服务端（内置管理员控制台） + 多端纯净阅读/学习 Client（按账户拉取与回传） + 物理独立的制片备料端（Windows GPU / Colab）**。
 > **网络前提**：全节点运行在 **Tailscale 内网**（本机、`13` 服务器、手机、平板全内网直通），暂不暴露公网。（香港节点仅存历史同步 KV，待退役，不在主链路上。）
@@ -24,7 +28,7 @@ flowchart TB
 
     subgraph HUB["② 主控服务端 aidulc-server（部署于 13 或香港节点 · 单端口 :8115 · 唯一主库）"]
         DB[("SQLite 唯一真相源 (/data/data.db)<br/>账户与权限 · 书目元数据 · 阅读状态 · 词汇 SRS · 精读笔记 · 同步墓碑")]
-        PACKS[("成品书包仓 (/books → 13:/mnt/14t)<br/>bookpack.json + Opus + iOS AAC 缓存")]
+        PACKS[("成品书包仓 (/data/books → 13:/mnt/14t)<br/>bookpack.json + Opus + iOS AAC 缓存")]
         DASH["主控管理面板 (#/dashboard · 仅 admin 账户可见)<br/>书库与语言标签 · 用户账户 · 制片密钥 · 全局 AI 与词典 · 热备与迁移"]
         API["统一网关 (/api/v1/*)<br/>账户会话鉴权 · 按语言下发书单 · 流式/整包下载 · 增量同步 · AI 代调"]
         DASH <--> DB & PACKS
@@ -262,13 +266,14 @@ sequenceDiagram
 | `POST /api/v1/auth/login` / `logout` | 公开 / 登录态 | 账号 + 密码/PIN 登录，签发长期 Session（同时返回 Cookie 与 Bearer Token） |
 | `GET /api/v1/me` / `PATCH /api/v1/me` | 登录用户 | 获取当前账户信息、语言标签与阅读器外观设置；修改个人密码/PIN 或阅读偏好 |
 | `GET /api/v1/catalog` | 登录用户 | 拉取经当前账户 `languages` + `allowed_tags` 过滤后的书单（含封面、体积、`content_sha256`、`aac_status` 及该账户阅读进度） |
-| `GET /api/v1/books/:id/bundle` | 登录用户 | 获取整本书离线缓存清单（`bookpack.json` + 适配当前设备的音频文件 URL 列表） |
+| `GET /api/v1/books/:id/bundle` | 登录用户 | 获取整本书离线缓存清单（`bookpack.json` + 适配当前设备的音频文件 URL 列表；含根封面 / `audio_aac` / 每项 `required`） |
+| `GET /api/v1/books/:id` | 登录用户 | 单书详情（显式 DTO，不含 `pack_dir` 等内部字段；不可见统一 404） |
 | `GET /api/v1/sync` / `POST /api/v1/sync` | 登录用户 | 多设备统一增量拉取（`?since=`）与离线 Outbox 批量回传（进度 + 时长账单 + 生词 + 语料笔记 + 墓碑） |
 | `POST /api/v1/dict/lookup` | 登录用户 | 多语种感知查词（个人词典 → 同语种基底词典 → 服务端在线 AI 代调） |
 | `POST /api/v1/study/analyze` | 登录用户 | 阅读中对选中短语/句子调服务端 AI 深挖俚语、语法或母语用法 |
 | `GET /api/v1/books/manifest` | `ingest` / `admin` | 供 Windows 制片台与 Colab 查重已存在书目摘要（不含任何用户个人数据） |
 | `PUT /api/v1/books/:origin_id` | `ingest` / `admin` | 幂等上传/更新成品书包（支持携带 `sourceLanguage`、`targetLanguage`、`tags`） |
-| `/api/v1/admin/*` | **仅 `admin`** | `#/dashboard` 专用：用户 CRUD 与重置 PIN、书包标签编辑与删除、制片密钥管理、AI 与词典源配置、SQLite 热备下载、旧数据导入指定账户 |
+| `/api/v1/admin/*` | **仅 `admin`** | `#/dashboard` 专用：用户 CRUD 与重置 PIN、书库标签编辑/删除、`book-tags` 词表与 `books/batch-tags` 批量标签、`admin/storage` 存储用量、制片密钥、AI 与词典源配置、SQLite 热备下载、旧数据导入指定账户 |
 
 ---
 
@@ -284,10 +289,10 @@ sequenceDiagram
    ```yaml
    volumes:
      - /opt/aidulc/data:/data              # SSD：data.db + secrets.json + 日志（随机读写极快）
-     - /mnt/14t/aidulc/books:/books        # 大容量盘：所有成品书包与 iPhone AAC 转码缓存
+     - /mnt/14t/aidulc/books:/data/books    # 大容量盘：成品书包与 AAC 转码缓存
    environment:
      - AIDULC_DATA_DIR=/data
-     - AIDULC_OUT=/books
+     - AIDULC_OUT=/data/books
    ```
 3. **无损数据继承与旧 `cloud/worker` 退役路径**：
    - 现有 `data.db` 打开自动升 `v41`：原默认 `'me'` 账户的所有阅读进度、生词、摘录、个人词典 **100% 原地保留**并成为首个管理员账户。
@@ -318,9 +323,9 @@ sequenceDiagram
 ### 阶段 4：全量门禁、文档归档与部署验收（已落地）
 - [x] 更新 `contracts/` 并通过 `.\scripts\sync_schema.ps1 -Verify` 与 `.\scripts\check.ps1` 全套门禁。
 - [x] 将过渡期旧文档归入 `docs/archive/`，同步更新 `CLAUDE.md`（存储所有权表）与 `README.md`。
-- [x] 13 实机部署验证（schema 41、管理建管、双账户隔离、离线回传、reset-admin），见执行记录。
+- [x] 13 实机部署验证（2026-12-01：schema **v42**、账户隔离、离线回传、真机书架/我的/阅读器），见执行记录与 [DEPLOY_13.md](DEPLOY_13.md)。
 
 ### 明确「本轮不做」的边界
 1. **不做公网暴露防护体系**（图形验证码、邮件找回密码、公网 WAF/反代 IP 封禁）：依托 Tailscale 全内网天然加密隔离，忘密码走管理员控制台或容器 CLI 重置。
 2. **不拆多端口或多容器微服务**：主控与内置 Web Client 共用单二进制单端口，运维备份极简。
-3. **不新开原生 iOS/Android 独立壳仓库**：PWA 离线书包缓存 + IndexedDB Outbox 已满足全设备离线阅读与背词回传，`/api/v1/*` 标准接口随时可供未来原生客户端直接接入。
+3. **不新开原生 iOS 壳仓库**：iOS 走 Safari/PWA（矩阵按用户决定暂缓）；Android 已有 `android/` 薄壳（WebView 只加载主库 `reader/`，不复制业务代码），`/api/v1/*` 标准接口随时可供未来原生客户端直接接入。

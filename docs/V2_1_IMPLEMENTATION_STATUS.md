@@ -12,9 +12,9 @@
 | WP | 名称 | 状态 | 落点 / 证据 | 缺什么 |
 |---|---|---|---|---|
 | M1-1 | 冻结 2.1 JSON Schema 契约 | 已落地 | `contracts/api_v2_words.schema.json`、`contracts/api_v2_prep_hub.schema.json`、`api_v2_sync.schema.json` 扩展；`node scripts/check_contracts.mjs`（8 schema / 5 fixture）通过 | — |
-| M1-2 | SQLite v43 迁移 + 2 个新 Repo | 已落地 | `store/store_mod.rs::migrate_v43`；`store/word_events_repo.rs`；`store/prep_ops_repo.rs`；`vocab_repo` 4 汇总列 + `recount_counters`；`reading_sessions.mode`；测试 `v43_adds_word_events_and_prep_tables_idempotently` 等 | — |
+| M1-2 | SQLite v43 迁移 + 2 个新 Repo | 已落地 | `store/migrations/v40_v43.rs::migrate_v43`；`store/word_events_repo.rs`；`store/prep_ops_repo.rs`；`vocab_repo` 4 汇总列 + `recount_counters`；`reading_sessions.mode`；测试 `v43_adds_word_events_and_prep_tables_idempotently` 等 | — |
 | M1-3 | 同步引擎扩展 word_events（30 天窗口/幂等/词形归一化） | 已落地 | `application/sync_v2_service.rs` + `sync_v2_service/{merge,word_events,tests}.rs`（`events` 游标、30 天硬窗口、500 条上限、`duplicate` 状态、`mode`）；`server/v1_sync.rs`；`reader/core/sync_outbox_core.js` / `services/offline_store.js`（DB v3 只加 `word_events_mirror`，不清库）/ `services/sync_engine.js` / `services/word_event_sink.js`（离线统一入 IndexedDB Outbox 经 `/api/v1/sync` 回传）；单测 Rust 12 + Vitest 5；`node scripts/word_events_offline_check.mjs` 真实 Chrome 验证 v3 升级、Outbox 分组与幂等 | — |
-| M2-1 | 词库排序与统计后端服务 + API | 已落地 | `application/word_library_service.rs`（整数公式 + 4 级 tie-breaker + 4 排序/4 筛选）、`application/word_stats_service.rs`、`server/v1_words.rs`；`server/tests/v2_words.rs` 8 个负例/正例 | — |
+| M2-1 | 词库排序与统计后端服务 + API | 已落地 | `application/word_library_service/{mod,scoring,mutations,tests}.rs`（整数公式 + 4 级 tie-breaker + 4 排序/4 筛选）、`application/word_stats_service.rs`、`server/v1_words.rs`；`server/tests/v2_words.rs` 8 个负例/正例 | — |
 | M2-2 | 阅读器点词采集器与 3 次晋升提示 | 已落地 | `core/word_event_tracker.js`（10s 防抖/幂等 id）、`services/word_event_sink.js`、`dictionary_panel` 查词与发音埋点、查词卡「已查过 N 次 · 一键加入词库」（服务端 `nudge_promote`）、跟读 `shadow_read`（只对已入库词、句级触发、10s 防抖） | — |
 | M2-3 | 前端纯词库排序核心与 `#/words` 主页 | 已落地 | `core/word_sort_core.js` + golden fixture 与 Rust 同源；`views/words/words_hub_view.js`（在线消费服务端分页，离线自动回落本地 IndexedDB 镜像 + `word_sort_core` 排序）、`word_stats_bar.js`、`word_detail_drawer.js`；导航/路由已接，保留 `#/vocab` 显式入口 | — |
 | M2-4 | 全屏背词执行器（翻卡 + 听词连播） | 已落地 | `views/words/word_runner_view.js`：翻卡/四档评分/朗读/TTS 连播/睡眠截止时间；锁屏与耳机线控经 MediaSession（play/pause/上一词/下一词，close 时释放 handler） | 评分只写 `srs_stage`，`next_review` 仍由桌面端 SRS 计算 |
@@ -68,7 +68,7 @@
 | `.\scripts\check.ps1` | **24 项全 PASS**（含 cargo fmt/clippy 6/6、release 构建、server 集成测试、release 单测、vitest、三项 node 冒烟、契约/文档/文件规模/函数规模/对比度/裸 hex/裸 z-index 门禁） |
 | `cargo test --no-default-features --features server --lib -- --test-threads=1` | **419 passed / 1 ignored**（v43 迁移幂等、词库公式与 golden fixture、事件幂等、备料心跳/短文、同步 30 天窗口、协议解析） |
 | `cargo test --release -p aidulc --lib -- --test-threads=1` | **436 passed**（桌面端） |
-| `cd reader && npx vitest run` | **45 files / 352 tests passed**（core 单测 + 同步事件 + overlay host + 配额） |
+| `cd reader && npx vitest run` | **46 files / 356 tests passed**（core 单测 + 同步事件 + A-B 循环 + overlay host + 配额） |
 | `node scripts/check_docs.mjs` | 15 份活跃文档 / 18 个 WP 一一登记 |
 | `node scripts/check_contracts.mjs` | 8 schema / 6 fixture（含跨语言 `word_sort_cases.json`） |
 | `.\scripts\register_prep_protocol.ps1` → `reg query` → `-Unregister` | HKCU 键值与 `"exe" "%1"` command 正确, 反注册后键消失 |

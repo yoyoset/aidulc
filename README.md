@@ -30,7 +30,7 @@
 
 - **Prep Studio(Windows / Colab)**: 只做书 —— 原书体检 → GPU 备料 → 预览 → 查重并带语种/标签推书。不再持有个人阅读数据。
 - **主控服务端(`aidulc-server`, 单端口 :8115)**: 唯一主库(data.db)、书包仓(`/books`)、真实账户与 `#/dashboard` 管理面板、`/api/v1/*` 网关。
-- **Client(电脑/平板/手机 Web & PWA)**: `#/login` 选人登录 → 书架(按账户语言与书库标签下发) → 阅读 → `#/study` 独立学习域; 学习数据与选定书包可离线, 联网按字段级规则回传。
+- **Client(电脑/平板/手机 Web & PWA)**: `#/login` 选人登录 → 书架(按账户语言与书库标签下发) → 阅读 → `#/words` 纯词库 / `#/study` 语料维护; 学习数据与选定书包可离线, 联网按字段级规则回传。
 - **Android 薄客户端**: `android/` 是 WebView APK，只加载主库 `reader/`；构建见
   [android/README.md](android/README.md)，产物在 `dist/aidulc-android-2.0.0.apk`。
 
@@ -118,7 +118,6 @@ docs/       2.1 权威规范: 00_V2_1_README.md 索引 + 01_ARCH_V2_1_BLUEPRINT.
             + V2_1_IMPLEMENTATION_STATUS.md(逐 WP 落实状态/证据)
             + V2_EXECUTION_LOG.md(追加证据) + DEPLOY_13.md(部署/回滚)
             + BASELINE.md + BOOK_WORKFLOW.md + ROADMAP.md
-            + ARCHITECTURE.md(2026-08 历史现状, 已加 LEGACY 标记)
             + archive/(历史记录; archive/v2.0/ 是 2.1 之前的蓝图/模块计划/演进清单)
             + measurements/(实测报告与截图)
 scripts/    check.ps1(全量门禁) + run.ps1(构建并启动) + sync_schema.ps1(契约同步)

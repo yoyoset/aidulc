@@ -91,12 +91,10 @@
 
 ## P3 架构收口(技术债)
 
-- **clippy 基线 7**: 全是"参数过多/类型复杂", 分布在 `job_orchestrator.rs`/`library_service.rs`/`sync_service.rs`/
+- **clippy 基线 6**: 全是"参数过多", 分布在 `job_orchestrator.rs`/`library_service.rs`/
   `commands/library.rs`/`commands/models.rs`。清零要把多参数函数改成请求结构体, 同时改 Tauri 命令调用约定和前端 `invoke()`
   传参, 是独立大改动。**只能降不能加。**
-- **超过 150 行的函数基线 15**(`scripts/file_size_baseline.json`): `store_mod.rs::migrate` 1201 行(顺序迁移链, 不拆)、
-  `job_orchestrator.rs::pump_queue` 347、`atomic_block.js::create` 359、
-  `sync_tab.js::render` 311 等。只能降不能加。
+- **超过 150 行的函数基线 8**(`scripts/file_size_baseline.json`): 2026-12-01 已把 `store_mod.rs::migrate()` 拆入 `store/migrations/`、`reader_view::render()`/`atomic_block::create()`/`shell_view::render()`/`dictionary_panel::_render()` 拆分至 ≤ 80 行，超标函数从 13 降至 8（剩余 `job_orchestrator.rs::pump_queue` 347、`library_view.js::_renderBooks` 248 等）。只能降不能加。
 - Rust 测试必须 `--test-threads=1`(共享临时库); 改成每个测试独立临时目录只换来更快, 排最后。
 - 存储所有权的两处刻意例外见 CLAUDE.md(`wizard_state`、`library_asset_service.rs` 级联删除)。
 

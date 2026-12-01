@@ -76,11 +76,8 @@
   临时 DB 状态冲突会假失败(`memory/pipeline.md` 记录过, 2026-08-07 复核仍然如此)
 - 前端: `cd reader && npx vitest run`
 
-`scripts/check.ps1` 额外跑 `cargo fmt --check` 和 `cargo clippy`(clippy 用基线放行 7 处已知结构性警告
-——参数过多/类型复杂, 分布在 `job_orchestrator.rs`/`library_service.rs`/`sync_service.rs`/
-`commands/library.rs`/`commands/models.rs`(2026-08-13 治理拆分 `commands/reader.rs` 后复核过一遍
-分布, 已从原来的 8 处降到 7, `reader.rs` 不再在名单里——原来那处警告是随文件一起被拆没的, 不是专门
-修的)。真正清零需要把多参数函数改成接收请求结构体, 是比挪文件更大的改动, 留在 `docs/ROADMAP.md` P3。
+`scripts/check.ps1` 额外跑 `cargo fmt --check` 和 `cargo clippy`(clippy 用基线放行 6 处已知结构性警告
+——参数过多, 分布在 `job_orchestrator.rs`/`library_service.rs`/`commands/library.rs`/`commands/models.rs`。真正清零需要把多参数函数改成接收请求结构体, 是比挪文件更大的改动, 留在 `docs/ROADMAP.md` P3。
 **不要为了让门禁变绿而调高基线数字,只能调低**)。还额外跑一项文件规模基线(见下"文件规模"一节)。
 
 ## 文件规模(强制)

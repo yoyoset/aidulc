@@ -6,6 +6,7 @@ pub mod application {
     pub mod article_import_service;
     pub mod audio_transcode_service;
     pub mod book_ingest_service;
+    pub mod book_push_service;
     #[cfg(feature = "desktop")]
     pub mod book_retry;
     pub mod book_transfer_service;

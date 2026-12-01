@@ -30,6 +30,17 @@ try {
       { event_id: 'e2e-1', user_id: 'me', lang: 'en', lemma: 'bank', day: 20261201, created_at: 9 },
     ]);
     const mine = await AiduOffline.wordEventsAll('me');
+    // H-13: 验证 Outbox 入队 word_event -> groupOps 组装成 /api/v1/sync word_events 批
+    await AiduOffline.outboxAdd({
+      kind: 'word_event',
+      data: { event_id: 'e2e-out-1', lang: 'en', lemma: 'bank', event_type: 'lookup', created_at: 100 },
+    });
+    const outbox = await AiduOffline.outboxAll();
+    const grouped = AiduSyncOutboxCore.groupOps(outbox);
+    const sorted = AiduWordSort.sortItems([
+      { lemma: 'low', priority_score: 10, last_clicked_at: 1, created_at: 1 },
+      { lemma: 'high', priority_score: 1000, last_clicked_at: 1, created_at: 1 },
+    ], 'reading_priority', Date.now());
     const dbs = await indexedDB.databases();
     const db = dbs.find((d) => d.name === 'aidulc_offline_v1') || {};
     const raw = await new Promise((resolve) => {
@@ -49,6 +60,8 @@ try {
       mineCount: mine.length,
       mineIds: mine.map((r) => r.event_id).sort(),
       replayCreatedAt: (mine.find((r) => r.event_id === 'e2e-1') || {}).created_at,
+      outboxGroupedCount: (grouped.word_events || []).length,
+      offlineSortedTop: sorted[0] && sorted[0].lemma,
     };
   })()`);
   await page.close();
@@ -61,6 +74,8 @@ try {
   if (out.mineCount !== 2) errors.push('本账户事件数应为 2, 实际 ' + out.mineCount);
   if (out.replayCreatedAt !== 9) errors.push('同 event_id 重放未覆盖, created_at=' + out.replayCreatedAt);
   if (out.mineIds.join(',') !== 'e2e-1,e2e-2') errors.push('账户隔离失败: ' + out.mineIds.join(','));
+  if (out.outboxGroupedCount < 1) errors.push('Outbox word_event 未进入 /api/v1/sync 批');
+  if (out.offlineSortedTop !== 'high') errors.push('离线排序结果不对: ' + out.offlineSortedTop);
 
   console.log(JSON.stringify(out, null, 2));
   if (errors.length) {

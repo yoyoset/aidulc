@@ -81,14 +81,15 @@
         limit: 200,
       };
       Promise.all([AiduWordsService.list(params), AiduWordsService.stats(lang(), '30d')])
-        .then(([list, stats]) => {
+        .then(async ([list, stats]) => {
+          s.offline = false;
           if (list && list.ok) {
             const d = list.data || {};
             s.items = d.items || [];
             s.total = d.total || s.items.length;
             s.currentBook = d.current_book_key || '';
             s.currentBookTitle = d.current_book_title || '';
-          } else {
+          } else if (!(await this._loadOfflineMirror(s))) {
             s.error = (list && list.error) || '词库加载失败';
             s.items = [];
           }
@@ -96,11 +97,56 @@
           s.loading = false;
           this._paint();
         })
-        .catch((e) => {
+        .catch(async (e) => {
           s.loading = false;
-          s.error = '无法连接服务器: ' + String((e && e.message) || e);
+          if (!(await this._loadOfflineMirror(s))) {
+            s.error = '无法连接服务器: ' + String((e && e.message) || e);
+          }
           this._paint();
         });
+    }
+
+    async _loadOfflineMirror(s) {
+      if (!global.AiduOffline || !AiduOffline.loadMirror || !global.AiduWordSort) return false;
+      const uid = (global.AiduAuth && AiduAuth.userId && AiduAuth.userId()) || 'me';
+      const raw = await AiduOffline.loadMirror(uid, 'vocab').catch(() => []);
+      if (!Array.isArray(raw) || !raw.length) return false;
+      const now = Date.now();
+      const d = new Date(now);
+      const today = d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+      const mapped = raw.map((v) => {
+        const clicks = Number(v.click_count) || 0;
+        const recent = Number(v.recent_clicks_7d) || 0;
+        const nextRev = Number(v.next_review) || 0;
+        const stage = v.stage || v.srs_stage || 'new';
+        const due = AiduWordSort.isDue(stage, nextRev, now);
+        return {
+          lemma: v.lemma || v.word || '',
+          lang: v.lang || 'en',
+          phonetic: v.phonetic || '',
+          brief_def: v.meaning || v.brief_def || '',
+          example_sentence: v.context || v.example_sentence || '',
+          source_book_key: v.edition_id || v.source_book_key || '',
+          source_book_title: v.source_book_title || '',
+          added_day: Number(v.added_day) || 0,
+          created_at: Number(v.added_at || v.created_at) || 0,
+          click_count: clicks,
+          recent_clicks_7d: recent,
+          play_count: Number(v.play_count) || 0,
+          last_clicked_at: Number(v.last_clicked_at) || 0,
+          in_current_book: false,
+          priority_score: AiduWordSort.priorityScore(false, recent, clicks, due),
+          srs_stage: stage,
+          next_review: nextRev,
+          ease_factor: Number(v.ease_factor) || 2.5,
+        };
+      });
+      const filtered = AiduWordSort.filterItems(mapped, s.filter, today, s.q);
+      s.items = AiduWordSort.sortItems(filtered, s.sort, now);
+      s.total = s.items.length;
+      s.offline = true;
+      s.error = '';
+      return true;
     }
 
     _paint() {

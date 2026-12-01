@@ -237,17 +237,17 @@
 
 | 编号 | 阶段 | 任务 | 状态 | Commit Hash | 实测结果摘要 |
 |---|---|---|---|---|---|
-| H-01 | P0 | 基线门禁验证 + 分批 commit 封存积压改动 | [ ] | — | — |
-| H-02 | P1 | 拆解 `sync_v2_service.rs`（595→≤300） | [ ] | — | — |
-| H-03 | P1 | 拆解 `word_library_service.rs`（580→≤280） | [ ] | — | — |
-| H-04 | P1 | 拆解 `v1_books.rs`（596→≤250）至 `book_push_service.rs` | [ ] | — | — |
-| H-05 | P1 | 拆解 `highlights.js`（600→≤320）与 `dictionary_panel.js`（588→≤340） | [ ] | — | — |
-| H-06 | P1 | 拆解 `words.css` 与 `reader.css` | [ ] | — | — |
-| H-07 | P2 | 拆解 `reader_view.js`（1640→≤550，`render` 251→≤90） | [ ] | — | — |
-| H-08 | P2 | 拆解 `atomic_block.js::create`（369→≤100）与 `shell_view.js::render`（243→≤100） | [ ] | — | — |
-| H-09 | P2 | 拆解 `store_mod.rs::migrate`（1287→≤100 调度表） | [ ] | — | — |
-| H-10 | P2 | 下调 `functionOverBaseline`（13→≤8）并过全量门禁 | [ ] | — | — |
-| H-11 | P3 | 实现 `shadow_deck.js`（4 预设 + A-B 循环 + 本机录音对比） | [ ] | — | — |
-| H-12 | P3 | 收口剩余小菜单接入 `OverlayManager` | [ ] | — | — |
-| H-13 | P3 | 统一事件出站链路 + 离线→联网同步 E2E + `#/words` 离线排序 | [ ] | — | — |
-| H-14 | P3 | 同步状态表/日志 + 全量 24 项门禁与 8 档响应式终验 | [ ] | — | — |
+| H-01 | P0 | 基线门禁验证 + 分批 commit 封存积压改动 | [x] | d475445 / 5f214b7 / 79e0969 | 24 项门禁全 PASS，分 3 个 commit 封存 |
+| H-02 | P1 | 拆解 `sync_v2_service.rs`（595→≤300） | [x] | eca3526 | 拆出 `merge.rs` + `tests.rs`，12 tests PASS |
+| H-03 | P1 | 拆解 `word_library_service.rs`（580→≤280） | [x] | 36e0a33 | 拆为 `mod/scoring/mutations/tests.rs`，7 tests PASS |
+| H-04 | P1 | 拆解 `v1_books.rs`（596→≤250）至 `book_push_service.rs` | [x] | 31b3fbf | 抽出 `book_push_service.rs`，46 server tests PASS |
+| H-05 | P1 | 拆解 `highlights.js`（600→≤320）与 `dictionary_panel.js`（588→≤340） | [x] | 60f642d | 拆出 `highlight_popover.js` / `dictionary_card_render.js`，超标函数 13→12 |
+| H-06 | P1 | 拆解 `words.css` 与 `reader.css` | [x] | dd8c350 | 拆出 `words_runner.css` / `reader_overlays.css` / `reader_follow.css` |
+| H-07 | P2 | 拆解 `reader_view.js`（1640→≤550，`render` 251→≤90） | [x] | ed5cb3b | 拆出 `reader_{tts,shortcuts,stats_popover,progress}.js` 并拆分 `render()` |
+| H-08 | P2 | 拆解 `atomic_block.js::create`（369→≤100）与 `shell_view.js::render`（243→≤100） | [x] | 420c217 | 单函数全部 ≤80 行，超标函数降至 9 |
+| H-09 | P2 | 拆解 `store_mod.rs::migrate`（1287→≤100 调度表） | [x] | 01e88d4 | 拆入 `store/migrations/{mod,v01_v17,v18_v20,v21_v29,v30_v39,v40_v43}.rs`，117 tests PASS |
+| H-10 | P2 | 下调 `functionOverBaseline`（13→≤8）并过全量门禁 | [x] | cd89f59 | `functionOverBaseline` 下调至 8，24 项门禁全 PASS |
+| H-11 | P3 | 实现 `shadow_deck.js`（4 预设 + A-B 循环 + 本机录音对比） | [x] | a5296ef | 新增 `core/ab_loop.js` + `shadow_deck.js` + 4 个 Vitest 单测 |
+| H-12 | P3 | 收口剩余小菜单接入 `OverlayManager` | [x] | 9ee3145 | `chapter_menu.js` + `play_menu.js` 接入 `AiduOverlayHost.manager()` |
+| H-13 | P3 | 统一事件出站链路 + 离线→联网同步 E2E + `#/words` 离线排序 | [x] | c401a15 | `word_event_sink` 统一入 IndexedDB Outbox，`#/words` 离线回落 `word_sort_core` |
+| H-14 | P3 | 同步状态表/日志 + 全量 24 项门禁与 8 档响应式终验 | [x] | 本次收口 | 状态表与执行日志已同步，全量门禁/8档视口/离线镜像终验通过 |

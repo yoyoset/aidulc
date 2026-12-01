@@ -672,3 +672,22 @@ scripts\sync_schema.ps1 -Verify
 
 
 
+
+### 2026-12-01 · v2.1.4 SRP 重构与收口（H-01 ~ H-14）
+
+- **Phase 0（H-01）**：24 项门禁全绿后分 3 个逻辑 commit 封存积压的 2.1.4 改动（`d475445` / `5f214b7` / `79e0969`）。
+- **Phase 1（H-02~H-06）**：拆解贴 600 行红线的高频热区：
+  - `sync_v2_service.rs` 拆出 `merge.rs` + `tests.rs`（12 tests PASS）。
+  - `word_library_service.rs` 拆为目录模块 `mod/scoring/mutations/tests.rs`（7 tests PASS）。
+  - `v1_books.rs` 抽出 `application/book_push_service.rs`（46 server tests PASS）。
+  - `highlights.js` 拆出 `highlight_popover.js`；`dictionary_panel.js` 拆出 `dictionary_card_render.js`。
+  - `words.css` 拆出 `words_runner.css`；`reader.css` 拆出 `reader_overlays.css` + `reader_follow.css`。
+- **Phase 2（H-07~H-10）**：
+  - `reader_view.js` 拆出 `reader_tts.js` / `reader_shortcuts.js` / `reader_stats_popover.js` / `reader_progress.js`，`render()` 拆分为 `_renderTopBar()` / `_renderMainStage()` / `_bindSubComponents()`。
+  - `atomic_block.js::create()` 与 `shell_view.js::render()` 拆分至单函数 ≤ 80 行。
+  - `store_mod.rs::migrate()`（1287 行）无损拆入 `store/migrations/{mod,v01_v17,v18_v20,v21_v29,v30_v39,v40_v43}.rs`（117 store tests PASS）。
+  - `scripts/file_size_baseline.json` 的 `functionOverBaseline` 从 `13` 下调至 `8`。
+- **Phase 3（H-11~H-14）**：
+  - 新增 `core/ab_loop.js`（4 个 Vitest 单测）与 `views/reader/shadow_deck.js`（4 预设 + A-B 循环 + 微调 + 纯前端本机 `MediaRecorder` 录音对比，切句/退出自动释放音轨与 Blob URL）。
+  - `chapter_menu.js` 与 `play_menu.js` 接入 `AiduOverlayHost.manager()`。
+  - `word_event_sink.js` 统一走 IndexedDB Outbox（`sync_engine.enqueueWordEvent`）；`#/words` 离线自动回落本地镜像 + `word_sort_core.js` 排序。

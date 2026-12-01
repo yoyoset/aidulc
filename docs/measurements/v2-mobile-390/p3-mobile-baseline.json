@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-01T12:55:50.592Z",
+  "generated_at": "2026-12-01T15:12:09.964Z",
   "fixture": "scripts/p3_fixture_books.json",
   "chrome": "Chrome/158.0.8127.88",
   "note": "headless: 安全区为 0, 真机 safe-area 需 Android/iOS 设备复核",

@@ -1,6 +1,6 @@
 # 390×844 移动端基线 (P3-1)
 
-- 生成: 2026-12-01T12:55:50.592Z
+- 生成: 2026-12-01T15:12:09.964Z
 - 浏览器: Chrome/158.0.8127.88
 - fixture: scripts/p3_fixture_books.json
 - headless: 安全区为 0, 真机 safe-area 需 Android/iOS 设备复核

@@ -3,6 +3,14 @@
 use rusqlite::{params, Connection};
 
 pub(super) fn run(conn: &Connection, version: i64) -> Result<(), String> {
+    part_0(conn, version)?;
+    part_1(conn, version)?;
+    part_2(conn, version)?;
+    part_3(conn, version)?;
+    Ok(())
+}
+
+fn part_0(conn: &Connection, version: i64) -> Result<(), String> {
     // v21 (来源定位 V4, 2026-08-09): vocab 加来源定位列。
     // 加词时记录"这个词从哪本书哪章哪句划出来的" (设计稿 §02 原文语境 + 跳转)。
     // 旧数据留空 (None), UI 降级为只显示来源句; 新加词写入。
@@ -102,6 +110,10 @@ pub(super) fn run(conn: &Connection, version: i64) -> Result<(), String> {
     // 改成按章分组 { chapter: number[] }——旧格式切章时互相覆盖, 导致"书签没了", 见
     // docs/archive/GOAL_2026-08-13_UX7.md 二/#3。老数据不丢: 数组按该行自己的 chapter 列归位;
     // 已经是对象的行原样跳过 (幂等, 防止迁移重跑把数据二次包裹)。
+    Ok(())
+}
+
+fn part_1(conn: &Connection, version: i64) -> Result<(), String> {
     if version < 26 {
         conn.execute_batch("BEGIN IMMEDIATE;")
             .map_err(|e| format!("迁移 v26 开始失败: {e}"))?;
@@ -212,6 +224,10 @@ pub(super) fn run(conn: &Connection, version: i64) -> Result<(), String> {
     // 迁移把存量的非 default 生词行归并过去: 同一个 (user_id, lemma) 如果 default 下已经有
     // 一行, 保留 updated_at 更晚的那行(SRS 进度更新更可信); 没有的话直接把这行的
     // key/profile_id 改到 default 下 (数据不丢, 只是换了个桶)。
+    Ok(())
+}
+
+fn part_2(conn: &Connection, version: i64) -> Result<(), String> {
     if version < 28 {
         conn.execute_batch("BEGIN IMMEDIATE;")
             .map_err(|e| format!("迁移 v28 开始失败: {e}"))?;
@@ -284,6 +300,10 @@ pub(super) fn run(conn: &Connection, version: i64) -> Result<(), String> {
     // 不互相覆盖", 没有记录"这条书签是什么时候标的", 面板列多条书签时分不清先后。老行
     // 没有单条书签级别的时间戳, at 用该行的 updated_at 兜底(不是真实创建时间, 是"至少
     // 不是 0/未知"的最佳近似); 已经是 {i,at} 对象的行原样跳过 (幂等, 防止迁移重跑二次包裹)。
+    Ok(())
+}
+
+fn part_3(conn: &Connection, version: i64) -> Result<(), String> {
     if version < 29 {
         conn.execute_batch("BEGIN IMMEDIATE;")
             .map_err(|e| format!("迁移 v29 开始失败: {e}"))?;

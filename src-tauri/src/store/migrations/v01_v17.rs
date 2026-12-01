@@ -3,6 +3,13 @@
 use rusqlite::Connection;
 
 pub(super) fn run(conn: &Connection, version: i64) -> Result<(), String> {
+    part_0(conn, version)?;
+    part_1(conn, version)?;
+    part_2(conn, version)?;
+    Ok(())
+}
+
+fn part_0(conn: &Connection, version: i64) -> Result<(), String> {
     if version < 1 {
         conn.execute_batch(
                 "CREATE TABLE vocab (
@@ -104,6 +111,10 @@ pub(super) fn run(conn: &Connection, version: i64) -> Result<(), String> {
     // 1. canonical profile: self → default (AIDU default)
     // 2. vocab 加 payload 列保存完整 canonical JSON (deepData/lastReview/lastGrade/浮点 interval 不丢失)
     //    dictionary 的 payload 列 v1 已有, 不再重复添加 (审查确认: 重复 ALTER 会报 duplicate column)
+    Ok(())
+}
+
+fn part_1(conn: &Connection, version: i64) -> Result<(), String> {
     if version < 3 {
         conn.execute_batch(
                 "ALTER TABLE vocab ADD COLUMN payload TEXT;
@@ -223,6 +234,10 @@ pub(super) fn run(conn: &Connection, version: i64) -> Result<(), String> {
             .map_err(|e| format!("迁移 v8 失败: {e}"))?;
     }
     // v9 (进度算法): jobs.progress — 后端算全书完成度 (阶段权重, 0-100)
+    Ok(())
+}
+
+fn part_2(conn: &Connection, version: i64) -> Result<(), String> {
     if version < 9 {
         conn.execute_batch(
                 "ALTER TABLE jobs ADD COLUMN progress REAL NOT NULL DEFAULT 0;

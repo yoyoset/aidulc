@@ -202,15 +202,18 @@
         followBtn.title = isFollow ? '退出逐句跟读' : '逐句跟读 (进/退)';
         followBtn.setAttribute('aria-label', followBtn.title);
       },
-      setWordReading(segIdx) {
+      _bubble: (segIdx) => (segIdx >= 0 ? block.querySelector(`.bubble[data-seg-idx="${segIdx}"]`) : null),
+      _clearWordReadingInner() {
         const cur = block.querySelector('.bubble.word-reading');
         if (cur) cur.classList.remove('word-reading');
-        const b = segIdx >= 0 ? block.querySelector(`.bubble[data-seg-idx="${segIdx}"]`) : null;
+      },
+      setWordReading(segIdx) {
+        this._clearWordReadingInner();
+        const b = this._bubble(segIdx);
         if (b) b.classList.add('word-reading');
       },
       clearWordReading() {
-        const cur = block.querySelector('.bubble.word-reading');
-        if (cur) cur.classList.remove('word-reading');
+        this._clearWordReadingInner();
       },
       measureSweep() {
         const blockRect = block.getBoundingClientRect();

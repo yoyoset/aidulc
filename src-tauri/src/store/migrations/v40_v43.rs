@@ -43,17 +43,17 @@ pub(super) fn run(conn: &Connection, version: i64) -> Result<(), String> {
     // v41 (Aidulc 2.0 分体架构, 2026-11-29): 账户化 / 多语种 / 多端同步支撑。
     // 具体 DDL 在 migrate_v41 里 (顺序仍是本函数的一部分, 只是在末尾调用一次)。
     if version < 41 {
-        migrate_v41(&conn)?;
+        migrate_v41(conn)?;
     }
     // v42 (P2-2b, 2026-12-01): catalog 元数据物化。列表不再为每本书读整本
     // bookpack.json (N+1); 缺列时由 catalog 首次访问回填 (幂等)。
     if version < 42 {
-        migrate_v42_catalog_meta(&conn)?;
+        migrate_v42_catalog_meta(conn)?;
     }
     // v43 (Aidulc 2.1, 2026-12-01): 纯词库点击排序 (vocab 汇总列 + word_events 账本)
     // 与备料中心 (prep_nodes / ingest_logs)。纯加法, 对 v42 零破坏。
     if version < 43 {
-        migrate_v43(&conn)?;
+        migrate_v43(conn)?;
     }
     Ok(())
 }

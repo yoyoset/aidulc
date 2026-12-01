@@ -5,6 +5,12 @@ use rusqlite::{params, Connection};
 use std::collections::HashSet;
 
 pub(super) fn run(conn: &Connection, version: i64) -> Result<(), String> {
+    part_0(conn, version)?;
+    part_1(conn, version)?;
+    Ok(())
+}
+
+fn part_0(conn: &Connection, version: i64) -> Result<(), String> {
     type LegacyProduct = (
         String,
         String,
@@ -150,6 +156,10 @@ pub(super) fn run(conn: &Connection, version: i64) -> Result<(), String> {
     //     不同用户进度/时长各自独立 (现状无人维度, 多人会互相覆盖)。
     //   - highlights 加 user_id 列 (id 主键不变)。
     // 事务内完成 (BEGIN IMMEDIATE), 失败回滚, 仿 v18 的可回滚迁移模式。
+    Ok(())
+}
+
+fn part_1(conn: &Connection, version: i64) -> Result<(), String> {
     if version < 20 {
         conn.execute_batch("BEGIN IMMEDIATE;")
             .map_err(|e| format!("迁移 v20 开始失败: {e}"))?;

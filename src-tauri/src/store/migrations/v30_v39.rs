@@ -3,6 +3,13 @@
 use rusqlite::Connection;
 
 pub(super) fn run(conn: &Connection, version: i64) -> Result<(), String> {
+    part_0(conn, version)?;
+    part_1(conn, version)?;
+    part_2(conn, version)?;
+    Ok(())
+}
+
+fn part_0(conn: &Connection, version: i64) -> Result<(), String> {
     if version < 31 {
         conn.execute(
             "UPDATE batches SET total_books = (
@@ -118,6 +125,10 @@ pub(super) fn run(conn: &Connection, version: i64) -> Result<(), String> {
             )
             .map_err(|e| format!("迁移 v34 失败: {e}"))?;
     }
+    Ok(())
+}
+
+fn part_1(conn: &Connection, version: i64) -> Result<(), String> {
     if version < 35 {
         // 多词典源管理 (2026-09-04, 用户: "词典这个位置放出来...可以加多个词典")。
         // dict_base 表本身不变(仍是 word 主键的全局基底), 新增一张记账表 + 一列
@@ -229,6 +240,10 @@ pub(super) fn run(conn: &Connection, version: i64) -> Result<(), String> {
     // 但已经写坏的游标不会自己回头: 这里把所有行 last_pull_rev 归 0, 下次同步重新全量
     // 拉一遍。合并按 updated_at 新者胜, 本地更新的词不会被远端覆盖, 代价只是多一次下载;
     // last_push_at 保留, 不触发全量重推。
+    Ok(())
+}
+
+fn part_2(conn: &Connection, version: i64) -> Result<(), String> {
     if version < 38 {
         conn.execute_batch(
                 "UPDATE sync_state SET last_pull_rev = 0;

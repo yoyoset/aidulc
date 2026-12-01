@@ -184,3 +184,36 @@
 }
 .rd-calibrator-reset:hover { color: var(--md-sys-color-primary); }
 
+
+/* ---- ShadowDeck A-B 循环与本机录音对比 (H-11) ---- */
+.rd-follow-ab,
+.rd-follow-rec-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.rd-follow-ab-label {
+  font-size: var(--md-sys-font-size-label-s);
+  color: var(--rd-ink-3);
+  padding: 0 4px;
+}
+.rd-follow-ab-label.active {
+  color: var(--rd-accent);
+  font-weight: 600;
+}
+.rd-follow-ab-btn,
+.rd-follow-rec,
+.rd-follow-cmp {
+  border: 1px solid var(--rd-surface-sunken);
+  border-radius: var(--md-sys-radius-pill);
+  background: transparent;
+  color: var(--rd-ink-2);
+  padding: 2px 8px;
+  cursor: pointer;
+  font-family: var(--md-sys-font-sans);
+  font-size: var(--md-sys-font-size-label-s);
+}
+.rd-follow-rec.recording {
+  border-color: var(--md-sys-color-error);
+  color: var(--md-sys-color-error);
+}

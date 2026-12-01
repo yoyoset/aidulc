@@ -592,12 +592,15 @@
       progress.appendChild(slider);
       wrap.appendChild(progress);
 
-      this.followBar = new FollowBar({
+      const DeckClass = global.ShadowDeck || FollowBar;
+      this.followBar = new DeckClass({
         presets: AiduFollowPresets.allPresets(),
         activePreset: this._presetKey,
         onSelectPreset: (key) => this._selectPreset(key),
         onFineTune: (patch) => this._onFineTune(patch),
         onExit: () => this._togglePace(),
+        getCurrentIndex: () => (this._followTarget >= 0 ? this._followTarget : this._anchorIndex),
+        onPlayOriginal: () => this._playOne(this._followTarget >= 0 ? this._followTarget : this._anchorIndex),
       });
       this.supportPanel = new SupportPanel({
         getVerified: () => ({ n: this.rd.verifiedCount(), total: this.sentences.length }),
@@ -1541,7 +1544,10 @@
       if (this.ruler && this.ruler.el.parentNode) this.ruler.el.parentNode.removeChild(this.ruler.el);
       if (this.silentCard) this.silentCard.hide();
       if (this.commandPalette) this.commandPalette.close();
-      if (this.followBar && this.followBar.el.parentNode) this.followBar.el.parentNode.removeChild(this.followBar.el);
+      if (this.followBar) {
+        if (this.followBar.cleanup) this.followBar.cleanup();
+        if (this.followBar.el.parentNode) this.followBar.el.parentNode.removeChild(this.followBar.el);
+      }
       if (this.supportPanel && this.supportPanel.el.parentNode) this.supportPanel.el.parentNode.removeChild(this.supportPanel.el);
       if (this.settingsOverlay && this.settingsOverlay.el.parentNode) this.settingsOverlay.el.parentNode.removeChild(this.settingsOverlay.el);
       clearTimeout(this._saveTimer);

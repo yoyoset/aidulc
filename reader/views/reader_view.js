@@ -376,12 +376,7 @@
 
     /** M7 R37: 顶栏显示"今日已读 X 分钟" */
     _loadTodayStats() {
-      if (!this.todayEl || !this.bookId) return;
-      AiduReadingService.stats(this.bookId, 1).then((res) => {
-        const d = (res.ok && res.data) || {};
-        const mins = Math.floor((d.today_ms || 0) / 60000);
-        this.todayEl.textContent = mins > 0 ? `今日 ${mins} 分钟` : '';
-      });
+      if (global.AiduReaderStats) global.AiduReaderStats.loadToday(this);
     }
 
     /** 生词轻标开关 + 词表 → 匹配表; 关闭时返回 null (渲染侧据此完全跳过) */
@@ -514,15 +509,25 @@
       container.innerHTML = '';
       const wrap = document.createElement('div');
       wrap.className = 'reader-page';
-
-      // 沉浸: 隐藏 shell 导航, 阅读器全宽
       document.body.classList.add('reader-active');
 
-      // 顶栏 单行: 返回 · 书名 · 章名 · 第 n/N 句 · 设置 (随滚动淡出)
+      const { top, title, playBtn } = this._renderTopBar();
+      wrap.appendChild(top);
+      const { slider } = this._renderMainStage(wrap, playBtn);
+      container.appendChild(wrap);
+      this._bindSubComponents(title, slider);
+
+      this._applyModeChrome();
+      this._updatePaceUI();
+      this._updateFollowDataAttrs();
+      this._updateTopCount();
+      this._maybeShowOnboarding();
+    }
+
+    _renderTopBar() {
       const top = document.createElement('header');
       top.className = 'rd-top';
       this.topEl = top;
-      // 2.1: 显式三模式胶囊 (精读 | 跟读 | 听书), 与书名/章名同一行
       if (global.AiduReaderModeBar) {
         this.modeBar = new AiduReaderModeBar({
           mode: this.readerMode || 'read',
@@ -530,80 +535,52 @@
         });
         top.appendChild(this.modeBar.el);
       }
-      const back = document.createElement('button');
-      back.className = 'rd-back';
-      back.textContent = '←';
-      back.title = '返回';
-      back.setAttribute('aria-label', back.title);
-      back.onclick = () => this.onBack && this.onBack();
+      const mkBtn = (cls, text, titleText, onClick) => {
+        const b = document.createElement('button');
+        b.className = cls;
+        b.textContent = text;
+        b.title = titleText;
+        b.setAttribute('aria-label', titleText);
+        b.onclick = onClick;
+        return b;
+      };
+      const back = mkBtn('rd-back', '←', '返回', () => this.onBack && this.onBack());
       const title = document.createElement('span');
       title.className = 'rd-title';
       this.titleEl = title;
       const count = document.createElement('span');
       count.className = 'rd-count';
       this.countEl = count;
-      // M7 R37: 今日已读时长 (顶栏, 阅读量可见)
       const today = document.createElement('span');
       today.className = 'rd-today';
       this.todayEl = today;
-      // UX7 #3: 顶栏「🔖 书签」入口 —— 不再只藏在 Ctrl+K 命令面板里
-      const bookmarksBtn = document.createElement('button');
-      bookmarksBtn.className = 'rd-gear rd-bookmarks-btn';
-      bookmarksBtn.textContent = '🔖';
-      bookmarksBtn.title = '书签';
-      bookmarksBtn.setAttribute('aria-label', bookmarksBtn.title);
-      bookmarksBtn.onclick = () => this.bookmarks.showPanel();
-      // UX7 #4: 顶栏「📕 笔记」入口(摘录面板)—— 不再只藏在 Ctrl+K 命令面板里
-      const notesBtn = document.createElement('button');
-      notesBtn.className = 'rd-gear rd-notes-btn';
-      notesBtn.textContent = '📕';
-      notesBtn.title = '笔记(摘录)';
-      notesBtn.setAttribute('aria-label', notesBtn.title);
-      notesBtn.onclick = () => this.highlights.togglePanel();
-      // 2026-08-31: 顶栏「⏱ 跟读校准」—— 高亮和声音对不上时从当前句起整体平移
-      const syncBtn = document.createElement('button');
-      syncBtn.className = 'rd-gear rd-sync-btn';
-      syncBtn.textContent = '⏱';
-      syncBtn.title = '跟读校准 (高亮和声音对不上时用)';
-      syncBtn.setAttribute('aria-label', syncBtn.title);
-      syncBtn.hidden = true; // 无音频的章节没有可校准的时间轴, 由 _loadChapter 按章开关
-      syncBtn.onclick = () => this.calibrator.toggle();
+      const bookmarksBtn = mkBtn('rd-gear rd-bookmarks-btn', '🔖', '书签', () => this.bookmarks.showPanel());
+      const notesBtn = mkBtn('rd-gear rd-notes-btn', '📕', '笔记(摘录)', () => this.highlights.togglePanel());
+      const syncBtn = mkBtn('rd-gear rd-sync-btn', '⏱', '跟读校准 (高亮和声音对不上时用)', () => this.calibrator.toggle());
+      syncBtn.hidden = true;
       this.syncBtn = syncBtn;
-      const gear = document.createElement('button');
-      gear.className = 'rd-gear';
-      gear.textContent = '⚙';
-      gear.title = '页面设置';
-      gear.setAttribute('aria-label', gear.title);
-      gear.onclick = () => {
-        // B (2026-08-11): 打开前把 live 的 pace/preset 同步进 settings 快照 —— 设置浮层
-        // 的「播放」节要反映当前值 (pace 可能被 S 键/↻ 改过, preset 可能被跟读条改过,
-        // 只读 DB 里的 _settings 是旧的)。
+      const gear = mkBtn('rd-gear', '⚙', '页面设置', () => {
         if (this._settings) {
           this._settings.pace = this.rd.pace;
           this._settings.preset = this._presetKey;
         }
         this.settingsOverlay.setSettings(this._settings);
         this.settingsOverlay.toggle();
-      };
-      const playBtn = document.createElement('button');
-      playBtn.className = 'rd-gear rd-playmenu-btn';
-      playBtn.textContent = '🌙';
-      playBtn.title = '连播与睡眠定时';
-      playBtn.setAttribute('aria-label', playBtn.title);
-      playBtn.onclick = (e) => {
+      });
+      const playBtn = mkBtn('rd-gear rd-playmenu-btn', '🌙', '连播与睡眠定时', (e) => {
         e.stopPropagation();
         if (this.playMenu) this.playMenu.toggle();
-      };
+      });
       top.append(back, title, today, count, bookmarksBtn, notesBtn, syncBtn, playBtn, gear);
-      wrap.appendChild(top);
+      return { top, title, playBtn };
+    }
 
-      // 正文容器 (滚动条归窗口)
+    _renderMainStage(wrap, playBtn) {
       const content = document.createElement('div');
       content.className = 'reader-content';
       content.id = 'reader-content';
       wrap.appendChild(content);
 
-      // 底部 3px 进度轨
       const progress = document.createElement('div');
       progress.className = 'rd-progress';
       const slider = document.createElement('input');
@@ -615,7 +592,6 @@
       progress.appendChild(slider);
       wrap.appendChild(progress);
 
-      // 逐句跟读条 (仅 sentence 节奏显示)
       this.followBar = new FollowBar({
         presets: AiduFollowPresets.allPresets(),
         activePreset: this._presetKey,
@@ -623,47 +599,26 @@
         onFineTune: (patch) => this._onFineTune(patch),
         onExit: () => this._togglePace(),
       });
-      wrap.appendChild(this.followBar.el);
-
-      // 对照台右栏 (仅 bench 模式显示)
       this.supportPanel = new SupportPanel({
-        getVerified: () => ({
-          n: this.rd.verifiedCount(),
-          total: this.sentences.length,
-        }),
+        getVerified: () => ({ n: this.rd.verifiedCount(), total: this.sentences.length }),
       });
-      wrap.appendChild(this.supportPanel.el);
-
-      // 跟读校准面板 (2026-08-31)。状态/落库在 views/reader/timing_controller.js,
-      // 时间计算在 core/timing_offsets.js(纯函数, 有单测), 这里只接线。
-      const nudge = (from, delta) => {
-        if (this.timing.nudge(this.sentences, this.chapterIndex, from, delta)) this.calibrator.refresh();
-      };
       this.calibrator = new SyncCalibrator({
         getHighlightIndex: () => this._anchorIndex,
         getAnchors: () => this.timing.anchorsFor(this.chapterIndex),
-        onNudge: nudge,
-        onReset: () => {
-          this.timing.reset(this.sentences, this.chapterIndex);
-          this.calibrator.refresh();
+        onNudge: (from, delta) => {
+          if (this.timing.nudge(this.sentences, this.chapterIndex, from, delta)) this.calibrator.refresh();
         },
+        onReset: () => { this.timing.reset(this.sentences, this.chapterIndex); this.calibrator.refresh(); },
       });
-      wrap.appendChild(this.calibrator.el);
-
-      // 页面设置浮层
       this.settingsOverlay = new SettingsOverlay({
         settings: this._settings,
         onPatch: (patch) => this._onSettingsPatch(patch),
       });
-      wrap.appendChild(this.settingsOverlay.el);
-
-      // P1-1/P1-2: 连播开关 + 睡眠定时 (状态机在 core/continuous_playback.js)
       this.playMenu = new ReaderPlayMenu({
         getState: () => (this.continuous ? this.continuous.snapshot(Date.now()) : { enabled: false, sleepMode: 'off' }),
         onToggleAutoNext: (on) => this._setAutoNext(on),
         onSleep: (value) => this._setSleepTimer(value),
       });
-      wrap.appendChild(this.playMenu.el);
       this._onDocClick = (e) => {
         if (!this.playMenu || !this.playMenu.isOpen) return;
         if (this.playMenu.el.contains(e.target) || (playBtn && playBtn.contains(e.target))) return;
@@ -671,7 +626,14 @@
       };
       document.addEventListener('click', this._onDocClick);
 
-      // 静默正文卡片 / 命令面板 (挂 body, 定位自由)
+      const status = document.createElement('div');
+      status.className = 'rd-status';
+      status.id = 'reader-status';
+      wrap.append(this.followBar.el, this.supportPanel.el, this.calibrator.el, this.settingsOverlay.el, this.playMenu.el, status);
+      return { slider };
+    }
+
+    _bindSubComponents(title, slider) {
       this.silentCard = new SilentCard({
         getCurrentIndex: () => this._anchorIndex,
         getCurrentSentence: () => this.sentences[this._anchorIndex] || null,
@@ -682,23 +644,11 @@
         onShowHighlights: () => this.highlights.togglePanel(),
         onShowReadingStats: () => this._showReadingStats(),
       });
-
-      // M7 R17: 选中文字 → 摘录
       this.highlights.attach();
 
-      // 状态行 (临时浮窗)
-      const status = document.createElement('div');
-      status.className = 'rd-status';
-      status.id = 'reader-status';
-      wrap.appendChild(status);
-
-      container.appendChild(wrap);
-
-      // UX7 #2: 浮动全局播放/停止按钮 (挂 body, 定位自由, 仿 silentCard/ruler)
       this.globalStop = new GlobalStopButton({ onToggle: () => this._togglePlayback() });
       document.body.appendChild(this.globalStop.el);
 
-      // P3-2b: 窄屏底部工具条 (桌面隐藏, 不改桌面布局)
       this.mobileBar = new ReaderMobileToolbar({
         onMode: () => this._cycleMode(),
         onBookmarks: () => this.bookmarks.showPanel(),
@@ -710,7 +660,6 @@
       this.mobileBar.setVisible(!!(global.AiduViewport && AiduViewport.isMobile()));
       this.mobileBar.setModeLabel(this.rd.displayMode);
 
-      // 章节尺 (最左 26px, 全屏定位)
       this.ruler = new ChapterRuler({
         chapters: this.bookpack ? this.bookpack.chapters : [],
         currentIndex: this.chapterIndex,
@@ -718,8 +667,6 @@
       });
       document.body.appendChild(this.ruler.el);
 
-      // UX6 #5 (2026-08-13): 章节下拉菜单 —— 章多时章节尺刻度太密/放不下,
-      // 顶栏章名可点弹全部章节列表精确选章。与章节尺互补, 不替代。
       this.chapterMenu = new ChapterMenu({
         triggerEl: title,
         getChapters: () => (this.bookpack ? this.bookpack.chapters : []),
@@ -727,7 +674,6 @@
         onSelect: (idx) => this._jumpChapter(idx),
       });
 
-      // 音频接线 (进度轨外部注入)
       this.player.bindDOM({
         shadow: this.shadow,
         onStatus: (text) => this._setStatus(text),
@@ -744,21 +690,12 @@
 
       window.addEventListener('keydown', this._onKeydown);
       window.addEventListener('scroll', this._onScroll, { passive: true });
-      // F8 (2026-08-08): 关窗口/切后台前落盘位置 —— 连续播放中直接关窗口, 靠 pause 事件
-      // 落盘会丢 (WebView 销毁时 pause 不保证触发)。
       this._onPageHide = () => {
         this._saveProgress();
-        // 锁屏/切后台回来时补一次睡眠定时判定 (iOS 会冻结定时器, 只能靠事件回补)
         if (this.readerMode === 'listen') this._playbackTick(Date.now());
       };
       window.addEventListener('pagehide', this._onPageHide);
       document.addEventListener('visibilitychange', this._onPageHide);
-
-      this._applyModeChrome();
-      this._updatePaceUI();
-      this._updateFollowDataAttrs();
-      this._updateTopCount();
-      this._maybeShowOnboarding();
     }
 
     /** 设计 §4 可发现性兜底: 首次进入的一次性快捷键提示 (localStorage 记一次) */
@@ -1048,139 +985,19 @@
 
     /** M7 R39: 本周阅读面板 (近 7 天条形图, 复用 reading_daily 数据) */
     _showReadingStats() {
-      const existing = document.getElementById('rd-stats-panel');
-      if (existing) { existing.remove(); return; }
-      const panel = document.createElement('div');
-      panel.id = 'rd-stats-panel';
-      panel.className = 'hl-panel';
-      const head = document.createElement('div');
-      head.className = 'hl-panel-head';
-      const title = document.createElement('span');
-      title.textContent = '本周阅读';
-      const close = document.createElement('button');
-      close.className = 'btn-small';
-      close.textContent = '✕';
-      close.setAttribute('aria-label', '关闭');
-      close.onclick = () => panel.remove();
-      head.append(title, close);
-      const body = document.createElement('div');
-      body.className = 'hl-panel-list';
-      body.textContent = '加载中…';
-      panel.append(head, body);
-      if (window.AiduOverlayHost) window.AiduOverlayHost.mount(panel, 'drawer');
-      else document.body.appendChild(panel);
-      AiduReadingService.stats(this.bookId, 7).then((res) => {
-        body.innerHTML = '';
-        const d = (res.ok && res.data) || {};
-        const days = d.days || [];
-        const today = Math.floor(Date.now() / 86400000);
-        const bars = [];
-        for (let i = 6; i >= 0; i--) {
-          const day = today - i;
-          const hit = days.find((x) => x.day === day);
-          bars.push({ day, ms: hit ? hit.ms : 0 });
-        }
-        const max = Math.max(1, ...bars.map((b) => b.ms));
-        const chart = document.createElement('div');
-        chart.className = 'vocab-chart';
-        bars.forEach((b) => {
-          const bar = document.createElement('div');
-          bar.className = 'vocab-chart-bar';
-          const mins = Math.round(b.ms / 60000);
-          bar.style.height = Math.max(2, Math.round((b.ms / max) * 42)) + 'px';
-          bar.title = new Date(b.day * 86400000).toLocaleDateString() + ' ' + mins + ' 分钟';
-          chart.appendChild(bar);
-        });
-        body.appendChild(chart);
-        const total = Math.round(bars.reduce((s, b) => s + b.ms, 0) / 60000);
-        const totalEl = document.createElement('div');
-        totalEl.className = 'preview-meta';
-        totalEl.textContent = `本周共读 ${total} 分钟`;
-        body.appendChild(totalEl);
-      });
+      if (global.AiduReaderStats) global.AiduReaderStats.showPanel(this);
     }
 
     async _restoreState() {
-      const res = this._readingState
-        ? { ok: true, data: this._readingState }
-        : await AiduReadingService.get(this.bookId);
-      if (!res.ok || !res.data) return;
-      const state = res.data;
-      const prev = this._localSeenPosition();
-      const chapter = state.chapter != null ? state.chapter : state.chapter_index;
-      if (chapter != null && chapter < this.bookpack.chapters.length && chapter >= 0 && chapter !== this.chapterIndex) {
-        this.chapterIndex = chapter;
-        // R4-1: 恢复位置切章时同样清空书签 (书签只属于各自那章)
-        this.bookmarks.restore([]);
-        await this._loadChapter();
-      }
-      // UX7 #3: 书签按章持久化, 已经在 _loadChapter() 里按 this.chapterIndex 读回
-      // (无论是这里上面刚跳的章, 还是 open() 里默认的第 0 章都走同一条路径, 不再在这里
-      // 重复处理——避免两处各写一份逻辑、又漏改一处的老毛病)。
-      this.rd.restoreVerified((this._verifiedMap && this._verifiedMap[this.chapterIndex]) || []);
-      const pos = state.position_ms != null ? state.position_ms : 0;
-      if (pos && chapter === this.chapterIndex) {
-        // R1-1 (2026-08-08): 等音频就绪再 setPosition —— 否则 loadChapter 的 fire-and-forget
-        // 让这里永远在 audio 就绪前执行, 位置恢复被静默跳过 (P0: 打开书总从句首开始)。
-        // 竞态防护: await 期间切章/离开则丢弃。
-        const gen = this._generation;
-        if (this.player.audioReady) await this.player.audioReady;
-        if (gen !== this._generation) return;
-        if (!document.getElementById('reader-content')) return;
-        if (this.player.audio) {
-          this.player.setPosition(pos);
-          // 恢复锚点 (player 全局播放键 + 阅读器当前句) 到该位置所在句
-          const si = AiduTimeline.findSentenceIndex(this.sentences, pos);
-          if (si >= 0) {
-            this.player.anchorIndex = si;
-            this._setAnchor(si, { scroll: false });
-          }
-        }
-      }
-      // M7 R18 / P0-2b: 累计时长恢复后建立本地阅读账单基线；没有位置时也要恢复。
-      this.player.timeSpentMs = state.time_spent_ms || this.player.timeSpentMs || 0;
-      if (global.AiduReadingSession) {
-        this._readingSession = AiduReadingSession.create(this.bookId, this.player.timeSpentMs);
-      }
-      this._maybeRemoteResumeNotice(state, prev, pos);
+      if (global.AiduReaderProgress) return global.AiduReaderProgress.restoreState(this);
     }
 
     _localSeenPosition() {
-      try {
-        const raw = window.localStorage.getItem('aidulc.reader.pos.' + this.bookId);
-        return raw ? JSON.parse(raw) : null;
-      } catch (_) {
-        return null;
-      }
+      return global.AiduReaderProgress ? global.AiduReaderProgress.localSeenPosition(this.bookId) : null;
     }
 
-    /**
-     * 跨设备续听提示 (docs/04 §4): 云端位置比本机上次看到的新 6 秒以上, 且章节或
-     * 位置明显不同 → 说明是另一台设备推进的。给 3 秒可撤销 Toast, 避免"进度怎么跳了"。
-     * 撤销只回退本机视图位置, 不回写服务器 (下一次保存会覆盖), 这是刻意的:
-     * 用户点撤销的意图是"我还在原处读", 不是"把另一台设备的进度删掉"。
-     */
     _maybeRemoteResumeNotice(state, prev, pos) {
-      if (!prev || !global.AiduToast || !AiduToast.showAction) return;
-      const updatedAt = Number(state.position_updated_at) || 0;
-      const seenAt = Number(prev.at) || 0;
-      const movedChapter = Number(prev.chapter) !== Number(this.chapterIndex);
-      const movedFar = Math.abs((Number(pos) || 0) - (Number(prev.position_ms) || 0)) > 5000;
-      if (!(updatedAt > seenAt + 6000) || (!movedChapter && !movedFar)) return;
-      const where = '已同步至最新进度 (第 ' + (this.chapterIndex + 1) + ' 章)';
-      AiduToast.showAction(where, '撤销', async () => {
-        if (prev.chapter !== this.chapterIndex) await this._jumpChapter(prev.chapter);
-        if (this.player.audioReady) await this.player.audioReady;
-        if (this.player.audio) {
-          this.player.setPosition(prev.position_ms || 0);
-          const si = AiduTimeline.findSentenceIndex(this.sentences, prev.position_ms || 0);
-          if (si >= 0) {
-            this.player.anchorIndex = si;
-            this._setAnchor(si, { scroll: true });
-          }
-        }
-        this._setStatus('已回到本机上次读到的位置');
-      }, { timeoutMs: 8000 });
+      if (global.AiduReaderProgress) global.AiduReaderProgress.maybeRemoteResumeNotice(this, state, prev, pos);
     }
 
     // ---------------- 锚点 / 当前句 ----------------
@@ -1574,31 +1391,7 @@
     // ---------------- 键盘 (设计 §4) ----------------
 
     _handleKeydown(e) {
-      // Ctrl+K 命令面板优先 (即使焦点在输入框)
-      if (e.ctrlKey && (e.key === 'k' || e.key === 'K')) {
-        e.preventDefault();
-        if (this.chapterMenu) this.chapterMenu.closeExternal(); // UX6 #5: 面板互斥
-        if (this.commandPalette) this.commandPalette.toggle();
-        return;
-      }
-      // 输入框/编辑区不劫持
-      const t = e.target;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) {
-        return;
-      }
-      switch (e.key) {
-        case 'j': case 'J': this._stepAnchor(1); e.preventDefault(); break;
-        case 'k': case 'K': this._stepAnchor(-1); e.preventDefault(); break;
-        case ' ': this._onSpace(); e.preventDefault(); break;
-        case 'Enter': this._onEnter(); e.preventDefault(); break;
-        case 't': case 'T': this._toggleSilentCard(); break;
-        case 'Escape': this._onEscape(); break;
-        case 's': case 'S': this._togglePace(); e.preventDefault(); break;
-        case '1': this._setMode('guess'); break;
-        case '2': this._setMode('silent'); break;
-        case '3': this._setMode('bench'); break;
-        default: break;
-      }
+      if (global.AiduReaderShortcuts) global.AiduReaderShortcuts.handleKeydown(this, e);
     }
 
     // ---------------- 三模式 / 夜间听书 / 无音频 TTS ----------------
@@ -1677,72 +1470,19 @@
     }
 
     _toggleTts() {
-      const synth = global.speechSynthesis;
-      if (!synth) {
-        this._setStatus('这台设备不支持系统朗读, 且本章没有预合成音频');
-        return;
-      }
-      if (this._ttsOn) {
-        this._ttsOn = false;
-        try { synth.cancel(); } catch (_) { /* 忽略 */ }
-        this._setStatus('已暂停系统朗读');
-        return;
-      }
-      if (!this.sentences.length) return;
-      this._ttsOn = true;
-      const lang = (this.bookpack && this.bookpack.sourceLanguage) || 'en';
-      const start = Math.max(0, this._anchorIndex);
-      const speakAt = (i) => {
-        if (!this._ttsOn || i >= this.sentences.length) {
-          this._ttsOn = false;
-          this._setStatus(i >= this.sentences.length ? '本章朗读完毕' : '');
-          return;
-        }
-        const text = this.sentences[i] && this.sentences[i].original_text;
-        if (!text) { speakAt(i + 1); return; }
-        this._onReadingAnchor(i);
-        this._trackShadow(i);
-        const u = new global.SpeechSynthesisUtterance(text);
-        u.lang = lang === 'en' ? 'en-US' : lang;
-        u.rate = this._speed || 1;
-        u.onend = () => speakAt(i + 1);
-        u.onerror = () => { this._ttsOn = false; };
-        synth.speak(u);
-      };
-      synth.cancel();
-      this._setStatus('系统 TTS 朗读中 (本章无预合成音频)');
-      speakAt(start);
+      if (global.AiduReaderTts) global.AiduReaderTts.toggle(this);
     }
 
     _onSpace() {
-      if (!this._chapterHasAudio()) {
-        this._toggleTts();
-        return;
-      }
-      if (this.rd.pace === 'sentence' && this._followTarget >= 0) {
-        this._playOne(this._followTarget); // S5: 逐句 → 只重播当前句 (句末停, 不复用通篇的 playFrom)
-      } else {
-        this._togglePlayback(); // 通篇: 播放/暂停 (无音频时降级 TTS)
-      }
+      if (global.AiduReaderShortcuts) global.AiduReaderShortcuts.onSpace(this);
     }
 
     _onEnter() {
-      if (this.rd.displayMode === 'guess') {
-        this._toggleReveal(this._anchorIndex);
-      } else if (this.rd.displayMode === 'bench' && this.supportPanel) {
-        this.supportPanel.openTranslation();
-      }
+      if (global.AiduReaderShortcuts) global.AiduReaderShortcuts.onEnter(this);
     }
 
     _onEscape() {
-      // UX6 #5: 章节下拉优先于其它浮层收起
-      if (this.chapterMenu && this.chapterMenu.isOpen()) { this.chapterMenu.close(); return; }
-      if (this.silentCard && this.silentCard.isOpen()) { this.silentCard.hide(); return; }
-      if (this.settingsOverlay && this.settingsOverlay.isOpen()) { this.settingsOverlay.close(); return; }
-      if (this.commandPalette && this.commandPalette.isOpen()) { this.commandPalette.close(); return; }
-      if (this.supportPanel && this.supportPanel.isTranslationOpen()) {
-        this.supportPanel._toggleTranslation();
-      }
+      if (global.AiduReaderShortcuts) global.AiduReaderShortcuts.onEscape(this);
     }
 
     // ---------------- 持久化 ----------------
@@ -1753,47 +1493,7 @@
     }
 
     _saveProgress() {
-      if (!this.bookId) return;
-      // UX7 #3: 当前章的书签集合写回按章分组的 map, 再整个 map 落盘——不会覆盖其它章。
-      // K26: bookmarks 现在是 Map<句下标, 创建时间ms>, 序列化成 [{i, at}, ...]。
-      const currentIdx = String(this.chapterIndex);
-      const currentBm = Array.from(this.bookmarks.bookmarks.entries()).map(([i, at]) => ({ i, at }));
-      if (currentBm.length) this._bookmarksByChapter[currentIdx] = currentBm;
-      else delete this._bookmarksByChapter[currentIdx];
-      // P0-2b: 每次落盘把“新增的播放时长”记成一条独立账单；位置仍走 reading。
-      // 只在 Web 的 Outbox 可用时记，桌面单机继续由 reading_save 记日累计。
-      if (global.AiduReadingSession && this._readingSession
-        && global.AiduSyncEngine && AiduSyncEngine.enabled && AiduSyncEngine.enabled()) {
-        const part = AiduReadingSession.take(this._readingSession, this.player.timeSpentMs || 0);
-        if (part) {
-          AiduSyncEngine.enqueue({
-            kind: 'reading_session',
-            data: Object.assign({ book_key: this.bookId }, part),
-          }).catch(() => { /* 保留 Outbox 下次重试 */ });
-        }
-      }
-      const state = {
-        bookKey: this.bookId,
-        chapter: this.chapterIndex,
-        position_ms: this.player.currentTimeMs,
-        bookmarks: this._bookmarksByChapter,
-        verified: this._verifiedMap || {},
-        time_spent_ms: this.player.timeSpentMs || 0, // M7 R18
-      };
-      // F41 (2026-08-08): 落盘失败不能静默 —— 否则用户以为已保存, 下次打开还原旧位置
-      AiduReadingService.save(state).catch(() => {
-        if (document.body.classList.contains('reader-active')) {
-          this._setStatus('进度保存失败 (磁盘写入失败?)');
-        }
-      });
-      // 2.1: 本机最后看到的位置。跨设备续听提示据此区分"这台设备刚读到哪"与
-      // "云端被另一台设备推进了"(见 _restoreState 的 remote-resume 判断)。
-      try {
-        window.localStorage.setItem(
-          'aidulc.reader.pos.' + this.bookId,
-          JSON.stringify({ chapter: this.chapterIndex, position_ms: this.player.currentTimeMs, at: Date.now() })
-        );
-      } catch (_) { /* 隐私模式写不进去: 只影响续听提示, 不影响进度本身 */ }
+      if (global.AiduReaderProgress) global.AiduReaderProgress.saveProgress(this);
     }
 
     cleanup() {

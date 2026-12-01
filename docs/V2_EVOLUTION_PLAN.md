@@ -78,7 +78,7 @@
 - [x] [P0-2 · 新同步全链路接线与部分失败确认](V2_MODULE_PLANS.md#p0-2)
 - [x] [P0-3 · 连接状态面板替换旧同步 UI](V2_MODULE_PLANS.md#p0-3)
 - [x] [P0-4 · 原子删除旧同步运行时、六位配对与命令](V2_MODULE_PLANS.md#p0-4)
-- [~] [P0-5 · 云代码归档、门禁与部署/当前文档收口](V2_MODULE_PLANS.md#p0-5)
+- [x] [P0-5 · 云代码归档、门禁与部署/当前文档收口](V2_MODULE_PLANS.md#p0-5)
 - [x] [P0-6 · 外部 CF/VPS 资源退役](V2_MODULE_PLANS.md#p0-6)
 
 > 2026-11-30：P0-0a/0b 契约基线已落地，P0-0c 的 golden fixtures 与解析门禁已落地（服务端双向契约断言待各 API 落地时补）；P0-1a/1b 已落地（导出隔离、导入目标/LWW、服务端目标账户修正）；P0-1c 的显式目标账户 UI、混合包警告、混合包单测与演练清单已落地，真实 13 临时环境演练待走；P0-2a 的逐项结果、entity cursor、has_more 与客户端保守清 Outbox 已落地；P0-2b 的阅读位置 Outbox、阅读时长账单和 Web 双计收敛已落地；P0-2c/2d 已接线（评分/摘录走 Outbox + 镜像）。P0-3 的服务端连接面板、顶栏真实状态与 last-success 持久化已落地。P0-4 已删除旧同步 Rust 运行时、legacy 命令、前端旧同步 UI、六位配对；push token 改名 `api_ingest_key_create`。P0-6 已实测 13：无旧 CF/Worker/KV 目录，13 即主库。其余模块仍不勾选。

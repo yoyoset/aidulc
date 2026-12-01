@@ -488,3 +488,21 @@ scripts\sync_schema.ps1 -Verify
   移动端输入统一 16px（避免 iOS 聚焦自动放大），内容区预留 Tab 高度。
 - P3 基线复跑：全部视口/页面横向溢出 0、`<44px` 触控目标 0、管理台四分区 0；0 阻断。
 - 未完成：软键盘弹出后的提交按钮可见性仍需真机（headless 不能模拟 iOS 键盘）。
+
+## 部署到 13（2026-12-01，内网）
+
+- 备份：`/opt/aidulc/data.bak-20261201-0135`（停容器后复制 db+wal+shm，57MB）。
+- 源码：tar over ssh（本机无 rsync），清空远端 `src-tauri/src` 与 `reader` 后解包；
+  未覆盖 13 上的 `docker-compose.yml`（卷路径是本机事实）。
+- 镜像：先 `docker tag aidulc:local aidulc:pre-v2` 留回滚点，`docker compose build` 成功
+  （rust:bookworm 拉取 + 编译 1m47s），新 image `sha256:cb3f2474c01d…`。
+- 切换：`docker compose stop aidulc` → 备份 → `up -d`；容器 healthy。
+- 验证：
+  - `/api/health` → `schema_version: 42`（v41→v42 物化列迁移已跑）。
+  - `/` 返回的 index 含 `views/me_view.js`、`play_menu.js`、`mobile_toolbar.js`。
+  - `docker logs` 无迁移/启动错误，only `aidulc-server listening on http://0.0.0.0:8080`。
+  - Pixel 6 真机（APK 仍是薄壳）：书架出现新筛选（全部/未读/在读/已读完）、最近读、详情按钮，
+    底部 Tab 为 书架/学习/我的；打开书进入阅读器；「我的」显示账户/登录名/角色/学习语种/可见标签/
+    连接状态（http://10.1.1.13:8115 · ravi）/立即同步/刷新状态/退出登录，进度 57% 保留。
+- 部署手册：`docs/DEPLOY_13.md`（含回滚步骤）。
+- 仍未完成：P3-4 的 iPhone/iPad Safari/PWA 矩阵与软键盘真机；P0-1c 的 13 临时环境迁移演练。

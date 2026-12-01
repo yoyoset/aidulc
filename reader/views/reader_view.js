@@ -19,6 +19,12 @@
 (function (global) {
   'use strict';
 
+  /** 本地 YYYYMMDD (事件账本的 day 口径, 与 docs/02 wordEvent.day 一致) */
+  function todayYmd() {
+    const d = new Date();
+    return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+  }
+
   class ReaderView {
     constructor(store) {
       this.store = store;
@@ -95,6 +101,12 @@
       this.continuous = null;
       this._pendingPlay = null;
       this.playMenu = null;
+      // 2.1 三模式 (docs/04 §4): read | shadow | listen; 夜间听书浮层与 TTS 兜底
+      this.readerMode = 'read';
+      this.modeBar = null;
+      this.nightView = null;
+      this._ttsOn = false;
+      this._prefetchedFor = -1;
 
       // M7 R17: 摘录标注
       this.highlights = new ReaderHighlights({
@@ -270,7 +282,7 @@
         font_size: 18, line_height: 1.7, content_width: 760,
         font_family: 'serif', theme: 'light', highlight_granularity: 'sentence',
         child_mode: false, display_mode: 'guess', pace: 'flow', preset: 'shadow', speed: 1.0,
-        palette: 'clay',
+        palette: 'clay', vocab_hint: true,
       });
 
       // 已入生词本的词 → 词下 1px 实线。R1-2: 双键匹配 (词面 + spaCy lemma)。
@@ -278,6 +290,11 @@
         (vres.ok && Array.isArray(vres.data) ? vres.data : [])
           .flatMap((d) => [String(d.lemma || d.word || '').toLowerCase(), String(d.word || d.lemma || '').toLowerCase()])
       );
+      // 2.1 生词轻标 (docs/03 §6): new/learning 阶段的词加一条极淡虚线下划线,
+      // mastered 自动消失。匹配用 buildSet 一次建表, 渲染时 O(1)/词, 零网络。
+      // 开关在阅读器「页面设置 → 生词轻标」(默认开), 存 reader_settings.vocab_hint。
+      this._vocabEntries = vres.ok && Array.isArray(vres.data) ? vres.data : [];
+      this._learningSet = this._computeLearningSet();
 
       if (!document.getElementById('reader-content')) return;
       await this._loadChapter();
@@ -367,6 +384,54 @@
       });
     }
 
+    /** 生词轻标开关 + 词表 → 匹配表; 关闭时返回 null (渲染侧据此完全跳过) */
+    _computeLearningSet() {
+      const on = !this._settings || this._settings.vocab_hint !== false;
+      if (!on || !global.AiduVocabHighlight) return null;
+      return global.AiduVocabHighlight.buildSet(this._vocabEntries || []);
+    }
+
+    /**
+     * 跟读事件 (docs/03 §3: shadow_read -> vocab.play_count)。
+     *
+     * 为什么是"整句里已入库的词各记一次"而不是只记一个词: 跟读是句级动作, 句子里的
+     * 每个词都被重听/复述了一遍; 只对**已在词库**的词记 (未入库的词没有汇总行, 记了
+     * 也不会显示), 且由 tracker 的 10s 防抖保证同一句连读不会刷爆计数。
+     */
+    _trackShadow(index) {
+      if (this.readerMode !== 'shadow') return;
+      const s = this.sentences && this.sentences[index];
+      if (!s || !Array.isArray(s.segments)) return;
+      const api = global.AiduWordTracker;
+      const sink = global.AiduWordEventSink;
+      if (!api || !sink) return;
+      this._shadowTracker = this._shadowTracker || api.createTracker({
+        emit: (e) => sink.submit([e]),
+      });
+      const lang = (this.bookpack && this.bookpack.sourceLanguage) || 'en';
+      const day = todayYmd();
+      const seen = new Set();
+      s.segments.forEach((seg) => {
+        const arr = Array.isArray(seg) ? seg : [seg.word, seg.pos, seg.lemma];
+        const surface = String(arr[0] || '');
+        const lemma = String(arr[2] || surface).toLowerCase();
+        if (!lemma || seen.has(lemma)) return;
+        if (!this._savedSet || !this._savedSet.has(lemma)) return;
+        seen.add(lemma);
+        this._shadowTracker.track({
+          lang: lang,
+          lemma: lemma,
+          event_type: 'shadow_read',
+          surface_form: surface,
+          context_sentence: s.original_text || '',
+          book_key: this.bookId,
+          chapter: this.chapterIndex,
+          day: day,
+          created_at: Date.now(),
+        });
+      });
+    }
+
     /** S5: 应用 ReaderSettings (CSS 令牌 + 模式/节奏/预设/速度/粒度 + 儿童取值) */
     _applySettings(s) {
       this._settings = s || {};
@@ -374,13 +439,24 @@
       root.style.setProperty('--rd-text', (this._settings.font_size || 19) + 'px');
       root.style.setProperty('--rd-lh', String(this._settings.line_height || 1.85));
       root.style.setProperty('--rd-measure', (this._settings.content_width || 660) + 'px');
-      document.body.dataset.theme = this._settings.theme || 'light';
-      // L9 (2026-08-11): theme 支持 system (跟随系统) —— 解析后再上 body
-      document.body.dataset.theme = (global.AiduTheme && AiduTheme.resolveTheme)
-        ? AiduTheme.resolveTheme(this._settings.theme)
-        : (this._settings.theme || 'light');
-      document.body.dataset.palette = this._settings.palette || 'clay';
-      root.dataset.kid = this._settings.child_mode ? '1' : '0';
+      // 2.1: 全局外观优先 (docs/06). 阅读器自带 palette 仅在用户显式选了自定义色时覆盖,
+      // 否则书架选了深色、打开书又被 reader_settings 的默认 light 顶回去 (旧行为).
+      const appearance = global.AiduAppearance && global.AiduAppearance.current
+        ? global.AiduAppearance.current()
+        : null;
+      const useAppearance = appearance && this._settings.palette !== 'custom';
+      if (useAppearance && global.AiduTheme) {
+        global.AiduTheme.apply(appearance, document.body);
+        root.dataset.kid = appearance.kid ? '1' : '0';
+      } else {
+        document.body.dataset.theme = this._settings.theme || 'light';
+        // L9 (2026-08-11): theme 支持 system (跟随系统) —— 解析后再上 body
+        document.body.dataset.theme = (global.AiduTheme && AiduTheme.resolveTheme)
+          ? AiduTheme.resolveTheme(this._settings.theme)
+          : (this._settings.theme || 'light');
+        document.body.dataset.palette = this._settings.palette || 'clay';
+        root.dataset.kid = this._settings.child_mode ? '1' : '0';
+      }
       // M7 R23: 自定义强调色 —— palette='custom' 且给了色值才派生内联变量
       const CUSTOM_PALETTE = ['--md-sys-color-primary', '--md-sys-color-on-primary',
         '--md-sys-color-primary-container', '--md-sys-color-on-primary-container',
@@ -446,6 +522,14 @@
       const top = document.createElement('header');
       top.className = 'rd-top';
       this.topEl = top;
+      // 2.1: 显式三模式胶囊 (精读 | 跟读 | 听书), 与书名/章名同一行
+      if (global.AiduReaderModeBar) {
+        this.modeBar = new AiduReaderModeBar({
+          mode: this.readerMode || 'read',
+          onSelect: (m) => this._setReaderMode(m),
+        });
+        top.appendChild(this.modeBar.el);
+      }
       const back = document.createElement('button');
       back.className = 'rd-back';
       back.textContent = '←';
@@ -611,7 +695,7 @@
       container.appendChild(wrap);
 
       // UX7 #2: 浮动全局播放/停止按钮 (挂 body, 定位自由, 仿 silentCard/ruler)
-      this.globalStop = new GlobalStopButton({ onToggle: () => this.player.toggle() });
+      this.globalStop = new GlobalStopButton({ onToggle: () => this._togglePlayback() });
       document.body.appendChild(this.globalStop.el);
 
       // P3-2b: 窄屏底部工具条 (桌面隐藏, 不改桌面布局)
@@ -662,7 +746,11 @@
       window.addEventListener('scroll', this._onScroll, { passive: true });
       // F8 (2026-08-08): 关窗口/切后台前落盘位置 —— 连续播放中直接关窗口, 靠 pause 事件
       // 落盘会丢 (WebView 销毁时 pause 不保证触发)。
-      this._onPageHide = () => this._saveProgress();
+      this._onPageHide = () => {
+        this._saveProgress();
+        // 锁屏/切后台回来时补一次睡眠定时判定 (iOS 会冻结定时器, 只能靠事件回补)
+        if (this.readerMode === 'listen') this._playbackTick(Date.now());
+      };
       window.addEventListener('pagehide', this._onPageHide);
       document.addEventListener('visibilitychange', this._onPageHide);
 
@@ -800,7 +888,14 @@
         this.player.audio = null;
         this._pendingPlay = null;
       }
-      if (this.globalStop) this.globalStop.setVisible(!!ch.audioFile);
+      if (this.globalStop) this.globalStop.setVisible(true);
+      // B1 (docs/02 §5.3): 无预合成音频的短文, 三模式统一降级浏览器 TTS, 顶栏给灰标
+      if (!ch.audioFile) {
+        this._setStatus('短文 · 系统 TTS 朗读');
+        document.body.classList.add('reader-tts');
+      } else {
+        document.body.classList.remove('reader-tts');
+      }
       // 校准入口跟着"本章有没有音频"走 (在线版等无音频章节没有可校准的时间轴);
       // 切章必须 refresh, 否则面板还显示上一章的偏移值。
       if (this.syncBtn) this.syncBtn.hidden = !ch.audioFile;
@@ -832,6 +927,7 @@
         readerState: this.rd,
         verifiedSet: new Set(verifiedSet),
         savedSet: this._savedSet || new Set(),
+        learningSet: this._learningSet || null,
         bookmarkIndices: this.bookmarks.bookmarks,
         highlights: this.highlights ? this.highlights.itemsForChapter(this.chapterIndex) : [],
       }, this._handlers);
@@ -870,6 +966,16 @@
       if (d) {
         this._setStatus('睡眠定时到 —— 已暂停');
         if (this.playMenu) this.playMenu.refresh();
+      }
+      // docs/04 §4: 播到 80% 预取下一章 (锁屏跨章不现拉音频, iOS 会掐异步请求)
+      const audio = this.player && this.player.audio;
+      const ch = this.bookpack && this.bookpack.chapters
+        ? this.bookpack.chapters[this.chapterIndex] : null;
+      if (audio && audio.duration > 0 && ch
+        && audio.currentTime / audio.duration >= 0.8
+        && this._prefetchedFor !== this.chapterIndex) {
+        this._prefetchedFor = this.chapterIndex;
+        this._prefetchNextAudio(ch);
       }
       return d;
     }
@@ -926,7 +1032,7 @@
       if (play) this._pendingPlay = play;
       // R4-1 (2026-08-08): 书签下标只在"当前章"有意义 —— 切章清空, 防旧章下标套到新章
       this.bookmarks.restore([]);
-      this._loadChapter();
+      return this._loadChapter();
     }
 
     /** M7 R17: 摘录面板跳转 —— 跨章先切章, 再定位到句 */
@@ -961,7 +1067,8 @@
       body.className = 'hl-panel-list';
       body.textContent = '加载中…';
       panel.append(head, body);
-      document.body.appendChild(panel);
+      if (window.AiduOverlayHost) window.AiduOverlayHost.mount(panel, 'drawer');
+      else document.body.appendChild(panel);
       AiduReadingService.stats(this.bookId, 7).then((res) => {
         body.innerHTML = '';
         const d = (res.ok && res.data) || {};
@@ -999,6 +1106,7 @@
         : await AiduReadingService.get(this.bookId);
       if (!res.ok || !res.data) return;
       const state = res.data;
+      const prev = this._localSeenPosition();
       const chapter = state.chapter != null ? state.chapter : state.chapter_index;
       if (chapter != null && chapter < this.bookpack.chapters.length && chapter >= 0 && chapter !== this.chapterIndex) {
         this.chapterIndex = chapter;
@@ -1034,6 +1142,45 @@
       if (global.AiduReadingSession) {
         this._readingSession = AiduReadingSession.create(this.bookId, this.player.timeSpentMs);
       }
+      this._maybeRemoteResumeNotice(state, prev, pos);
+    }
+
+    _localSeenPosition() {
+      try {
+        const raw = window.localStorage.getItem('aidulc.reader.pos.' + this.bookId);
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    /**
+     * 跨设备续听提示 (docs/04 §4): 云端位置比本机上次看到的新 6 秒以上, 且章节或
+     * 位置明显不同 → 说明是另一台设备推进的。给 3 秒可撤销 Toast, 避免"进度怎么跳了"。
+     * 撤销只回退本机视图位置, 不回写服务器 (下一次保存会覆盖), 这是刻意的:
+     * 用户点撤销的意图是"我还在原处读", 不是"把另一台设备的进度删掉"。
+     */
+    _maybeRemoteResumeNotice(state, prev, pos) {
+      if (!prev || !global.AiduToast || !AiduToast.showAction) return;
+      const updatedAt = Number(state.position_updated_at) || 0;
+      const seenAt = Number(prev.at) || 0;
+      const movedChapter = Number(prev.chapter) !== Number(this.chapterIndex);
+      const movedFar = Math.abs((Number(pos) || 0) - (Number(prev.position_ms) || 0)) > 5000;
+      if (!(updatedAt > seenAt + 6000) || (!movedChapter && !movedFar)) return;
+      const where = '已同步至最新进度 (第 ' + (this.chapterIndex + 1) + ' 章)';
+      AiduToast.showAction(where, '撤销', async () => {
+        if (prev.chapter !== this.chapterIndex) await this._jumpChapter(prev.chapter);
+        if (this.player.audioReady) await this.player.audioReady;
+        if (this.player.audio) {
+          this.player.setPosition(prev.position_ms || 0);
+          const si = AiduTimeline.findSentenceIndex(this.sentences, prev.position_ms || 0);
+          if (si >= 0) {
+            this.player.anchorIndex = si;
+            this._setAnchor(si, { scroll: true });
+          }
+        }
+        this._setStatus('已回到本机上次读到的位置');
+      }, { timeoutMs: 8000 });
     }
 
     // ---------------- 锚点 / 当前句 ----------------
@@ -1127,6 +1274,7 @@
       this._setAnchor(index, { scroll: true, center: 0.42 });
       this.player.playOne(index);
       this.renderer.setBlockPlaying(index, true);
+      this._trackShadow(index);
       // 句内 ▶/❙❙ 状态复位 (其它句)
       this.renderer._blockCache.forEach((c, i) => {
         if (i !== index && c.ab) c.ab.setPlaying(false);
@@ -1336,6 +1484,10 @@
       const hasPace = 'pace' in patch;
       const hasPreset = 'preset' in patch;
       Object.assign(this._settings, patch, { updated_at: Date.now() });
+      if ('vocab_hint' in patch) {
+        this._learningSet = this._computeLearningSet();
+        this._loadChapter();
+      }
       // B (2026-08-11): pace/preset 走专用方法, 让跟读条可见性/跟读目标/预设档位全部
       // 同步 (只改 _settings + _applySettings 不会更新这些 UI, 会留下"逐句但跟读条不显示")。
       if (hasPace) this._setPaceFromSettings(this._settings.pace);
@@ -1449,11 +1601,128 @@
       }
     }
 
+    // ---------------- 三模式 / 夜间听书 / 无音频 TTS ----------------
+
+    /** 本章是否有预合成音频 (决定播放键走 audio 还是系统 TTS) */
+    _chapterHasAudio() {
+      const ch = this.bookpack && this.bookpack.chapters && this.bookpack.chapters[this.chapterIndex];
+      return !!(ch && ch.audioFile);
+    }
+
+    /**
+     * 显式三模式 (docs/04 §4): 精读 / 跟读 / 听书。
+     * - 精读: 验证式正文, 不改用户当前的 display_mode;
+     * - 跟读: 进入逐句节奏 (跟读条出现), 不自动播放;
+     * - 听书: 打开夜间浮层, 音频继续由 player 播放 (锁屏/连播都在那边)。
+     * 三种模式共享章节与播放位置 —— 切模式不重新加载章节。
+     */
+    _setReaderMode(mode) {
+      const next = ['read', 'shadow', 'listen'].indexOf(mode) >= 0 ? mode : 'read';
+      this.readerMode = next;
+      try { window.localStorage.setItem('aidulc.reader.mode', next); } catch (_) { /* 忽略 */ }
+      document.body.classList.toggle('reader-mode-listen', next === 'listen');
+      if (this.modeBar) this.modeBar.set(next, true);
+
+      if (next === 'listen') {
+        this._openNightListen();
+        return;
+      }
+      this._closeNightListen();
+      if (next === 'shadow') {
+        if (this.rd.pace !== 'sentence') this._enterSentencePace({ index: this._anchorIndex, play: false });
+      } else if (!this._ttsOn) {
+        if (this.rd.pace === 'sentence') this._exitSentencePace();
+      }
+      this._updatePaceUI();
+    }
+
+    _openNightListen() {
+      if (!global.AiduNightListenView) return;
+      if (this.nightView) this.nightView.close();
+      this.nightView = new global.AiduNightListenView({
+        getAudio: () => (this.player ? this.player.audio : null),
+        hasAudio: () => this._chapterHasAudio(),
+        getBook: () => this.bookpack,
+        getChapterIndex: () => this.chapterIndex,
+        getSentences: () => this.sentences,
+        getLang: () => (this.bookpack && this.bookpack.sourceLanguage) || 'en',
+        coverUrl: () => {
+          const cover = this.bookpack && this.bookpack.cover;
+          if (!cover || !global.AiduLibraryService || !AiduLibraryService.mediaUrl) return null;
+          return AiduLibraryService.mediaUrl(this.bookId, cover);
+        },
+        onPrevChapter: () => this._handleChapterEdge('prev'),
+        onNextChapter: () => this._handleChapterEdge('next'),
+        onSleep: (value) => this._setSleepTimer(value),
+        getSleepState: () => (this.continuous ? this.continuous.snapshot(Date.now()) : null),
+        onExit: () => this._setReaderMode('read'),
+      });
+      this.nightView.open();
+    }
+
+    _closeNightListen() {
+      if (this.nightView) {
+        this.nightView.close();
+        this.nightView = null;
+      }
+    }
+
+    /** 播放键统一入口: 有音频走播放器, 无音频走系统 TTS (B1), 绝不静默无事发生。 */
+    _togglePlayback() {
+      if (this._chapterHasAudio()) {
+        this.player.toggle();
+        return;
+      }
+      this._toggleTts();
+    }
+
+    _toggleTts() {
+      const synth = global.speechSynthesis;
+      if (!synth) {
+        this._setStatus('这台设备不支持系统朗读, 且本章没有预合成音频');
+        return;
+      }
+      if (this._ttsOn) {
+        this._ttsOn = false;
+        try { synth.cancel(); } catch (_) { /* 忽略 */ }
+        this._setStatus('已暂停系统朗读');
+        return;
+      }
+      if (!this.sentences.length) return;
+      this._ttsOn = true;
+      const lang = (this.bookpack && this.bookpack.sourceLanguage) || 'en';
+      const start = Math.max(0, this._anchorIndex);
+      const speakAt = (i) => {
+        if (!this._ttsOn || i >= this.sentences.length) {
+          this._ttsOn = false;
+          this._setStatus(i >= this.sentences.length ? '本章朗读完毕' : '');
+          return;
+        }
+        const text = this.sentences[i] && this.sentences[i].original_text;
+        if (!text) { speakAt(i + 1); return; }
+        this._onReadingAnchor(i);
+        this._trackShadow(i);
+        const u = new global.SpeechSynthesisUtterance(text);
+        u.lang = lang === 'en' ? 'en-US' : lang;
+        u.rate = this._speed || 1;
+        u.onend = () => speakAt(i + 1);
+        u.onerror = () => { this._ttsOn = false; };
+        synth.speak(u);
+      };
+      synth.cancel();
+      this._setStatus('系统 TTS 朗读中 (本章无预合成音频)');
+      speakAt(start);
+    }
+
     _onSpace() {
+      if (!this._chapterHasAudio()) {
+        this._toggleTts();
+        return;
+      }
       if (this.rd.pace === 'sentence' && this._followTarget >= 0) {
         this._playOne(this._followTarget); // S5: 逐句 → 只重播当前句 (句末停, 不复用通篇的 playFrom)
       } else {
-        this.player.toggle(); // 通篇: 播放/暂停
+        this._togglePlayback(); // 通篇: 播放/暂停 (无音频时降级 TTS)
       }
     }
 
@@ -1517,11 +1786,26 @@
           this._setStatus('进度保存失败 (磁盘写入失败?)');
         }
       });
+      // 2.1: 本机最后看到的位置。跨设备续听提示据此区分"这台设备刚读到哪"与
+      // "云端被另一台设备推进了"(见 _restoreState 的 remote-resume 判断)。
+      try {
+        window.localStorage.setItem(
+          'aidulc.reader.pos.' + this.bookId,
+          JSON.stringify({ chapter: this.chapterIndex, position_ms: this.player.currentTimeMs, at: Date.now() })
+        );
+      } catch (_) { /* 隐私模式写不进去: 只影响续听提示, 不影响进度本身 */ }
     }
 
     cleanup() {
       this._generation++;
       this._chapterGen++;
+      // 2.1 三模式: 关夜间浮层 + 停系统朗读 + 清掉模式类 (路由切走不留黑屏)
+      this._closeNightListen();
+      this._ttsOn = false;
+      if (global.speechSynthesis) {
+        try { global.speechSynthesis.cancel(); } catch (_) { /* 忽略 */ }
+      }
+      document.body.classList.remove('reader-mode-listen', 'reader-tts');
       this.chapterLoader.invalidate();
       this.player.cleanup();
       window.removeEventListener('keydown', this._onKeydown);
@@ -1546,7 +1830,11 @@
         if (node && node.parentNode) node.parentNode.removeChild(node);
       });
       Array.from(document.querySelectorAll('body > .hl-panel, body > .modal-overlay')).forEach((n) => n.remove());
-      if (this.dictPanel && this.dictPanel.el && this.dictPanel.el.parentNode) this.dictPanel.el.parentNode.removeChild(this.dictPanel.el);
+      if (this.dictPanel && this.dictPanel.el && this.dictPanel.el.parentNode) {
+        // 2.1: 抽屉由 OverlayManager 管, 直接摘 DOM 会留下幽灵栈条目
+        if (global.AiduOverlayHost) global.AiduOverlayHost.manager().close('drawer-dict');
+        else this.dictPanel.el.parentNode.removeChild(this.dictPanel.el);
+      }
       if (this.calibrator && this.calibrator.el && this.calibrator.el.parentNode) this.calibrator.el.parentNode.removeChild(this.calibrator.el);
       if (this.mobileBar && this.mobileBar.el.parentNode) this.mobileBar.el.parentNode.removeChild(this.mobileBar.el);
       document.body.classList.remove('has-mobile-bar');

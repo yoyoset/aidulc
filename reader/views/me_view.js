@@ -52,6 +52,8 @@
       }
       wrap.appendChild(account);
 
+      wrap.appendChild(this._appearanceCard());
+
       // 连接/同步状态 (P0-3): 复用同一个面板, 不另写一份状态文案
       if (global.AiduConnectionPanel && user) {
         this._panel = new AiduConnectionPanel();
@@ -74,6 +76,80 @@
       }
 
       container.appendChild(wrap);
+    }
+
+    /**
+     * 外观与主题 (docs/06 §页面 5): 明暗 / 五色系 / 纸纹 / 儿童大字。
+     * 值存 localStorage 并由 services/appearance_service.js 应用到 body —— 与阅读器
+     * 共用同一份设置; 阅读器自己只保留"自定义强调色"这一条私有例外。
+     */
+    _appearanceCard() {
+      const section = el('section', 'me-card');
+      section.appendChild(el('div', 'settings-section-title', '外观与主题'));
+      const app = global.AiduAppearance;
+      const cfg = (app && app.current && app.current()) || {
+        mode: 'light', accent: 'clay', kid: false, grain: true,
+      };
+      const save = (patch) => {
+        if (app && app.save) app.save(patch);
+      };
+
+      const modes = el('div', 'appearance-row');
+      [['light', '浅色'], ['dark', '深色'], ['system', '跟随系统']].forEach(([key, label]) => {
+        const b = el('button', 'appearance-chip' + (cfg.mode === key ? ' is-active' : ''), label);
+        b.type = 'button';
+        b.onclick = () => {
+          save({ mode: key });
+          Array.from(modes.children).forEach((x) => x.classList.remove('is-active'));
+          b.classList.add('is-active');
+        };
+        modes.appendChild(b);
+      });
+      section.appendChild(modes);
+
+      const accents = el('div', 'appearance-row appearance-accents');
+      [['clay', '陶土'], ['sage', '青苔'], ['ocean', '海蓝'], ['rose', '蔷薇'], ['slate', '灰蓝']].forEach(([key, label]) => {
+        const b = el('button', 'appearance-swatch' + (cfg.accent === key ? ' is-active' : ''));
+        b.type = 'button';
+        b.style.setProperty('--swatch', 'var(--swatch-' + key + ')');
+        b.title = label;
+        b.setAttribute('aria-label', label);
+        b.onclick = () => {
+          save({ accent: key });
+          Array.from(accents.children).forEach((x) => x.classList.remove('is-active'));
+          b.classList.add('is-active');
+        };
+        accents.appendChild(b);
+      });
+      section.appendChild(accents);
+
+      section.appendChild(this._toggle('纸张微纹', cfg.grain, (on) => save({ grain: on })));
+      section.appendChild(this._toggle('儿童大字', cfg.kid, (on) => save({ kid: on })));
+      section.appendChild(
+        el('div', 'settings-hint', '外观对书架、词库和阅读器同时生效；阅读器里的「自定义强调色」优先。')
+      );
+      return section;
+    }
+
+    _toggle(label, checked, onChange) {
+      // 不用原生 checkbox: 13×13 的勾选框在手机上是 P3 基线里的"<44px 触控目标"违规项。
+      // 这里用 44×44 的按钮开关 (开/关文字 + aria-pressed), 触控与读屏都达标。
+      let on = !!checked;
+      const row = el('div', 'appearance-toggle');
+      row.appendChild(el('span', null, label));
+      const btn = el('button', 'appearance-switch' + (on ? ' is-on' : ''), on ? '开' : '关');
+      btn.type = 'button';
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.setAttribute('aria-label', label);
+      btn.onclick = () => {
+        on = !on;
+        btn.textContent = on ? '开' : '关';
+        btn.classList.toggle('is-on', on);
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        onChange(on);
+      };
+      row.appendChild(btn);
+      return row;
     }
 
     cleanup() {

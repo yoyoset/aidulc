@@ -465,7 +465,8 @@
         box.append(title, body, actions);
         ov.appendChild(box);
         ov.addEventListener('click', (e) => { if (e.target === ov) ov.remove(); });
-        document.body.appendChild(ov);
+        if (window.AiduOverlayHost) window.AiduOverlayHost.mount(ov, 'modal');
+        else document.body.appendChild(ov);
       });
     }
 

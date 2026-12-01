@@ -65,6 +65,8 @@
       };
 
       const readingPane = addTab('reading', '阅读偏好');
+      // 2.1: 备料中心是管理中枢的第 2 个分区 (docs/04 §3.1), 入口不再"失踪"
+      const prepPane = admin ? addTab('prep', '备料中心') : null;
       const aiPane = addTab('ai', 'AI 与词典');
       const booksPane = admin ? addTab('books', '书库与标签') : null;
       const usersPane = admin ? addTab('users', '用户与权限') : null;
@@ -93,6 +95,12 @@
 
       // 分区渲染: 阅读偏好复用桌面端同一套控件 (主题/主题色/儿童模式)
       if (global.SettingsReadingTab) new SettingsReadingTab().render(readingPane);
+      if (prepPane && global.AdminPrepHubMgr) {
+        this._prepHub = new AdminPrepHubMgr();
+        this._prepHub.render(prepPane);
+        // render 里的 _activate 发生在实例创建之前, 这里补一次"当前就在备料分区"
+        if (prepPane.classList.contains('active')) this._prepHub.resume();
+      }
       if (global.AdminAiSection) new AdminAiSection().render(aiPane, { scope });
       if (booksPane && global.AdminBooksSection) new AdminBooksSection().render(booksPane);
       if (usersPane && global.AdminUsersMgr) new AdminUsersMgr().render(usersPane);
@@ -106,6 +114,16 @@
     _activate(tabbar, panes, id) {
       tabbar.querySelectorAll('.settings-tab').forEach((x) => x.classList.toggle('active', x.dataset.tab === id));
       panes.querySelectorAll('.settings-pane').forEach((x) => x.classList.toggle('active', x.dataset.tab === id));
+      if (this._prepHub) {
+        if (id === 'prep') this._prepHub.resume();
+        else this._prepHub.pause();
+      }
+    }
+
+    /** main.js 的 cleanupOthers 会调这里: 备料中心的轮询/SSE 订阅不能留在后台 */
+    cleanup() {
+      if (this._prepHub && this._prepHub.cleanup) this._prepHub.cleanup();
+      this._prepHub = null;
     }
   }
 

@@ -28,7 +28,7 @@ body.reader-active ::selection {
 .rd-top {
   position: sticky;
   top: 0;
-  z-index: 100;
+  z-index: var(--z-nav);
   display: flex;
   align-items: center;
   gap: 14px;
@@ -88,7 +88,7 @@ body.reader-active ::selection {
   border: 1px solid var(--rd-surface-sunken);
   border-radius: var(--md-sys-radius-md);
   box-shadow: var(--md-sys-elevation-3);
-  z-index: 200;
+  z-index: var(--z-drawer);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -122,7 +122,7 @@ body.reader-active ::selection {
   border: 1px solid var(--rd-surface-sunken);
   border-radius: var(--md-sys-radius-md);
   box-shadow: var(--md-sys-elevation-3);
-  z-index: 210;
+  z-index: var(--z-popover);
   padding: 10px;
   display: flex;
   flex-direction: column;
@@ -166,7 +166,7 @@ body.reader-active ::selection {
     left: 0;
     right: 0;
     bottom: 0;
-    z-index: 260;
+    z-index: var(--z-nav);
     height: calc(52px + env(safe-area-inset-bottom));
     padding-bottom: env(safe-area-inset-bottom);
     background: color-mix(in srgb, var(--rd-surface) 96%, transparent);
@@ -202,7 +202,7 @@ body.reader-active ::selection {
   top: 0;
   bottom: 0;
   width: 26px;
-  z-index: 90;
+  z-index: var(--z-sticky);
   background: var(--rd-surface-sunken);
   display: flex;
   flex-direction: column;
@@ -249,7 +249,7 @@ body.reader-active ::selection {
   position: fixed;
   right: 24px;
   bottom: 32px;
-  z-index: 300;
+  z-index: var(--z-mini-player);
   width: 52px;
   height: 52px;
   border: none;
@@ -271,7 +271,7 @@ body.reader-active ::selection {
   right: 0;
   bottom: 0;
   height: 3px;
-  z-index: 120;
+  z-index: var(--z-sticky);
 }
 .rd-progress-rail {
   -webkit-appearance: none;
@@ -341,7 +341,7 @@ body.reader-active ::selection {
   gap: 1px;
   opacity: 0;
   transition: opacity 0.15s ease;
-  z-index: 2;
+  z-index: var(--z-base);
 }
 .atomic-block:hover .tools { opacity: 1; }
 .atomic-block.current .tools { opacity: 1; }
@@ -397,6 +397,13 @@ body.reader-active ::selection {
 .bubble.interactive:hover { background: var(--md-sys-state-hover); }   /* 可点: 仅 hover 浅底 */
 .bubble.saved {
   box-shadow: inset 0 calc(-1 * var(--rd-saved-line)) 0 var(--rd-saved);
+}
+/* 2.1 生词轻标 (docs/03 §6): new/learning 极淡琥珀虚线; mastered 由 JS 不再加类。
+   用 text-decoration 而不是 box-shadow, 与"已在词库"的实线通道可叠加不互斥。 */
+.bubble.vocab-mark {
+  text-decoration: underline dashed var(--md-sys-color-warning);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
 }
 .bubble.phrasal-member {
   box-shadow: inset 0 calc(-1 * var(--rd-phrasal-line)) 0 var(--rd-mark);
@@ -481,7 +488,7 @@ body.reader-active ::selection {
   left: 50%;
   transform: translateX(-50%);
   bottom: 16px;
-  z-index: 130;
+  z-index: var(--z-mini-player);
   display: none;
   align-items: center;
   gap: 14px;
@@ -573,7 +580,7 @@ body.reader-active ::selection {
   top: 0;
   bottom: 0;
   width: 330px;
-  z-index: 95;
+  z-index: var(--z-sticky);
   background: var(--rd-surface-sunken);
   border-left: 1px solid var(--rd-surface-raised);
   padding: 20px 18px;
@@ -618,7 +625,7 @@ body.reader-active ::selection {
   position: fixed;
   right: 20px;
   top: 64px;
-  z-index: 300;
+  z-index: var(--z-modal);
   width: 264px;
   background: var(--rd-surface-raised);
   border: 1px solid var(--rd-surface-sunken);
@@ -689,7 +696,7 @@ body.reader-active ::selection {
 /* ---- 静默正文支撑卡片 (T 调出, ESC 收起, 同一时刻只有一张) ---- */
 .rd-silent-card {
   position: fixed;
-  z-index: 400;
+  z-index: var(--z-modal);
   max-width: min(520px, calc(100vw - 64px));
   background: var(--rd-surface-raised);
   border: 1px solid var(--rd-surface-sunken);
@@ -708,7 +715,7 @@ body.reader-active ::selection {
 .rd-cmd {
   position: fixed;
   inset: 0;
-  z-index: 500;
+  z-index: var(--z-modal);
   background: color-mix(in srgb, var(--md-sys-color-scrim) 35%, transparent);
   display: flex;
   align-items: flex-start;
@@ -753,7 +760,7 @@ body.reader-active ::selection {
 /* ---- 摘录 (M7 R17): 选中工具 + 面板 ---- */
 .hl-tool {
   position: fixed;
-  z-index: 600;
+  z-index: var(--z-popover);
   border: none;
   border-radius: var(--md-sys-radius-pill);
   background: var(--md-sys-color-primary);
@@ -777,7 +784,7 @@ body.reader-active ::selection {
   border: 1px solid var(--rd-surface-sunken);
   border-radius: var(--md-sys-radius-md);
   box-shadow: var(--md-sys-elevation-3);
-  z-index: 350;
+  z-index: var(--z-drawer);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -949,7 +956,7 @@ body.reader-active ::selection {
   border: 1px solid var(--rd-surface-sunken);
   border-radius: var(--md-sys-radius-md);
   box-shadow: var(--md-sys-elevation-3);
-  z-index: 350;
+  z-index: var(--z-drawer);
   display: flex;
   flex-direction: column;
   overflow-y: auto;
@@ -992,7 +999,7 @@ body.reader-active ::selection {
   left: 50%;
   transform: translateX(-50%);
   bottom: 44px;
-  z-index: 420;
+  z-index: var(--z-modal);
   background: var(--rd-surface-raised);
   color: var(--rd-ink);
   border: 1px solid var(--rd-surface-sunken);
@@ -1014,7 +1021,7 @@ body.reader-active ::selection {
   left: 50%;
   transform: translateX(-50%);
   bottom: 20px;
-  z-index: 140;
+  z-index: var(--z-sticky);
   background: var(--md-sys-color-scrim-surface);
   color: var(--md-sys-color-on-scrim-surface);
   border-radius: var(--md-sys-radius-pill);
@@ -1068,7 +1075,7 @@ body.reader-active ::selection {
   position: fixed;
   right: 24px;
   bottom: 96px;
-  z-index: 310;
+  z-index: var(--z-drawer);
   width: 232px;
   padding: var(--md-sys-space-4);
   border-radius: var(--md-sys-radius-md);
@@ -1160,7 +1167,7 @@ body.reader-active ::selection {
   border: 1px solid var(--md-sys-color-outline-variant);
   border-radius: var(--md-sys-radius-md, 10px);
   box-shadow: var(--md-sys-elevation-2, 0 8px 24px rgba(0,0,0,.12));
-  z-index: 60;
+  z-index: var(--z-popover);
 }
 .hl-capture-btn {
   border: 0; background: none; color: var(--md-sys-color-on-surface);

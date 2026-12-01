@@ -240,6 +240,7 @@ async function main() {
       { name: '760x900', width: 760, height: 900, dpr: 1, mobile: false },
       { name: '767x900', width: 767, height: 900, dpr: 1, mobile: false },
       { name: '800x900', width: 800, height: 900, dpr: 1, mobile: false },
+      { name: '1024x768', width: 1024, height: 768, dpr: 1, mobile: false },
     ];
     const routes = [
       { route: 'bookshelf', hash: '#/bookshelf', wait: "!!document.querySelector('.bookshelf-view')" },
@@ -270,6 +271,16 @@ async function main() {
         }
         if (vp.name === '844x390' && r.route === 'bookshelf') {
           await page.shot(join(OUT, 'bookshelf-844x390.png'));
+        }
+        // 2.1 (M3-3): iPad 断点的证据 —— 左侧 Rail + 680 版心的实际渲染
+        if (vp.name === '768x1024') {
+          await page.shot(join(OUT, `${r.route}-768x1024.png`));
+        }
+        if (vp.name === '1024x768') {
+          await page.shot(join(OUT, `${r.route}-1024x768.png`));
+        }
+        if (vp.name === '760x900') {
+          await page.shot(join(OUT, `${r.route}-760x900.png`));
         }
       }
       report.viewports.push(entry);

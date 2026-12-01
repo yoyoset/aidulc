@@ -1557,7 +1557,11 @@ console.log('== 5b. H1/L6 (2026-08-11): 顶栏两个每日目的地, 无「背�
   const links = queryAll(navEl, '.app-nav-link');
   // K9 (2026-08-14): "生词本"链接现在挂了到期数角标(.nav-count 子节点), textContent
   // 会变成"生词本0"这种——用 startsWith 而不是精确相等。
-  const labels = links.map((b) => b.textContent);
+  // 2.1: 导航链接改成「图标 + .nav-link-label」; textContent 会带 ligature 名, 取标签子节点
+  const labels = links.map((b) => {
+    const l = b.querySelector && b.querySelector('.nav-link-label');
+    return l ? l.textContent : b.textContent;
+  });
   check('顶栏有 我的书', labels.includes('我的书'), labels.join(','));
   check('顶栏有 生词本', labels.some((l) => l.startsWith('生词本')), labels.join(','));
   check('顶栏没有 背单词 (已并入生词本)', !labels.some((l) => l.startsWith('背单词')), labels.join(','));
@@ -3068,7 +3072,7 @@ console.log('== 22. Rev.2 (2026-11-29): 纯净书架 / 「我的」管理中心 
   admin.render(adminEl);
   await new Promise((r) => setTimeout(r, 30));
   const tabLabels = queryAll(adminEl, '.settings-tab').map((t) => t.textContent);
-  check('管理面板: 八个分区', tabLabels.join(',') === '阅读偏好,AI 与词典,书库与标签,用户与权限,制片密钥,设备与令牌,热备与迁移,账户', tabLabels.join(','));
+  check('管理面板: 九个分区 (2.1 新增备料中心)', tabLabels.join(',') === '阅读偏好,备料中心,AI 与词典,书库与标签,用户与权限,制片密钥,设备与令牌,热备与迁移,账户', tabLabels.join(','));
   check('我的(admin): 书包清单两行', queryAll(adminEl, '.admin-book-row').length === 2, 'rows=' + queryAll(adminEl, '.admin-book-row').length);
   const delBtn = queryAll(adminEl, 'button').find((b) => b.textContent === '删除');
   confirmCaptured = null;

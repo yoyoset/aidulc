@@ -80,6 +80,13 @@
         this._renderList();
       };
       tools.appendChild(search);
+      // 2.1 (docs/04 §3.1): admin 在书库就能直达备料中心, 不用先猜入口在哪
+      if (global.AiduAuth && AiduAuth.isAdmin && AiduAuth.isAdmin()) {
+        const prep = el('button', 'btn-small btn-primary', '+ 备料/入库');
+        prep.type = 'button';
+        prep.onclick = () => { window.location.hash = '#/dashboard?tab=prep'; };
+        tools.appendChild(prep);
+      }
       // P2-4: 排序 (最近读/书名/进度/时长)
       if (global.AiduLibraryQuery) {
         const sort = document.createElement('select');

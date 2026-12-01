@@ -450,7 +450,8 @@
       box.append(title, body, actions);
       ov.appendChild(box);
       ov.addEventListener('click', (e) => { if (e.target === ov) ov.remove(); });
-      document.body.appendChild(ov);
+      if (window.AiduOverlayHost) window.AiduOverlayHost.mount(ov, 'modal');
+      else document.body.appendChild(ov);
     }
 
     /** J2: 同 family 多模型切换 (换一个) */
@@ -486,7 +487,8 @@
       box.append(title, body, actions);
       ov.appendChild(box);
       ov.addEventListener('click', (e) => { if (e.target === ov) ov.remove(); });
-      document.body.appendChild(ov);
+      if (window.AiduOverlayHost) window.AiduOverlayHost.mount(ov, 'modal');
+      else document.body.appendChild(ov);
     }
 
     /** J4 (2026-08-11): 添加自定义模型 —— 粘 HF 链接 → 规范成 resolve 直链 → 下载并登记。
@@ -552,7 +554,8 @@
       box.append(title, body, actions);
       ov.appendChild(box);
       ov.addEventListener('click', (e) => { if (e.target === ov) ov.remove(); });
-      document.body.appendChild(ov);
+      if (window.AiduOverlayHost) window.AiduOverlayHost.mount(ov, 'modal');
+      else document.body.appendChild(ov);
       input.focus();
     }
     _modelHumanName(m) {
@@ -655,7 +658,8 @@
       box.append(title, body, actions);
       ov.appendChild(box);
       ov.addEventListener('click', (e) => { if (e.target === ov) ov.remove(); });
-      document.body.appendChild(ov);
+      if (window.AiduOverlayHost) window.AiduOverlayHost.mount(ov, 'modal');
+      else document.body.appendChild(ov);
     }
 
     /** 探测目标路径的磁盘状态 → 把按钮切成 磁盘已有·点此登记 / 下载 (失败一律落 下载, 不阻塞) */
@@ -1107,7 +1111,8 @@
       box.append(title, body, actions);
       ov.appendChild(box);
       ov.addEventListener('click', (e) => { if (e.target === ov) ov.remove(); });
-      document.body.appendChild(ov);
+      if (window.AiduOverlayHost) window.AiduOverlayHost.mount(ov, 'modal');
+      else document.body.appendChild(ov);
 
       // 初始化扫描路径: 模型目录 + HF 缓存 (M4-3①)。UX5 #5: 与页面顶部"模型目录"
       // 共用 this._modelDirs —— 页面加过目录, 弹窗直接继承, 不重复探测。

@@ -30,6 +30,19 @@
     return b;
   }
 
+  // 导航图标 (rail 形态只留图标; 顶栏/侧边栏是图标+文字)。没有列出的路由退化为纯文字。
+  const NAV_ICONS = {
+    library: 'menu_book',
+    bookshelf: 'menu_book',
+    words: 'style',
+    vocab: 'style',
+    study: 'school',
+    prep: 'progress_activity',
+    me: 'person',
+    admin: 'shield_person',
+    settings: 'settings',
+  };
+
   class ShellView {
     constructor(app) {
       this.app = app;       // #app 根元素
@@ -234,8 +247,13 @@
           : [['library', '我的书'], ['vocab', '生词本']];
       let vocabDueBadge = null;
       items.forEach(([route, label]) => {
-        const a = el('button', 'app-nav-link', label);
+        const a = el('button', 'app-nav-link');
         a.dataset.route = route;
+        a.title = label;
+        a.setAttribute('aria-label', label);
+        const iconName = NAV_ICONS[route];
+        if (iconName) a.appendChild(icon(iconName));
+        a.appendChild(el('span', 'nav-link-label', label));
         a.onclick = () => this.router.navigate(route);
         if (route === 'vocab') {
           vocabDueBadge = el('span', 'nav-count', '0');
@@ -352,7 +370,9 @@
       const tabs = [];
       if (this._hasModule('bookshelf')) tabs.push(['bookshelf', '书架', 'menu_book']);
       else if (this._hasModule('library')) tabs.push(['library', '我的书', 'menu_book']);
-      if (this._hasModule('study')) tabs.push(['study', '学习', 'school']);
+      // 2.1: 底栏第三个位置优先给纯词库 (#/words); 旧服务端仍回落到学习/生词本
+      if (this._hasModule('words')) tabs.push(['words', '词库', 'style']);
+      else if (this._hasModule('study')) tabs.push(['study', '学习', 'school']);
       else if (this._hasModule('vocab')) tabs.push(['vocab', '生词本', 'style']);
       if (this._hasModule('admin')) tabs.push(['admin', '我的', 'person']);
       else if (this._hasModule('me')) tabs.push(['me', '我的', 'person']);

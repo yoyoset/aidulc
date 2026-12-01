@@ -1,0 +1,176 @@
+/* modes.css —— 2.1 阅读器显式三模式 (docs/04 §4 / UI-05)
+ * 顶栏模式胶囊 + 夜间息屏听书浮层。颜色全部来自 tokens.css; 夜间浮层用
+ * tokens.css 里的 .mode-night-listen 覆盖变量, 不在这里写裸 #hex。 */
+
+/* ---- 顶栏三模式胶囊 ---- */
+.rd-mode-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--md-sys-radius-pill);
+  background: var(--md-sys-color-surface-variant);
+}
+.rd-mode-chip {
+  border: none;
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  border-radius: var(--md-sys-radius-pill);
+  min-height: 36px;
+  min-width: var(--touch-min, 44px);
+  padding: 0 var(--md-sys-space-3);
+  font: inherit;
+  font-size: var(--md-sys-font-size-label-l);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rd-mode-chip.is-active {
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+  font-weight: 600;
+}
+/* 手机窄屏只保留图标级宽度, 三个字仍放得下 */
+@media (max-width: 599px) {
+  .rd-mode-chip {
+    padding: 0 10px;
+    min-height: 36px;
+  }
+}
+
+/* ---- 夜间息屏听书 ---- */
+.night-listen {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--md-sys-space-4);
+  padding: calc(var(--md-sys-space-3) + env(safe-area-inset-top)) var(--md-sys-space-5)
+    calc(var(--md-sys-space-5) + env(safe-area-inset-bottom));
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+  overflow-y: auto;
+}
+.nl-top {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--md-sys-space-2);
+}
+.nl-back {
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  border-color: var(--md-sys-color-outline-variant);
+}
+.nl-badge {
+  font-size: var(--md-sys-font-size-label-m);
+  color: var(--md-sys-color-on-surface-variant);
+}
+.nl-art {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--md-sys-space-2);
+  margin-top: var(--md-sys-space-4);
+}
+.nl-cover {
+  width: min(46vw, 190px);
+  aspect-ratio: 1 / 1;
+  border-radius: var(--md-sys-radius-lg);
+  background: var(--md-sys-color-surface-variant);
+  color: var(--md-sys-color-on-surface-variant);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--md-sys-font-serif);
+  font-size: 64px;
+  overflow: hidden;
+}
+.nl-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.nl-title {
+  margin: 0;
+  font-size: var(--md-sys-font-size-headline-s);
+  text-align: center;
+}
+.nl-chapter {
+  font-size: var(--md-sys-font-size-body-s);
+  color: var(--md-sys-color-on-surface-variant);
+  text-align: center;
+}
+.nl-progress {
+  width: min(100%, 420px);
+  height: 4px;
+  border-radius: var(--md-sys-radius-pill);
+  background: var(--md-sys-color-surface-variant);
+  overflow: hidden;
+}
+.nl-progress-fill {
+  height: 100%;
+  width: 0;
+  background: var(--md-sys-color-primary);
+  transition: width var(--md-sys-motion-fast) linear;
+}
+.nl-times {
+  width: min(100%, 420px);
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--md-sys-font-size-label-s);
+  color: var(--md-sys-color-on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+.nl-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--md-sys-space-3);
+  margin-top: var(--md-sys-space-2);
+}
+.nl-side {
+  min-width: var(--touch-min, 44px);
+  min-height: var(--touch-min, 44px);
+  border-radius: 50%;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: transparent;
+  color: var(--md-sys-color-on-surface);
+  font: inherit;
+  font-size: var(--md-sys-font-size-label-l);
+  cursor: pointer;
+}
+.nl-play {
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  border: none;
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+  font-size: 30px;
+  cursor: pointer;
+}
+.nl-sleep {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--md-sys-space-2);
+  margin-top: var(--md-sys-space-2);
+}
+.nl-chip {
+  min-height: var(--touch-min, 44px);
+  padding: 0 var(--md-sys-space-3);
+  border-radius: var(--md-sys-radius-pill);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  font: inherit;
+  cursor: pointer;
+}
+.nl-sleep-status {
+  font-size: var(--md-sys-font-size-label-m);
+  color: var(--md-sys-color-on-surface-variant);
+}

@@ -4,7 +4,7 @@
 (function (global) {
   'use strict';
 
-  const ROUTES = ['library', 'bookshelf', 'study', 'me', 'admin', 'dashboard', 'products', 'prep', 'models', 'vocab', 'review', 'reader', 'settings', 'wizard'];
+  const ROUTES = ['library', 'bookshelf', 'words', 'study', 'me', 'admin', 'dashboard', 'products', 'prep', 'models', 'vocab', 'review', 'reader', 'settings', 'wizard'];
 
   class Router {
     constructor(container, defaultRoute) {
@@ -31,6 +31,11 @@
     }
 
     _dispatch(forceRoute) {
+      // docs/04 §1.2 第 4 条: 路由切换前无条件清场, 切页后 #overlay-root 必须为空。
+      // 放在解析 route 之前: 哪怕目标路由无效回退默认页, 也不能留着上一页的抽屉。
+      if (global.AiduOverlayHost) {
+        try { global.AiduOverlayHost.manager().closeAll(); } catch (_) { /* 忽略 */ }
+      }
       const raw = (forceRoute || (window.location.hash || '#/library')).replace('#/', '');
       // K17 (2026-08-14): hash 允许带 query (如 #/models?focus=tts), 路由匹配只看 ? 前的部分,
       // 视图自己按需从 window.location.hash 里解析 query。

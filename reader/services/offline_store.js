@@ -19,7 +19,10 @@
   'use strict';
 
   const DB_NAME = 'aidulc_offline_v1';
-  const DB_VERSION = 2;
+  // v3 (2026-12-01): 新增 word_events_mirror 镜像。升级回调**只 createObjectStore/索引**,
+  // 绝不删已有 store —— 库里躺着还没回传的 Outbox (地铁里点了一整天的词) 和已下载的
+  // 书包, 这两样都重建不了。v1→v2 那次清书包是例外, 属于"旧键无法判断归属"的迁移。
+  const DB_VERSION = 3;
   const SEP = '|';
   let _db = null;
 
@@ -65,6 +68,12 @@
         if (!db.objectStoreNames.contains('media')) db.createObjectStore('media');
         if (!db.objectStoreNames.contains('manifest')) {
           db.createObjectStore('manifest', { keyPath: 'key' });
+        }
+        // v2 → v3: 只加这一张表, 已有 store 原样保留 (见 DB_VERSION 注释)。
+        if (!db.objectStoreNames.contains('word_events_mirror')) {
+          const events = db.createObjectStore('word_events_mirror', { keyPath: 'event_id' });
+          // 复合索引供"本账户某语种某天"的统计/回溯读取; 拉取写入按 event_id 覆盖即可。
+          events.createIndex('by_uid_lang_day', ['user_id', 'lang', 'day']);
         }
       };
       req.onsuccess = () => { _db = req.result; resolve(_db); };
@@ -142,6 +151,36 @@
     return kvGet(mirrorKey(userId, kind)).then((v) => (v && v.rows) || []);
   }
 
+  /* ---------- 词事件镜像 (v3: word_events_mirror) ---------- */
+
+  /**
+   * 事件按 `event_id` 覆盖写 —— 拉取重放/同一页重拉天生幂等, 不会长出第二份。
+   * 返回写入条数, 供调用方决定是否需要更新统计。
+   */
+  function wordEventsPut(rows) {
+    const list = (rows || []).filter((r) => r && r.event_id);
+    if (!list.length) return Promise.resolve(0);
+    return tx('word_events_mirror', 'readwrite').then((s) => {
+      list.forEach((r) => s.put(r));
+      return doneTransaction(s).then(() => list.length);
+    });
+  }
+
+  /**
+   * 当前账户的事件 (按复合索引 [user_id, lang, day] 前缀扫)。
+   * 上界用 `[uid, []]`: IndexedDB 的键序里"数组 > 字符串", 所以它大于任何
+   * `[uid, 'en', 20261201]`, 又小于任何 uid 更大的键 —— 不用给语种/日期列兜底值。
+   */
+  function wordEventsAll(userId) {
+    return tx('word_events_mirror')
+      .then((s) => {
+        const range = IDBKeyRange.bound([userId], [userId, []]);
+        return wrap(s.index('by_uid_lang_day').getAll(range));
+      })
+      .then((rows) => rows || [])
+      .catch(() => []);
+  }
+
   /* ---------- 离线书包 (按 uid 命名空间) ---------- */
 
   function bookKey(id) { return [uid(), 'book', id].join(SEP); }
@@ -216,11 +255,33 @@
    * 失败文件列进 manifest.failed, 详情抽屉据此提示。
    * 返回 {id, bytes, files, status, failed}。
    */
+  /**
+   * 下载前的空间闸门。阈值与文案在 core/storage_quota.js (有单测);
+   * 这里只负责读 navigator.storage.estimate()。`force:true` 跳过 (给"我知道我在干什么")。
+   */
+  async function assertStorageRoom(force) {
+    if (force) return;
+    const nav = typeof navigator !== 'undefined' ? navigator : null;
+    if (!nav || !nav.storage || typeof nav.storage.estimate !== 'function') return;
+    let est = null;
+    try {
+      est = await nav.storage.estimate();
+    } catch (_) {
+      return; // 拿不到就不拦, 交给写入时的 QuotaExceeded 兜底
+    }
+    if (!global.AiduStorageQuota) return;
+    const verdict = global.AiduStorageQuota.check(est && est.quota, est && est.usage);
+    if (!verdict.ok) throw new Error(verdict.message);
+  }
+
   async function downloadBook(id, opts, onProgress) {
     const me = uid();
     const options = opts || {};
     const q = options.audio ? '?audio=' + options.audio : '';
     const headers = authHeaders();
+    // docs/04 §3.2 / CR-25: 下载前先看配额, 可用空间 < 200MB 直接拦下。
+    // 不拦的结果是下到一半 IndexedDB 抛 QuotaExceeded, 留下 partial 包 + 用户以为"下好了"。
+    await assertStorageRoom(options.force);
     await manifestPut({
       key: manifestKey(id), user_id: me, book_id: id,
       status: 'downloading', expected: 0, failed: [], bytes: 0,
@@ -440,6 +501,8 @@
     outboxRemove,
     saveMirror,
     loadMirror,
+    wordEventsPut,
+    wordEventsAll,
     downloadBook,
     bookList,
     bookGet,

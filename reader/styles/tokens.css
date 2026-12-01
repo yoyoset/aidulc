@@ -167,6 +167,19 @@
   --swatch-ocean: #4a6a80;
   --swatch-rose: #96626d;
   --swatch-slate: #5a6673;
+
+  /* ---- 全局 8 层 Z-Index (docs/04 §1.1 唯一定义处) ----
+     新组件只能引用这些令牌, 不允许再写裸数字 z-index。存量组件 (reader.css/app.css 里
+     的历史数值) 尚未迁移 —— 见 docs/V2_1_IMPLEMENTATION_STATUS.md M3-1 的说明。 */
+  --z-base: 0;
+  --z-sticky: 10;
+  --z-nav: 20;
+  --z-mini-player: 30;
+  --z-drawer: 40;
+  --z-backdrop: 45;
+  --z-modal: 50;
+  --z-popover: 60;
+  --z-toast: 70;
 }
 
 /* 深色(夜晚纸/墨纸): 暖深炭色而非纯黑, 眼睛长时间不疲劳。与浅色同一陶土强调的明度
@@ -243,6 +256,18 @@ body[data-theme="dark"] {
   --rd-lh: 2.1;
   --rd-measure: 780px;
   --rd-dim: 0.42;
+}
+
+/* 2.1 夜间息屏听书 (docs/06 §1.3): 纯黑 OLED, 不随明暗主题反转。
+   类挂在夜间听书浮层根节点上, 变量只在浮层内部生效。 */
+.mode-night-listen {
+  --md-sys-color-surface: #0D0D0C;
+  --md-sys-color-surface-variant: #171614;
+  --md-sys-color-on-surface: #e8e2d6;
+  --md-sys-color-on-surface-variant: #9a9387;
+  --md-sys-color-outline-variant: #2a2723;
+  --md-sys-color-primary: #d9ae8c;
+  --md-sys-color-on-primary: #452c1b;
 }
 
 /* ---- M7 主题色系 (2026-08-08) ----

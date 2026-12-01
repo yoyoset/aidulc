@@ -16,7 +16,7 @@ body::before {
   content: "";
   position: fixed;
   inset: 0;
-  z-index: 0;
+  z-index: var(--z-base);
   pointer-events: none;
   opacity: var(--rd-grain-opacity, 1);
   background-image:
@@ -60,7 +60,7 @@ body::before {
   border-bottom: 1px solid var(--md-sys-color-outline-variant);
   position: sticky;
   top: 0;
-  z-index: 200;
+  z-index: var(--z-nav);
 }
 /* L6 (2026-08-11): 开源图标字体 Material Symbols Rounded, 本地打包 (reader/assets/fonts),
    不引 CDN —— 应用是离线优先的。顶栏右侧统一为定宽图标 + 数字角标形态。 */
@@ -163,9 +163,12 @@ body::before {
   height: 100%;
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   position: relative;
   transition: color 0.15s ease;
 }
+.app-nav-link .icon-msr { font-size: 20px; }
+.nav-link-label { white-space: nowrap; }
 .app-nav-link:hover { color: var(--md-sys-color-on-surface); }
 /* K9 (2026-08-14): 生词到期角标 —— 挂在文字导航链接里(不像右侧图标按钮那样定宽,
    跟着文字后面用行内小胶囊, 不用绝对定位)。0 条时不特别隐藏(同"处理中"角标惯例:
@@ -447,7 +450,7 @@ body::before {
   background: var(--md-sys-color-surface);
   border-left: 1px solid var(--md-sys-color-outline-variant);
   box-shadow: var(--md-sys-elevation-3);
-  z-index: 400;
+  z-index: var(--z-drawer);
   transform: translateX(100%);
   transition: transform 0.25s ease;
   display: flex; flex-direction: column;
@@ -672,7 +675,7 @@ span.dict-source-online { background: var(--md-sys-color-warning-container); col
 /* ---- 鍏ㄥ眬 toast (鑻规灉绾? ---- */
 .toast-container {
   position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
-  display: flex; flex-direction: column; gap: 8px; z-index: 900;
+  z-index: var(--z-toast);
   pointer-events: none; align-items: center;
 }
 .toast {
@@ -693,7 +696,7 @@ span.dict-source-online { background: var(--md-sys-color-warning-container); col
 .modal-overlay {
   position: fixed; inset: 0;
   background: color-mix(in srgb, var(--md-sys-color-scrim) 45%, transparent);
-  display: flex; align-items: center; justify-content: center; z-index: 800;
+  z-index: var(--z-modal);
 }
 .modal-box {
   background: var(--md-sys-color-surface); border-radius: var(--md-sys-radius-md);
@@ -850,14 +853,14 @@ span.dict-source-online { background: var(--md-sys-color-warning-container); col
  * 背景 = 遮罩 + backdrop-filter 模糊 (卡片悬浮), 复用纸面变量, 不裸 hex。 */
 .review-view { position: relative; display: flex; flex-direction: column; min-height: 100%; }
 .review-backdrop {
-  position: fixed; inset: 0; z-index: 0;
+  z-index: var(--z-base);
   background: color-mix(in srgb, var(--md-sys-color-scrim-surface) 35%, transparent);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
-.review-view .page-header { position: relative; z-index: 1; }
+z-index: var(--z-sticky);
 .review-stage {
-  position: relative; z-index: 1;
+  z-index: var(--z-sticky);
   flex: 1;
   display: flex; flex-direction: column;
   align-items: center;
@@ -1325,7 +1328,7 @@ body.auth-mode { overflow: auto; }
   border: 1px solid var(--md-sys-color-outline-variant);
   border-radius: var(--md-sys-radius-md, 10px);
   box-shadow: var(--md-sys-elevation-2, 0 8px 24px rgba(0,0,0,.12));
-  z-index: 40;
+  z-index: var(--z-popover);
   display: flex; flex-direction: column;
 }
 .nav-account-menu[hidden] { display: none; }

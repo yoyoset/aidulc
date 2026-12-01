@@ -5,18 +5,21 @@
  * 完单词再连回内网"和"一直在线"走的是同一条代码路径, 不会有两套逻辑。
  *
  * 回传格式对应 `/api/v1/sync` 的字段级合并:
- *   reading / reading_sessions / vocab / vocab_deletes / highlights / highlight_deletes
+ *   reading / reading_sessions / vocab / vocab_deletes / word_events / highlights / highlight_deletes
  */
 (function (global) {
   'use strict';
 
   const CURSOR_KEY = 'sync:cursor';
+  // 事件游标单独存: 它带 30 天窗口语义, 与四个实体游标的推进规则不同 (见 sync_outbox_core)。
+  const EVENT_CURSOR_KEY = 'sync:events_cursor';
   const LAST_KEY = 'sync:last';
   const state = {
     pending: 0,
     online: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
     lastSync: 0,
     lastError: '',
+    rejected: 0,
     running: false,
   };
 
@@ -101,6 +104,11 @@
         const rows = await AiduOffline.loadMirror(uid, 'reading');
         const next = c && c.mergeById ? c.mergeById(rows, [data], (r) => r.book_key) : rows;
         await AiduOffline.saveMirror(uid, 'reading', next);
+      } else if (op.kind === 'word_event') {
+        // 事件镜像按 event_id 覆盖写; 拿不到镜像 API 时也不阻断 Outbox。
+        if (AiduOffline.wordEventsPut) {
+          await AiduOffline.wordEventsPut([Object.assign({ user_id: uid }, data)]);
+        }
       }
     } catch (_) { /* 本地镜像失败不阻断 Outbox */ }
   }
@@ -116,6 +124,24 @@
     await applyLocal(withId);
     await refreshPending();
     schedule(800);
+  }
+
+  /**
+   * 词事件入队 (查词/听读/复习各调用一次)。
+   * 10s 内同词同类型只留一条 (docs/03 §3.2): 判断依据是**还没回传的队列**而不是内存变量,
+   * 这样刷新页面、切标签页都不会丢掉这个约束。返回 true = 真的入队了。
+   */
+  async function enqueueWordEvent(ev) {
+    if (!enabled() || !ev || !ev.event_id) return false;
+    const c = core();
+    const pending = await AiduOffline.outboxAll().catch(() => []);
+    const mine = (pending || []).filter((op) => op.kind === 'word_event' && op.data);
+    if (c && c.coalesceEvents && mine.length) {
+      const kept = c.coalesceEvents(mine.map((op) => op.data).concat([ev]), c.CLICK_DEDUPE_MS);
+      if (!kept.some((e) => e && e.event_id === ev.event_id)) return false;
+    }
+    await enqueue({ kind: 'word_event', data: ev });
+    return true;
   }
 
   function schedule(delay) {
@@ -134,6 +160,7 @@
       reading_sessions: [],
       vocab: [],
       vocab_deletes: [],
+      word_events: [],
       highlights: [],
       highlight_deletes: [],
     };
@@ -144,6 +171,7 @@
         case 'reading_session': body.reading_sessions.push(d); break;
         case 'vocab': body.vocab.push(d); break;
         case 'vocab_delete': body.vocab_deletes.push(d); break;
+        case 'word_event': body.word_events.push(d); break;
         case 'highlight': body.highlights.push(d); break;
         case 'highlight_delete': body.highlight_deletes.push(d); break;
         default: break;
@@ -180,10 +208,15 @@
       const results = res.data && Array.isArray(res.data.results) ? res.data.results : null;
       const c = core();
       if (results && c && c.settledIds) {
-        const settled = new Set(c.settledIds(results));
+        // 出队判定按条目 kind 分: word_event 的 rejected 保留在队列里 (见 core.settledIds)。
+        const kindById = new Map(ops.map((o) => [o.client_id, o.kind]));
+        const settled = new Set(c.settledIds(results, (id) => kindById.get(id)));
         const ids = ops.filter((o) => settled.has(o.client_id)).map((o) => o.id);
         if (ids.length) await AiduOffline.outboxRemove(ids);
-        state.lastError = '';
+        state.rejected = c.countStatus ? c.countStatus(results, 'rejected') : 0;
+        // 词事件的 rejected 留在队列里 (见 core.settledIds), 所以"被拒"要在界面上说出来,
+        // 不能像以前那样 HTTP 200 就当全绿。
+        state.lastError = state.rejected ? state.rejected + ' 条回传被拒' : '';
       } else {
         // 旧服务端没有逐项结果：保守保留 Outbox，不用 HTTP 200 猜"全部成功"。
         state.lastError = '服务端未返回逐项结果，已保留 Outbox 待升级';
@@ -220,25 +253,33 @@
   async function loadCursor(uid) {
     const raw = await AiduOffline.kvGet(CURSOR_KEY + ':' + uid);
     const c = core();
-    if (c && c.cursorFrom) return c.cursorFrom(raw);
     const n = Number(raw) || 0;
-    return { reading: n, vocab: n, highlights: n, tombstones: n };
+    const base = c && c.cursorFrom
+      ? c.cursorFrom(raw)
+      : { reading: n, vocab: n, highlights: n, tombstones: n };
+    base.events = Number(await AiduOffline.kvGet(EVENT_CURSOR_KEY + ':' + uid)) || 0;
+    return base;
   }
 
   function query(cursors) {
     const c = cursors || {};
-    const pairs = ['since', 'reading_since', 'vocab_since', 'highlights_since', 'tombstones_since'];
+    const pairs = [
+      'since', 'reading_since', 'vocab_since', 'events_since', 'highlights_since', 'tombstones_since',
+    ];
     const values = {
+      // 旧客户端的单值 since 仍按四个老实体取最小 (不含事件: 事件游标默认 0,
+      // 混进来会让旧版本服务端每次都从 0 开始重发全部数据)。
       since: Math.min(c.reading || 0, c.vocab || 0, c.highlights || 0, c.tombstones || 0),
       reading_since: c.reading || 0,
       vocab_since: c.vocab || 0,
+      events_since: c.events || 0,
       highlights_since: c.highlights || 0,
       tombstones_since: c.tombstones || 0,
     };
     return pairs.map((k) => k + '=' + encodeURIComponent(values[k])).join('&');
   }
 
-  /** 拉取增量并合并进本地镜像 + 墓碑清理。 */
+  /** 拉取增量并合并进本地镜像 + 墓碑清理 + 词事件镜像。 */
   async function pull() {
     if (!enabled()) return null;
     const uid = userId();
@@ -257,6 +298,10 @@
     await AiduOffline.saveMirror(uid, 'vocab', vocabRows);
     await AiduOffline.saveMirror(uid, 'highlights', noteRows);
     await AiduOffline.saveMirror(uid, 'reading', reading);
+
+    const now = Date.now();
+    await saveEvents(uid, cursors, d, now, c);
+
     const next = c && c.nextCursor ? c.nextCursor(cursors, d) : cursors;
     await AiduOffline.kvSet(CURSOR_KEY + ':' + uid, next);
     await markSynced();
@@ -264,6 +309,23 @@
     state.lastError = '';
     emit();
     return res;
+  }
+
+  /** 事件镜像落库 (按 event_id 幂等) + 推进事件游标。缺接口时静默跳过。 */
+  async function saveEvents(uid, cursors, d, now, c) {
+    const incoming = Array.isArray(d.word_events) ? d.word_events : [];
+    if (incoming.length && AiduOffline.wordEventsPut) {
+      const from = c && c.eventsSince ? c.eventsSince(cursors.events, now) : 0;
+      const rows = (c && c.filterEventsWindow ? c.filterEventsWindow(incoming, from) : incoming)
+        // day 缺失时补 0: 索引 by_uid_lang_day 的任一键为空就不会给这条记录建索引,
+        // 补 0 才保证"写进去了就一定能按账户读出来"。
+        .map((e) => Object.assign({}, e, { user_id: uid, day: Number(e.day) || 0 }));
+      try { await AiduOffline.wordEventsPut(rows); } catch (_) { /* 镜像失败不阻断游标 */ }
+    }
+    if (c && c.nextEventsCursor) {
+      const nextEvents = c.nextEventsCursor(cursors.events, d, now);
+      if (nextEvents) await AiduOffline.kvSet(EVENT_CURSOR_KEY + ':' + uid, nextEvents);
+    }
   }
 
   /** 一次完整往返: 先回传 (以防本地有离线改动), 再拉取。 */
@@ -311,6 +373,7 @@
 
   global.AiduSyncEngine = {
     enqueue,
+    enqueueWordEvent,
     flush,
     pull,
     syncNow,

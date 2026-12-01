@@ -12,6 +12,12 @@
 (function (global) {
   'use strict';
 
+  let seq = 0;
+
+  /**
+   * 建遮罩 + 对话框并挂载。2.1 起统一走 OverlayManager（#overlay-root）:
+   * 同层互斥/路由清场/锁滚都由管理器负责；管理器未加载时回退 body（旧行为可用）。
+   */
   function buildOverlay() {
     const ov = document.createElement('div');
     ov.className = 'modal-overlay';
@@ -20,12 +26,17 @@
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-modal', 'true');
     ov.appendChild(box);
+    const id = 'modal-' + (++seq);
+    if (global.AiduOverlayHost) {
+      global.AiduOverlayHost.manager().open({ id, layer: 'modal', element: ov });
+      return { ov, box, id, managed: true };
+    }
     document.body.appendChild(ov);
-    return { ov, box };
+    return { ov, box, id, managed: false };
   }
 
   function makeConfirm(opts) {
-    const { ov, box } = buildOverlay();
+    const { ov, box, id, managed } = buildOverlay();
     const title = document.createElement('h2');
     title.className = 'modal-title';
     title.textContent = opts.title || '';
@@ -61,7 +72,8 @@
 
     function close() {
       document.removeEventListener('keydown', onKey);
-      ov.remove();
+      if (managed && global.AiduOverlayHost) global.AiduOverlayHost.manager().close(id);
+      else ov.remove();
     }
 
     function onKey(e) {

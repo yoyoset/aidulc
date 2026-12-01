@@ -147,3 +147,67 @@
 }
 .retry-scope-row input[type="radio"] { margin-top: 2px; }
 
+
+/* ---- 2.1 备料中心 (#/dashboard?tab=prep, docs/04 §3.2) ---- */
+.prep-hub { display: flex; flex-direction: column; gap: var(--md-sys-space-3); }
+.prep-channels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--md-sys-space-3);
+}
+.prep-channel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--md-sys-space-2);
+  align-items: flex-start;
+  padding: var(--md-sys-space-3);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-radius-lg);
+  background: var(--md-sys-color-surface);
+}
+.prep-channel-title { font-weight: 600; }
+.prep-quick { display: flex; flex-direction: column; gap: var(--md-sys-space-2); }
+.prep-quick-title, .prep-quick-text {
+  width: 100%;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-radius-md);
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+  padding: var(--md-sys-space-2);
+  font: inherit;
+  font-size: 16px;
+}
+.prep-nodes, .prep-logs, .prep-keys { display: flex; flex-direction: column; gap: 4px; }
+.prep-node, .prep-log, .prep-key {
+  display: flex;
+  align-items: center;
+  gap: var(--md-sys-space-2);
+  padding: var(--md-sys-space-2);
+  border-radius: var(--md-sys-radius-md);
+  background: var(--md-sys-color-surface-variant);
+  font-size: var(--md-sys-font-size-body-s);
+}
+.prep-dot {
+  width: 10px; height: 10px; border-radius: 50%;
+  background: var(--md-sys-color-success);
+  flex: 0 0 auto;
+}
+.prep-node-busy .prep-dot { background: var(--md-sys-color-info); }
+.prep-node-offline .prep-dot { background: var(--md-sys-color-neutral); }
+.prep-node-name { font-weight: 600; }
+.prep-node-detail { color: var(--md-sys-color-on-surface-variant); }
+.prep-log-time, .prep-log-src { color: var(--md-sys-color-on-surface-variant); white-space: nowrap; }
+.prep-log-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.prep-log-failed { border-left: 3px solid var(--md-sys-color-error); }
+.prep-log-success { border-left: 3px solid var(--md-sys-color-success); }
+.prep-key-name { flex: 1; }
+.prep-key-plain {
+  display: block;
+  margin-top: var(--md-sys-space-2);
+  padding: var(--md-sys-space-2);
+  border-radius: var(--md-sys-radius-sm);
+  background: var(--md-sys-color-surface-variant);
+  font-family: var(--md-sys-font-mono, monospace);
+  word-break: break-all;
+  user-select: all;
+}

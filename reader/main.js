@@ -102,6 +102,7 @@
   const VIEW_FACTORIES = {
     library: (s) => new LibraryView(s, 'original'),
     bookshelf: (s) => new BookshelfView(s),
+    words: (s) => new WordsHubView(s),
     study: (s) => new StudyView(s),
     prep: (s) => new PrepView(s),
     settings: (s) => new SettingsView(s),
@@ -141,6 +142,10 @@
       case 'vocab':
         // L3 (2026-08-11): 「开始复习」要"同路由强制重渲染"进专注模式
         v.setRouter(ctx.router);
+        break;
+      case 'words':
+        // 2.1: 词库页需要路由跳回原书 (熟词僻义原句)
+        if (v.setRouter) v.setRouter(ctx.router);
         break;
       case 'review':
         // V4: 背单词右栏"在阅读器中打开" → 打开该书并跳到记录位置
@@ -236,6 +241,12 @@
 
   function installLearningRoutes(ctx) {
     const { shell } = ctx;
+    // 2.1: 纯词库 (#/words)。旧 #/vocab / #/study 保留 (兼容直达, 不砍在用的入口)。
+    registerGuarded(ctx, 'words', (container) => {
+      shell.setActiveNav('words');
+      cleanupOthers(ctx, 'words');
+      viewOf(ctx, 'words').render(container);
+    });
     registerGuarded(ctx, 'study', (container) => {
       shell.setActiveNav('study');
       cleanupOthers(ctx, 'study');
@@ -462,6 +473,10 @@
   // ---- 5. 装配 ----
   function mount(caps, publicCaps) {
     started = true;
+    // 2.1 (docs/04 §2): iOS 软键盘/地址栏避让 —— 全局只装一次
+    if (window.AiduViewport && window.AiduViewport.start) {
+      window.AiduViewport.start({ win: window, doc: document });
+    }
     if (publicCaps && publicCaps.server_version) caps.server_version = publicCaps.server_version;
     AiduRuntimeModules.setCapabilities(caps);
     store.set({ capabilities: caps });
@@ -497,6 +512,8 @@
   }
 
   async function boot() {
+    // 2.1: 全局外观 (明暗/五色系/儿童/纸纹) 进站即生效, 不等打开阅读器
+    if (window.AiduAppearance) AiduAppearance.apply();
     showStartupLoading();
     try {
       if (!isDesktop() && window.AiduAuth) {

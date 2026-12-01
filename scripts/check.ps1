@@ -247,6 +247,26 @@ Run-Check "css:no-raw-hex(tokens.css 之外)" {
     }
 }
 
+# 8.1 (docs/04 §1.1, 2026-12-01): 8 层 Z-Index 协议 —— 除 tokens.css 外不允许裸数字
+# z-index (含 JS 里的 style.zIndex = 数字)。存量 30 处已在本次迁移到 --z-* 令牌,
+# 之后新增浮层必须引用令牌; 这一条从"零执行"变成强制门禁。
+Run-Check "css:no-raw-z-index(tokens.css 之外)" {
+    $offenders = @()
+    $offenders += Get-ChildItem "$root\reader\styles\*.css" -Exclude "tokens.css" |
+        Select-String -Pattern 'z-index\s*:\s*-?\d'
+    $offenders += Get-ChildItem "$root\reader" -Recurse -Include *.js |
+        Where-Object { $_.FullName -notmatch '[\\/]node_modules[\\/]' } |
+        Select-String -Pattern "zIndex\s*=\s*['""]?-?\d|z-index\s*:\s*-?\d"
+    if ($offenders) {
+        $offenders | ForEach-Object { Write-Output "$($_.Path):$($_.LineNumber): $($_.Line.Trim())" }
+        Write-Output "违反: 浮层层级必须引用 tokens.css 的 --z-* 令牌"
+        $global:LASTEXITCODE = 1
+    } else {
+        Write-Output "干净: 除 tokens.css 外无裸数字 z-index"
+        $global:LASTEXITCODE = 0
+    }
+}
+
 # 8.4 (完整设计交付确认 §10 item 11): .atomic-block(JS 里的 .blk 别名)及其子元素禁止
 # backdrop-filter 与 background-image —— 3000+ span 的章节里逐块纹理/滤镜重绘代价成倍上升。
 # 纸纹只能是 body::before 单一实例(tokens 里的 --rd-grain-*)。reader.css 顶栏的
@@ -264,15 +284,16 @@ Run-Check "css:no-blk-texture(.atomic-block 禁 backdrop-filter/background-image
 }
 
 # 8.4b (S6b, 2026-08-10): 虚线规则 —— 设计 §07 "1.5px dashed + 40% 纸面填充是全系统唯一
-# 允许的虚线"。任何 dashed 边框必须 1.5px 且带 40% surface 填充; 且只允许出现在空态
-# 类(.book-empty / .prep-dropzone 这类导入/空容器)。新增虚线必须同样满足, 否则门禁失败。
-Run-Check "css:dashed-rule(虚线=1.5px+40%填充, 仅空态)" {
+# 允许的虚线"。规则针对的是**边框/轮廓** (border/outline); 2026-12-01 2.1 的生词轻标用的是
+# `text-decoration: underline dashed` (docs/03 §6 的琥珀虚线), 那不是容器虚线, 不在此列 ——
+# 因此扫描条件收窄到"同一规则块里 border/outline 与 dashed 共存", 文字下划线不再被误伤。
+Run-Check "css:dashed-rule(边框虚线=1.5px+40%填充, 仅空态)" {
     $cssFiles = Get-ChildItem "$root\reader\styles\*.css"
     $viol = @()
     foreach ($f in $cssFiles) {
         $content = Get-Content -Raw -Encoding UTF8 $f.FullName
-        # 找所有含 dashed 的规则块
-        foreach ($m in [regex]::Matches($content, '([^{}]+)\{([^{}]*dashed[^{}]*)\}')) {
+        # 只找"边框/轮廓虚线"的规则块 (正文下划线虚线不算)
+        foreach ($m in [regex]::Matches($content, '([^{}]+)\{([^{}]*(?:border|outline)[^{}]*dashed[^{}]*)\}')) {
             $sel = $m.Groups[1].Value.Trim()
             $body = $m.Groups[2].Value
             $dash = [regex]::Match($body, 'dashed')

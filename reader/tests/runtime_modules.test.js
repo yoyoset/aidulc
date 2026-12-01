@@ -55,7 +55,11 @@ describe('AiduRuntimeModules', () => {
     expect(R.guardRoute(server, 'nonsense')).toBe('bookshelf');
   });
 
-  it('导航项: 服务端是 书架/生词本, 桌面是 我的书/生词本', () => {
+  it('导航项: 服务端是 书架/词库, 桌面是 我的书/生词本 (兼容)', () => {
+    const v21 = { ...server, modules: ['bookshelf', 'words', 'vocab', 'me', 'admin'] };
+    expect(R.navItems(v21).map((x) => x.route)).toEqual(['bookshelf', 'words']);
+    expect(R.navItems(v21).map((x) => x.label)).toEqual(['书架', '词库']);
+    // 没有 words 模块的旧服务端仍显示生词本 — 不砍在用的入口
     expect(R.navItems(server).map((x) => x.label)).toEqual(['书架', '生词本']);
     expect(R.navItems(desktop).map((x) => x.label)).toEqual(['我的书', '生词本']);
     expect(R.navItems(prep).map((x) => x.route)).toEqual(['library']);

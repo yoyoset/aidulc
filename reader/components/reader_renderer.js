@@ -47,6 +47,7 @@
       this.handlers = handlers;
       this.mode = mode;
       this._savedSet = state.savedSet || new Set();
+      this._learningSet = state.learningSet || null;
       this._bookmarkIndices = state.bookmarkIndices || new Set();
       this._highlights = state.highlights || [];
       this._verifiedSet = state.verifiedSet || new Set();
@@ -185,6 +186,7 @@
         mode: this.mode,
         current: index === this._current,
         savedSet: this._savedSet,
+        learningSet: this._learningSet,
         bookmarkIndices: this._bookmarkIndices,
         highlights: this._highlights,
         verifiedSet: this._verifiedSet,

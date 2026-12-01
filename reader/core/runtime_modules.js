@@ -12,7 +12,7 @@
   'use strict';
 
   /** 后端可能声明的全部模块 (顺序 = 导航顺序)。 */
-  const MODULES = ['library', 'bookshelf', 'study', 'reader', 'vocab', 'prep', 'settings', 'me', 'admin', 'wizard'];
+  const MODULES = ['library', 'bookshelf', 'words', 'study', 'reader', 'vocab', 'prep', 'settings', 'me', 'admin', 'wizard'];
 
   /** 后端不可达时的兜底 (仅桌面端用; Web 端必须显示错误, 绝不能回退成桌面界面)。 */
   const DESKTOP_FALLBACK = {
@@ -80,14 +80,16 @@
     return raw;
   }
 
-  /** 顶栏左侧的文字导航 (每日目的地); 服务端不出现"我的书/备料"。 */
+  /** 顶栏左侧的文字导航 (每日目的地); 服务端不出现"我的书/备料"。
+   *  2.1: 词库 (#/words) 取代生词本成为一级入口; 旧 #/vocab 仍可直达 (兼容)。 */
   function navItems(caps) {
     const items = [];
     if (hasModule(caps, 'library')) items.push({ route: 'library', label: '我的书' });
     if (hasModule(caps, 'bookshelf')) items.push({ route: 'bookshelf', label: '书架' });
+    if (hasModule(caps, 'words')) items.push({ route: 'words', label: '词库' });
     if (hasModule(caps, 'study')) items.push({ route: 'study', label: '学习' });
     // 没有独立学习域时才把生词本作为一级入口 (桌面形态)
-    if (hasModule(caps, 'vocab') && !hasModule(caps, 'study')) {
+    if (!hasModule(caps, 'words') && hasModule(caps, 'vocab') && !hasModule(caps, 'study')) {
       items.push({ route: 'vocab', label: '生词本' });
     }
     return items;

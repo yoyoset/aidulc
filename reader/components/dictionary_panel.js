@@ -5,6 +5,11 @@
 (function (global) {
   'use strict';
 
+  function todayYmd() {
+    const d = new Date();
+    return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+  }
+
   class DictionaryPanel {
     constructor() {
       this.el = null;
@@ -14,7 +19,10 @@
 
     show(word, profileId, context, source) {
       if (!this.el) this._build();
-      document.body.appendChild(this.el);
+      this._hideToken = (this._hideToken || 0) + 1; // 取消尚未执行的关闭
+      this._closedNotified = false;
+      this.nudgeEl = null;
+      this._mount();
       this._setLoading(word);
       this._word = word;
       this._profileId = profileId;
@@ -23,6 +31,112 @@
       requestAnimationFrame(() => this.el.classList.add('open'));
       this._bindDocClick();
       this._lookup();
+      const submitted = this._trackEvent('lookup');
+      if (submitted && typeof submitted.then === 'function') {
+        submitted.then((r) => this._maybeNudge(r)).catch(() => {});
+      }
+    }
+
+    /**
+     * 3 次晋升提示 (docs/03 §3.2): 服务端在 word-events 响应里回 nudge_promote。
+     * 只对"当前这个词 + 还没入库"提示; 用户点一下就走与词典卡同一个 addToVocab 路径。
+     */
+    _maybeNudge(resp) {
+      const list = resp && resp.ok && resp.data && resp.data.nudge_promote;
+      if (!Array.isArray(list) || !list.length || !this.el || !this._word) return;
+      const lemma = String(this._word).trim().toLowerCase();
+      const hit = list.find((n) => n && String(n.lemma || '').toLowerCase() === lemma);
+      if (!hit) return;
+      if (this.nudgeEl && this.nudgeEl.parentNode) this.nudgeEl.remove();
+      const tip = document.createElement('div');
+      tip.className = 'dict-nudge';
+      const text = document.createElement('span');
+      text.textContent = '你已查过该词 ' + (hit.recent_clicks_14d || 3) + ' 次';
+      const add = document.createElement('button');
+      add.className = 'btn-small btn-primary';
+      add.textContent = '一键加入词库';
+      add.onclick = () => {
+        AiduWordsService.add({
+          lang: hit.lang || 'en',
+          lemma: lemma,
+          word: this._word,
+          example_sentence: typeof this._context === 'string' ? this._context : '',
+          source_book_key: (this._source && this._source.editionId) || '',
+        }).then((r) => {
+          if (!r.ok) {
+            AiduToast.show('加入失败: ' + (r.error || ''), 'error');
+            return;
+          }
+          add.textContent = '已加入';
+          add.disabled = true;
+          if (this.onVocabAdded) this.onVocabAdded(this._word);
+        });
+      };
+      tip.append(text, add);
+      this.body.insertBefore(tip, this.body.firstChild);
+      this.nudgeEl = tip;
+    }
+
+    /** docs/04 §1.2: 抽屉统一挂 #overlay-root; 管理器缺席时才回退 body */
+    _mount() {
+      if (global.AiduOverlayHost) {
+        global.AiduOverlayHost.manager().open({
+          id: 'drawer-dict',
+          layer: 'drawer',
+          element: this.el,
+          onClose: () => {
+            if (this.el) this.el.classList.remove('open');
+            this._notifyClosed();
+          },
+        });
+      } else {
+        document.body.appendChild(this.el);
+      }
+    }
+
+    /** 路由清场/同层互斥也会走到这里 —— onClose 只能通知一次 */
+    _notifyClosed() {
+      if (this._closedNotified) return;
+      this._closedNotified = true;
+      this._unbindDocClick();
+      if (this.onClose) this.onClose();
+    }
+
+    /**
+     * 2.1 事件采集 (docs/03 §3): 查词/发音都记一条 word_events。
+     * 防抖 10s 与 event_id 生成交给 core/word_event_tracker.js; 落点交给
+     * services/word_event_sink.js (在线直发 / 离线排队)。两处都不在这里重复实现。
+     */
+    _trackEvent(type) {
+      if (!this._word) return;
+      const lang = (global.AiduAuth && AiduAuth.primaryLang && AiduAuth.primaryLang()) || 'en';
+      const src = this._source || {};
+      const ev = {
+        lang: lang,
+        lemma: String(this._word).trim().toLowerCase(),
+        event_type: type,
+        surface_form: String(this._word).trim(),
+        context_sentence: typeof this._context === 'string' ? this._context : '',
+        book_key: src.editionId || '',
+        chapter: typeof src.chapterIndex === 'number' ? src.chapterIndex : -1,
+        day: todayYmd(),
+        created_at: Date.now(),
+      };
+      const trackerApi = global.AiduWordTracker;
+      if (trackerApi && trackerApi.createTracker) {
+        let submitted = null;
+        this._tracker = this._tracker || trackerApi.createTracker({
+          emit: (e) => {
+            if (global.AiduWordEventSink) submitted = global.AiduWordEventSink.submit([e]);
+          },
+        });
+        this._tracker.track(ev);
+        return submitted;
+      }
+      // tracker 未加载 (旧构建/脚本顺序异常) 时直接发, 不能静默丢点击
+      ev.event_id = [Date.now(), ev.lang, ev.lemma, type].join('-');
+      if (global.AiduWordEventSink) return global.AiduWordEventSink.submit([ev]);
+      return null;
     }
 
     /** 查词 (苹果级: 失败可重试, 加载中禁用操作) */
@@ -35,12 +149,17 @@
     }
 
     hide() {
-      if (this.el) {
-        this.el.classList.remove('open');
-        setTimeout(() => this.el.remove(), 200);
-      }
+      if (this.el) this.el.classList.remove('open');
       this._unbindDocClick();
-      if (this.onClose) this.onClose();
+      const token = ++this._hideToken;
+      const finish = () => {
+        if (this._hideToken !== token) return; // 期间又点了别的词
+        if (global.AiduOverlayHost) global.AiduOverlayHost.manager().close('drawer-dict');
+        else if (this.el) this.el.remove();
+        this._notifyClosed();
+      };
+      if (this.el) setTimeout(finish, 200);
+      else finish();
     }
 
     /** UX6 #4 (2026-08-13): 点正文 (面板外) 自动收起 —— document 级 click 监听。
@@ -327,6 +446,7 @@
           u.lang = 'en-US';
           u.onerror = () => AiduToast.show('发音失败: 系统可能没有安装英文语音包', 'error');
           speechSynthesis.speak(u);
+          this._trackEvent('audio_play');
         };
       }
       wordRow.appendChild(speak);

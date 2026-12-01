@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-30T19:31:29.512Z",
+  "generated_at": "2026-12-01T12:55:50.592Z",
   "fixture": "scripts/p3_fixture_books.json",
   "chrome": "Chrome/158.0.8127.88",
   "note": "headless: 安全区为 0, 真机 safe-area 需 Android/iOS 设备复核",
@@ -216,9 +216,7 @@
           "overflowX": 0,
           "smallCount": 0,
           "small": [],
-          "tabbar": {
-            "height": 56
-          },
+          "tabbar": null,
           "fixedLayers": [],
           "bodyClass": "aidulc-server-mode viewport-mobile"
         },
@@ -230,9 +228,7 @@
           "overflowX": 0,
           "smallCount": 0,
           "small": [],
-          "tabbar": {
-            "height": 56
-          },
+          "tabbar": null,
           "fixedLayers": [],
           "bodyClass": "aidulc-server-mode viewport-mobile"
         },
@@ -244,9 +240,7 @@
           "overflowX": 0,
           "smallCount": 0,
           "small": [],
-          "tabbar": {
-            "height": 56
-          },
+          "tabbar": null,
           "fixedLayers": [],
           "bodyClass": "aidulc-server-mode viewport-mobile"
         }
@@ -268,9 +262,7 @@
           "overflowX": 0,
           "smallCount": 0,
           "small": [],
-          "tabbar": {
-            "height": 56
-          },
+          "tabbar": null,
           "fixedLayers": [],
           "bodyClass": "aidulc-server-mode viewport-mobile"
         },
@@ -282,9 +274,7 @@
           "overflowX": 0,
           "smallCount": 0,
           "small": [],
-          "tabbar": {
-            "height": 56
-          },
+          "tabbar": null,
           "fixedLayers": [],
           "bodyClass": "aidulc-server-mode viewport-mobile"
         },
@@ -296,9 +286,7 @@
           "overflowX": 0,
           "smallCount": 0,
           "small": [],
-          "tabbar": {
-            "height": 56
-          },
+          "tabbar": null,
           "fixedLayers": [],
           "bodyClass": "aidulc-server-mode viewport-mobile"
         }
@@ -318,93 +306,8 @@
           "vw": 800,
           "vh": 900,
           "overflowX": 0,
-          "smallCount": 14,
-          "small": [
-            {
-              "tag": "button",
-              "cls": "app-nav-link nav-account",
-              "w": 82,
-              "h": 24,
-              "text": "明小明"
-            },
-            {
-              "tag": "button",
-              "cls": "app-nav-link active",
-              "w": 52,
-              "h": 42,
-              "text": "书架"
-            },
-            {
-              "tag": "button",
-              "cls": "app-nav-link",
-              "w": 52,
-              "h": 42,
-              "text": "学习"
-            },
-            {
-              "tag": "input",
-              "cls": "prep-input bookshelf-search",
-              "w": 200,
-              "h": 37,
-              "text": ""
-            },
-            {
-              "tag": "select",
-              "cls": "prep-input bookshelf-sort",
-              "w": 100,
-              "h": 39,
-              "text": "最近读书名进度阅读时长"
-            },
-            {
-              "tag": "button",
-              "cls": "shelf-tag active",
-              "w": 90,
-              "h": 31,
-              "text": "全部标签"
-            },
-            {
-              "tag": "button",
-              "cls": "shelf-tag",
-              "w": 94,
-              "h": 31,
-              "text": "advanced"
-            },
-            {
-              "tag": "button",
-              "cls": "shelf-tag",
-              "w": 86,
-              "h": 31,
-              "text": "business"
-            },
-            {
-              "tag": "button",
-              "cls": "shelf-tag",
-              "w": 70,
-              "h": 31,
-              "text": "classic"
-            },
-            {
-              "tag": "button",
-              "cls": "shelf-tag",
-              "w": 54,
-              "h": 31,
-              "text": "kids"
-            },
-            {
-              "tag": "button",
-              "cls": "shelf-progress active",
-              "w": 58,
-              "h": 31,
-              "text": "全部"
-            },
-            {
-              "tag": "button",
-              "cls": "shelf-progress",
-              "w": 58,
-              "h": 31,
-              "text": "未读"
-            }
-          ],
+          "smallCount": 0,
+          "small": [],
           "tabbar": null,
           "fixedLayers": [],
           "bodyClass": "aidulc-server-mode"
@@ -415,65 +318,8 @@
           "vw": 800,
           "vh": 900,
           "overflowX": 0,
-          "smallCount": 8,
-          "small": [
-            {
-              "tag": "button",
-              "cls": "app-nav-link nav-account",
-              "w": 82,
-              "h": 24,
-              "text": "明小明"
-            },
-            {
-              "tag": "button",
-              "cls": "app-nav-link",
-              "w": 52,
-              "h": 42,
-              "text": "书架"
-            },
-            {
-              "tag": "button",
-              "cls": "app-nav-link active",
-              "w": 52,
-              "h": 42,
-              "text": "学习"
-            },
-            {
-              "tag": "button",
-              "cls": "study-tab active",
-              "w": 92,
-              "h": 33,
-              "text": "词汇复习"
-            },
-            {
-              "tag": "button",
-              "cls": "study-tab",
-              "w": 92,
-              "h": 33,
-              "text": "语料笔记"
-            },
-            {
-              "tag": "button",
-              "cls": "btn-primary",
-              "w": 104,
-              "h": 36,
-              "text": "看看全词表"
-            },
-            {
-              "tag": "input",
-              "cls": "study-search",
-              "w": 614,
-              "h": 39,
-              "text": ""
-            },
-            {
-              "tag": "button",
-              "cls": "btn-small",
-              "w": 106,
-              "h": 39,
-              "text": "导出 Anki CSV"
-            }
-          ],
+          "smallCount": 0,
+          "small": [],
           "tabbar": null,
           "fixedLayers": [],
           "bodyClass": "aidulc-server-mode"
@@ -484,51 +330,54 @@
           "vw": 800,
           "vh": 900,
           "overflowX": 0,
-          "smallCount": 6,
-          "small": [
-            {
-              "tag": "button",
-              "cls": "app-nav-link nav-account",
-              "w": 82,
-              "h": 24,
-              "text": "明小明"
-            },
-            {
-              "tag": "button",
-              "cls": "app-nav-link",
-              "w": 52,
-              "h": 42,
-              "text": "书架"
-            },
-            {
-              "tag": "button",
-              "cls": "app-nav-link",
-              "w": 52,
-              "h": 42,
-              "text": "学习"
-            },
-            {
-              "tag": "button",
-              "cls": "btn-small btn-primary",
-              "w": 77,
-              "h": 29,
-              "text": "立即同步"
-            },
-            {
-              "tag": "button",
-              "cls": "btn-small",
-              "w": 77,
-              "h": 29,
-              "text": "刷新状态"
-            },
-            {
-              "tag": "button",
-              "cls": "btn-small btn-danger",
-              "w": 77,
-              "h": 29,
-              "text": "退出登录"
-            }
-          ],
+          "smallCount": 0,
+          "small": [],
+          "tabbar": null,
+          "fixedLayers": [],
+          "bodyClass": "aidulc-server-mode"
+        }
+      ]
+    },
+    {
+      "viewport": "1024x768",
+      "size": [
+        1024,
+        768
+      ],
+      "dpr": 1,
+      "routes": [
+        {
+          "route": "bookshelf",
+          "mounted": true,
+          "vw": 1024,
+          "vh": 768,
+          "overflowX": 0,
+          "smallCount": 0,
+          "small": [],
+          "tabbar": null,
+          "fixedLayers": [],
+          "bodyClass": "aidulc-server-mode"
+        },
+        {
+          "route": "study",
+          "mounted": true,
+          "vw": 1024,
+          "vh": 768,
+          "overflowX": 0,
+          "smallCount": 0,
+          "small": [],
+          "tabbar": null,
+          "fixedLayers": [],
+          "bodyClass": "aidulc-server-mode"
+        },
+        {
+          "route": "me",
+          "mounted": true,
+          "vw": 1024,
+          "vh": 768,
+          "overflowX": 0,
+          "smallCount": 0,
+          "small": [],
           "tabbar": null,
           "fixedLayers": [],
           "bodyClass": "aidulc-server-mode"
@@ -610,14 +459,37 @@
     "vw": 390,
     "vh": 844,
     "overflowX": 0,
-    "smallCount": 0,
-    "small": [],
+    "smallCount": 3,
+    "small": [
+      {
+        "tag": "button",
+        "cls": "rd-mode-chip is-active",
+        "w": 45,
+        "h": 36,
+        "text": "精读"
+      },
+      {
+        "tag": "button",
+        "cls": "rd-mode-chip",
+        "w": 45,
+        "h": 36,
+        "text": "跟读"
+      },
+      {
+        "tag": "button",
+        "cls": "rd-mode-chip",
+        "w": 45,
+        "h": 36,
+        "text": "听书"
+      }
+    ],
     "tabbar": null,
     "fixedLayers": [
+      "rd-global-stop",
       "rd-mobile-bar visible",
       "rd-onboard"
     ],
-    "bodyClass": "aidulc-server-mode viewport-mobile reader-active has-mobile-bar",
+    "bodyClass": "aidulc-server-mode viewport-mobile reader-active has-mobile-bar reader-tts",
     "mobileBar": {
       "visible": true,
       "height": 52

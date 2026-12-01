@@ -35,6 +35,7 @@
         mode = 'guess',
         current = false,
         savedSet = new Set(),
+        learningSet = null, // 2.1 生词轻标: Map<lemma,{stage}>; null = 关闭
         bookmarkIndices = new Set(),
         verifiedSet = new Set(),
         highlights = [], // M7 R21: 当前章摘录 [{sentence_index, start_seg, end_seg}]
@@ -143,6 +144,15 @@
 
             if (savedSet.has(lemma?.toLowerCase()) || savedSet.has((word || '').toLowerCase())) {
               tok.classList.add('saved');
+            }
+            // 生词轻标: 独立于"已在词库"的 1px 实线通道 (docs/03 §6); 已掌握不标。
+            if (learningSet && global.AiduVocabHighlight) {
+              const level = global.AiduVocabHighlight.classify(
+                lemma || word, learningSet, lemma
+              );
+              if (level === global.AiduVocabHighlight.LEVEL_LEARNING) {
+                tok.classList.add('vocab-mark');
+              }
             }
 
             if (linkedPv) {

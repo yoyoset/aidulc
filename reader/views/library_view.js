@@ -624,7 +624,8 @@
       }
       ov.appendChild(box);
       ov.addEventListener('click', (ev) => { if (ev.target === ov) ov.remove(); });
-      document.body.appendChild(ov);
+      if (window.AiduOverlayHost) window.AiduOverlayHost.mount(ov, 'modal');
+      else document.body.appendChild(ov);
     }
 
     /** K12 (2026-08-14): 补封面——K2-2 封面管线上线前跑完的老 edition 没有封面,

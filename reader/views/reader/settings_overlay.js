@@ -81,9 +81,21 @@
         (v) => this.deps.onPatch({ highlight_granularity: v === 0 ? 'word' : 'sentence' }));
       el.appendChild(gran);
 
-      // 主题
-      const theme = this._toggleRow('深色主题', s.theme === 'dark', (v) => this.deps.onPatch({ theme: v ? 'dark' : 'light' }));
+      // 主题: 有全局外观设置时以它为准 (同一开关, 写同一份数据), 避免两处各说各话
+      const globalAppearance = !!(global.AiduAppearance && AiduAppearance.current && AiduAppearance.current());
+      const darkNow = globalAppearance
+        ? (global.document.body.getAttribute('data-theme') === 'dark')
+        : s.theme === 'dark';
+      const theme = this._toggleRow('深色主题', darkNow, (v) => {
+        if (globalAppearance) global.AiduAppearance.save({ mode: v ? 'dark' : 'light' });
+        this.deps.onPatch({ theme: v ? 'dark' : 'light' });
+      });
       el.appendChild(theme);
+
+      // 2.1 (docs/03 §6): 生词轻标 —— new/learning 的词加极淡琥珀虚线, 默认开
+      const hint = this._toggleRow('生词轻标', s.vocab_hint !== false,
+        (v) => this.deps.onPatch({ vocab_hint: v }));
+      el.appendChild(hint);
 
       // M7 R23: 主题色系 (palette, 与明暗正交) —— 色块 chips + 自定义
       const PALETTES = [['clay', '陶土', 'var(--swatch-clay)'], ['sage', '青苔', 'var(--swatch-sage)'],

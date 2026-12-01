@@ -56,7 +56,8 @@
     actions.append(pick, recreate, useDefault, restore);
     box.append(statusLine, snapshotBox, actions);
     ov.appendChild(box);
-    document.body.appendChild(ov);
+    if (window.AiduOverlayHost) window.AiduOverlayHost.mount(ov, 'modal');
+    else document.body.appendChild(ov);
 
     let busy = false;
     let closed = false;

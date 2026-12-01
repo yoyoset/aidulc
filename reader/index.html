@@ -16,12 +16,19 @@
   <link rel="stylesheet" href="styles/library.css?v=20261129l" />
   <link rel="stylesheet" href="styles/prep.css?v=20261129l" />
   <link rel="stylesheet" href="styles/reader.css?v=20261129l" />
+  <link rel="stylesheet" href="styles/modes.css?v=20261201f" />
   <link rel="stylesheet" href="styles/settings.css?v=20261129l" />
+  <link rel="stylesheet" href="styles/words.css?v=20261201e" />
   <!-- 移动端覆盖: 断点字面量只在这里 (Rev.2 §3.2-1) -->
   <link rel="stylesheet" href="styles/mobile.css?v=20261129l" />
+  <!-- 2.1: 手机横屏 600–767 与平板 768–1023 (docs/04 四档断点) -->
+  <link rel="stylesheet" href="styles/tablet.css?v=20261201f" />
 </head>
 <body>
   <div id="app"></div>
+  <!-- docs/06: 浮层唯一挂载点 + toast 唯一挂载点 -->
+  <div id="overlay-root"></div>
+  <div id="toast-root" aria-live="polite"></div>
 
   <!-- core (纯逻辑) -->
   <script src="core/timeline.js?v=20261129l"></script>
@@ -59,14 +66,26 @@
   <script src="core/audio_format.js?v=20261129l"></script>
   <!-- 2026-11-29 (Rev.2 §3.2-1): 视口/触控常量 (与 mobile.css 同值) -->
   <script src="core/viewport.js?v=20261129l"></script>
+  <!-- 2.1: 纯词库/点击排序/浮层/主题/视口守卫 (零 DOM 依赖的纯逻辑) -->
+  <script src="core/word_sort_core.js?v=20261201e"></script>
+  <script src="core/word_event_tracker.js?v=20261201e"></script>
+  <script src="core/overlay_manager.js?v=20261201e"></script>
+  <script src="core/overlay_host.js?v=20261201f"></script>
+  <script src="core/theme_store.js?v=20261201e"></script>
+  <script src="core/viewport_guard.js?v=20261201e"></script>
+  <script src="core/vocab_highlighter.js?v=20261201e"></script>
+  <script src="core/storage_quota.js?v=20261201f"></script>
 
   <!-- ipc (唯一 invoke 出口) -->
   <script src="ipc/bridge.js?v=20261129l"></script>
 
   <!-- services (用例层) -->
   <script src="services/auth_client.js?v=20261129l"></script>
+  <script src="services/appearance_service.js?v=20261201f"></script>
   <script src="services/offline_store.js?v=20261129l"></script>
   <script src="services/sync_engine.js?v=20261129l"></script>
+  <script src="services/words_service.js?v=20261201e"></script>
+  <script src="services/word_event_sink.js?v=20261201e"></script>
   <script src="services/job_service.js?v=20261129l"></script>
   <script src="services/library_service.js?v=20261129l"></script>
   <script src="services/model_service.js?v=20261129l"></script>
@@ -105,6 +124,12 @@
   <script src="views/models_view.js?v=20261129l"></script>
   <script src="views/vocab_view.js?v=20261129l"></script>
   <script src="views/review_view.js?v=20261129l"></script>
+  <!-- 2.1: 纯词库 (#/words) + 全屏背词执行器 -->
+  <script src="views/words/word_stats_bar.js?v=20261201e"></script>
+  <script src="views/words/word_detail_drawer.js?v=20261201e"></script>
+  <script src="views/words/word_runner_view.js?v=20261201e"></script>
+  <script src="views/words/notes_quiz_view.js?v=20261201f"></script>
+  <script src="views/words/words_hub_view.js?v=20261201e"></script>
   <script src="views/library/cover.js?v=20261129l"></script>
   <script src="views/library/book_detail_drawer.js?v=20261201d"></script>
   <script src="views/library/status.js?v=20261129l"></script>
@@ -119,6 +144,7 @@
   <script src="views/admin/ingest_mgr.js?v=20261129l"></script>
   <script src="views/admin/ai_lookup_section.js?v=20261129l"></script>
   <script src="views/admin/books_section.js?v=20261129l"></script>
+  <script src="views/admin/prep_hub_mgr.js?v=20261201f"></script>
   <script src="views/admin/devices_section.js?v=20261129l"></script>
   <script src="views/admin/data_section.js?v=20261129l"></script>
   <script src="views/admin/account_section.js?v=20261129l"></script>
@@ -139,6 +165,8 @@
   <script src="views/reader/player.js?v=20261129l"></script>
   <script src="views/reader/media_session.js?v=20261129l"></script>
   <script src="views/reader/play_menu.js?v=20261130a"></script>
+  <script src="views/reader/mode_bar.js?v=20261201f"></script>
+  <script src="views/reader/night_listen_view.js?v=20261201f"></script>
   <script src="views/reader/mobile_toolbar.js?v=20261201b"></script>
   <script src="views/reader/global_stop.js?v=20261129l"></script>
   <script src="views/reader/timing_controller.js?v=20261129l"></script>

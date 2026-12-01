@@ -1,0 +1,273 @@
+/**
+ * styles/tablet.css —— 4 档断点里"被漏掉的两档" (docs/04 §2)
+ *
+ * 2.0 只有一条 <=767.98px 的移动规则: 手机横屏 (600–767) 与 iPad 竖屏/分屏
+ * (768–1023) 都落到桌面布局 —— 正文行宽过长、查词抽屉从右侧盖住半本书、书库只排一列。
+ * 本文件只补这两档的**布局**: 断点字面量仍以 mobile.css 的 767.98 为界, 不另立一套。
+ *
+ * 明确不做 (docs/04 的 Navigation Rail 形态): 现壳层是顶部导航, 改成左侧 Rail 需要
+ * 重构 shell_view 的 DOM; 这里先用"顶部导航 + 内容限宽 + 抽屉停靠"拿到同样的可读性,
+ * 壳层重构单独立项 (状态表 M3-3 已写明)。
+ */
+
+/* ---- Tier 2 · 手机横屏 (600–767px): 垂直空间宝贵, 隐藏底部 Tab, 恢复顶部文字导航 ---- */
+@media (min-width: 600px) and (max-width: 767.98px) {
+  .app-tabbar { display: none; }
+  /* Tier 2 是手机横屏: 垂直空间只有 ~390px, 顶栏会吃掉正文。改成 56px 图标 Rail
+     (docs/04 §2), 只留图标 + tooltip; 文字标签在这个宽度/高度里会折行溢出。 */
+  body:not(.reader-active) #app {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    height: 100vh;
+    height: 100dvh;
+  }
+  body:not(.reader-active) .app-nav {
+    grid-column: 1;
+    grid-row: 1;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    width: 56px;
+    height: 100vh;
+    height: 100dvh;
+    padding: 8px 4px;
+    gap: 6px;
+    border-right: 1px solid var(--md-sys-color-outline-variant);
+    border-bottom: none;
+    position: sticky;
+    top: 0;
+  }
+  body:not(.reader-active) .app-brand { display: none; }
+  /* mobile.css (<=767.98) 把顶栏文字导航藏了; Tier2 的 Rail 必须显式恢复 */
+  body:not(.reader-active) .app-nav-left { display: flex; }
+  body:not(.reader-active) .app-nav-left,
+  body:not(.reader-active) .app-nav-right {
+    flex-direction: column;
+    width: 100%;
+    margin: 0;
+    gap: 4px;
+    overflow: visible;
+  }
+  body:not(.reader-active) .app-nav-right { margin-top: auto; }
+  body:not(.reader-active) .app-nav-link {
+    width: 100%;
+    height: var(--touch-min, 44px);
+    padding: 0;
+    justify-content: center;
+  }
+  body:not(.reader-active) .app-nav-link .nav-link-label { display: none; }
+  body:not(.reader-active) .app-nav-link.active::after { left: 8px; right: 8px; }
+  body:not(.reader-active) .nav-account-name { display: none; }
+  body:not(.reader-active) .nav-account-wrap { width: 100%; margin-left: 0; display: flex; justify-content: center; }
+  body:not(.reader-active) .nav-account {
+    width: 100%;
+    min-width: var(--touch-min, 44px);
+    justify-content: center;
+  }
+  body:not(.reader-active) .app-view {
+    grid-column: 2;
+    grid-row: 1;
+    height: 100%;
+    overflow-y: auto;
+    max-width: 600px;
+    margin-inline: auto;
+    padding-bottom: var(--md-sys-space-8);
+  }
+  body:not(.reader-active) .global-error { grid-column: 2; grid-row: 1; }
+  .reader-content { max-width: 600px; margin-inline: auto; }
+  /* 横屏抽屉从右侧滑出, 不再占满底部整页 (底部抽屉会把正文压没) */
+  .dict-panel {
+    top: 0;
+    left: auto;
+    right: 0;
+    bottom: 0;
+    width: 340px;
+    max-height: none;
+    border-top: none;
+    border-left: 1px solid var(--md-sys-color-outline-variant);
+    border-radius: 0;
+    transform: translateX(100%);
+    padding-bottom: 0;
+  }
+  .dict-panel.open { transform: translateX(0); }
+}
+
+/* ---- Tier 3 · 平板 (768–1023px, iPad 竖屏/分屏): 限宽 + 两列 + 抽屉停靠 ---- */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .app-view {
+    max-width: 680px;
+    margin-inline: auto;
+    padding: var(--md-sys-space-4) var(--md-sys-space-5);
+  }
+  .reader-content { max-width: 680px; margin-inline: auto; }
+  /* Tier 3 (iPad) 采用左侧 Navigation Rail (docs/04 §2): 72px 图标/竖排文字列,
+     正文拿到完整高度与 680px 版心。只在非阅读器路由生效 —— 阅读器是零层导航。 */
+  body:not(.reader-active) #app {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    height: 100vh;
+    height: 100dvh;
+  }
+  body:not(.reader-active) .app-nav {
+    grid-column: 1;
+    grid-row: 1;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    width: 72px;
+    height: 100vh;
+    height: 100dvh;
+    padding: 10px 6px;
+    gap: 8px;
+    border-right: 1px solid var(--md-sys-color-outline-variant);
+    border-bottom: none;
+    position: sticky;
+    top: 0;
+  }
+  body:not(.reader-active) .app-brand {
+    writing-mode: vertical-rl;
+    height: auto;
+    white-space: normal;
+    align-self: center;
+    font-size: var(--md-sys-font-size-label-m);
+    letter-spacing: 0.12em;
+    padding: 4px 0;
+  }
+  body:not(.reader-active) .app-nav-left,
+  body:not(.reader-active) .app-nav-right {
+    flex-direction: column;
+    width: 100%;
+    margin: 0;
+    gap: 4px;
+    overflow: visible;
+  }
+  body:not(.reader-active) .app-nav-right { margin-top: auto; }
+  body:not(.reader-active) .app-nav-link {
+    width: 100%;
+    padding: 0 2px;
+    justify-content: center;
+    text-align: center;
+    white-space: normal;
+    line-height: 1.15;
+    font-size: var(--md-sys-font-size-label-s);
+  }
+  body:not(.reader-active) .app-view {
+    grid-column: 2;
+    grid-row: 1;
+    height: 100%;
+    overflow-y: auto;
+    max-width: 680px;
+    margin-inline: auto;
+  }
+  body:not(.reader-active) .global-error { grid-column: 2; grid-row: 1; }
+  /* 账号卡在 72px 里只留头像, 展开菜单仍从右上弹出 */
+  body:not(.reader-active) .nav-account-name { display: none; }
+  body:not(.reader-active) .nav-account-wrap { width: 100%; margin-left: 0; display: flex; justify-content: center; }
+  body:not(.reader-active) .nav-account {
+    width: 100%;
+    min-width: var(--touch-min, 44px);
+    justify-content: center;
+  }
+
+  /* 书库: 单列太浪费, 三列又太挤 —— 两列 */
+  .book-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* Tier 3 是触控设备 (iPad): 桌面尺寸的 24-39px 控件在这里全部抬到 44px。
+     不依赖 (pointer: coarse) 媒体查询 —— 分屏/外接键盘时它可能不生效。 */
+  .app-nav-link,
+  .settings-tab,
+  .btn-small,
+  .btn-primary,
+  .shelf-tag,
+  .shelf-progress,
+  .shelf-lang,
+  .study-tab,
+  .bookshelf-search,
+  .bookshelf-sort,
+  .study-search,
+  input:not([type="range"]),
+  select,
+  textarea { min-height: var(--touch-min, 44px); }
+  .app-nav-link { min-width: 44px; }
+  /* 查词/详情抽屉固定 360px 停在右侧: 边看书边查词, 不遮正文 */
+  .dict-panel {
+    width: 360px;
+    max-height: none;
+  }
+}
+
+/* ---- Tier 4 · 桌面 / iPad 横屏 (>=1024px): 左侧完整侧边栏 220px ---- */
+@media (min-width: 1024px) {
+  body:not(.reader-active) #app {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    height: 100vh;
+    height: 100dvh;
+  }
+  body:not(.reader-active) .app-nav {
+    grid-column: 1;
+    grid-row: 1;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    width: 220px;
+    height: 100vh;
+    height: 100dvh;
+    padding: 14px 10px;
+    gap: 10px;
+    border-right: 1px solid var(--md-sys-color-outline-variant);
+    border-bottom: none;
+    position: sticky;
+    top: 0;
+  }
+  body:not(.reader-active) .app-brand {
+    writing-mode: horizontal-tb;
+    align-self: flex-start;
+    padding: 0 8px 6px;
+    font-size: var(--md-sys-font-size-title-s);
+  }
+  body:not(.reader-active) .app-nav-left,
+  body:not(.reader-active) .app-nav-right {
+    flex-direction: column;
+    width: 100%;
+    margin: 0;
+    gap: 2px;
+    overflow: visible;
+  }
+  body:not(.reader-active) .app-nav-right { margin-top: auto; }
+  body:not(.reader-active) .app-nav-link {
+    width: 100%;
+    justify-content: flex-start;
+    text-align: left;
+    padding: 0 var(--md-sys-space-3);
+    font-size: var(--md-sys-font-size-body-m);
+  }
+  body:not(.reader-active) .app-view {
+    grid-column: 2;
+    grid-row: 1;
+    height: 100%;
+    overflow-y: auto;
+    max-width: 1080px;
+    margin-inline: auto;
+  }
+  body:not(.reader-active) .global-error { grid-column: 2; grid-row: 1; }
+  /* docs/07 a11y: 交互目标 >=44px 对所有视口生效 (触屏笔记本 / iPad Pro 横屏也落这一档) */
+  .app-nav-link,
+  .settings-tab,
+  .btn-small,
+  .btn-primary,
+  .shelf-tag,
+  .shelf-progress,
+  .shelf-lang,
+  .study-tab,
+  .bookshelf-search,
+  .bookshelf-sort,
+  .study-search,
+  input:not([type="range"]),
+  select,
+  textarea { min-height: var(--touch-min, 44px); }
+  .app-nav-icon { min-width: var(--touch-min, 44px); }
+}
+

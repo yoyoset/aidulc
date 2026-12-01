@@ -407,7 +407,8 @@
       });
       ov.appendChild(box);
       ov.addEventListener('click', (ev) => { if (ev.target === ov) ov.remove(); });
-      document.body.appendChild(ov);
+      if (window.AiduOverlayHost) window.AiduOverlayHost.mount(ov, 'popover');
+      else document.body.appendChild(ov);
       if (row) row.classList.add('menu-open');
     }
 
@@ -591,7 +592,8 @@
       box.appendChild(actions);
       ov.appendChild(box);
       ov.addEventListener('click', (e) => { if (e.target === ov) ov.remove(); });
-      document.body.appendChild(ov);
+      if (window.AiduOverlayHost) window.AiduOverlayHost.mount(ov, 'popover');
+      else document.body.appendChild(ov);
     }
 
     /** F27: 从 .aidu-data 恢复 (按 updatedAt 合并, 新的覆盖旧的) */

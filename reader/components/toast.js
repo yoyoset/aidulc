@@ -11,7 +11,9 @@
     if (!container) {
       container = document.createElement('div');
       container.className = 'toast-container';
-      document.body.appendChild(container);
+      // docs/06: toast 的唯一挂载点；老页面没有这个节点时回退 body（不静默丢提示）
+      const root = document.getElementById('toast-root') || document.body;
+      root.appendChild(container);
     }
     return container;
   }
@@ -32,5 +34,36 @@
     }, 2500);
   }
 
-  global.AiduToast = { show };
+  /**
+   * 带一个动作按钮的轻提示 (docs/04 §4 跨设备续听: "已同步至最新进度 · 撤销")。
+   * 与 show() 共用容器; 动作点一次即消失, 不自动触发任何副作用。
+   */
+  function showAction(message, actionLabel, onAction, opts) {
+    const c = ensureContainer();
+    const el = document.createElement('div');
+    el.className = 'toast toast-info toast-action';
+    el.textContent = message;
+    const btn = document.createElement('button');
+    btn.className = 'btn-small toast-action-btn';
+    btn.textContent = actionLabel || '撤销';
+    let done = false;
+    const dismiss = () => {
+      if (done) return;
+      done = true;
+      el.classList.remove('toast-in');
+      el.classList.add('toast-out');
+      setTimeout(() => el.remove(), 250);
+    };
+    btn.onclick = () => {
+      if (done) return;
+      try { if (onAction) onAction(); } catch (_) { /* 动作失败不吞提示 */ }
+      dismiss();
+    };
+    el.appendChild(btn);
+    c.appendChild(el);
+    requestAnimationFrame(() => el.classList.add('toast-in'));
+    setTimeout(dismiss, (opts && opts.timeoutMs) || 6000);
+  }
+
+  global.AiduToast = { show, showAction };
 })(window);

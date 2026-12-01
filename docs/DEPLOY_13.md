@@ -1,8 +1,12 @@
-# 13 部署手册（2.0，2026-12-01）
+# 13 部署手册（2.1 · schema v43，2026-12-01）
 
-> **最近一次部署（2026-12-01）**：schema `v42`；备份 `/opt/aidulc/data.bak-20261201-0135`；
+> **最近一次已上线版本（2026-12-01）**：schema `v42`；备份 `/opt/aidulc/data.bak-20261201-0135`；
 > 旧镜像 `aidulc:pre-v2`；`/api/health` 返回 42；Pixel 6 真机确认新书架/我的/阅读器。
 > 13 上的 `docker-compose.yml` 以本机为准，不要用仓库版本覆盖。
+>
+> **v43（2.1 纯词库）尚未部署**：迁移脚本、`/api/health` 版本与回滚演练已在本地验证，
+> 上线步骤见下方「v43 发布检查单」。在 13 上执行前先看 `docs/01_ARCH_V2_1_BLUEPRINT.md`
+> 的迁移说明（纯加法，v42 数据零破坏）。
 
 主库：`10.1.1.13`，容器 `aidulc`，端口 `8115 -> 8080`。数据 `/opt/aidulc/data`，
 书库 `/mnt/14t/aidulc/books`，前端静态目录 `/opt/aidulc-app/reader`（宿主挂载，改前端不必重建镜像）。
@@ -25,16 +29,42 @@ ssh root@10.1.1.13 'cd /opt/aidulc-app && docker compose stop aidulc \
   && cp -a /opt/aidulc/data /opt/aidulc/data.bak-$(date +%Y%m%d-%H%M) \
   && docker compose up -d'
 
-# 4) 校验：健康 + schema 版本（当前应为 42）
+# 4) 校验：健康 + schema 版本（2.0 为 42，2.1 起应为 43）
 curl -fsS http://10.1.1.13:8115/api/health
 ```
+
+## v43 发布检查单（2.1，未执行）
+
+```bash
+# 0) 本地先全绿（迁移幂等 + 词库/同步/备料测试）
+cd /f/my_ai/aidulc && ./scripts/check.ps1
+
+# 1) 推送源码（同上方步骤 1）
+# 2) 保留回滚点：旧镜像 + 停机备份 (db + wal + shm)
+ssh root@10.1.1.13 'docker tag aidulc:local aidulc:pre-v2.1 \
+  && cd /opt/aidulc-app && docker compose stop aidulc \
+  && cp -a /opt/aidulc/data /opt/aidulc/data.bak-$(date +%Y%m%d-%H%M)'
+
+# 3) 重建并启动
+ssh root@10.1.1.13 'cd /opt/aidulc-app && docker compose build && docker compose up -d'
+
+# 4) 健康检查必须返回 schema_version: 43
+curl -fsS http://10.1.1.13:8115/api/health
+
+# 5) 冒烟：登录 → 打开一本书点 2 个词 → #/words 默认排序第一是刚点的词
+#    → 备料中心概览能列出节点/流水 → 手机/iPad 各过一遍 (docs/04 四档视口)
+```
+
+回滚 v43 → v42：`docker tag aidulc:pre-v2.1 aidulc:local` 后重建, 并恢复上面的
+`data.bak-<时间>` 目录。**只回滚二进制不恢复数据也可行**(v43 是纯加列/加表, 旧二进制
+忽略新列/新表), 但新表里的点击事件会在回滚窗口内停止累积, 恢复备份才是一致状态。
 
 ## 回滚
 
 ```bash
 ssh root@10.1.1.13 'docker tag aidulc:pre-v2 aidulc:local && cd /opt/aidulc-app && docker compose up -d --force-recreate'
-# 若 schema 已升级到 42 而回滚到 41 的二进制：旧二进制会忽略新列（只读不需要），
-# 但强烈建议同时恢复备份的数据目录：
+# 若 schema 已升级到 43 而回滚到 42 的二进制：旧二进制会忽略新列/新表 (读路径不需要),
+# 但强烈建议同时恢复备份的数据目录 (点击事件账本只在 v43 里继续累积):
 ssh root@10.1.1.13 'cd /opt/aidulc-app && docker compose stop aidulc \
   && rm -rf /opt/aidulc/data && cp -a /opt/aidulc/data.bak-<时间> /opt/aidulc/data \
   && docker compose up -d'

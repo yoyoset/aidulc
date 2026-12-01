@@ -1,0 +1,247 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aidulc.local/schemas/api_v2_words.schema.json",
+  "title": "Aidulc 2.1 契约: 纯词库 / 点击事件账本 / 频次统计",
+  "description": "GET|POST /api/v1/words、PATCH|DELETE /api/v1/words/:lang/:lemma、GET /api/v1/words/:lang/:lemma/occurrences、POST /api/v1/word-events、GET /api/v1/word-stats/overview 的形状。身份只来自会话, 请求体里的 user_id 一律忽略。刻意没有 playlist/歌单结构 (CR-01)。",
+  "oneOf": [
+    { "$ref": "#/$defs/wordListResponse" },
+    { "$ref": "#/$defs/wordAddRequest" },
+    { "$ref": "#/$defs/wordItemResponse" },
+    { "$ref": "#/$defs/wordDeleteResponse" },
+    { "$ref": "#/$defs/occurrencesResponse" },
+    { "$ref": "#/$defs/wordEventsRequest" },
+    { "$ref": "#/$defs/wordEventsResponse" },
+    { "$ref": "#/$defs/wordStatsResponse" }
+  ],
+  "$defs": {
+    "wordItem": {
+      "type": "object",
+      "required": ["lemma", "lang", "click_count", "priority_score"],
+      "properties": {
+        "lemma": { "type": "string" },
+        "lang": { "type": "string" },
+        "phonetic": { "type": "string" },
+        "brief_def": { "type": "string" },
+        "example_sentence": { "type": "string" },
+        "source_book_key": { "type": "string" },
+        "source_book_title": { "type": "string" },
+        "added_day": { "type": "integer", "description": "YYYYMMDD (本地日); 0 = 未知" },
+        "created_at": { "type": "integer", "description": "epoch ms" },
+        "click_count": { "type": "integer" },
+        "recent_clicks_7d": { "type": "integer" },
+        "play_count": { "type": "integer" },
+        "last_clicked_at": { "type": "integer" },
+        "in_current_book": { "type": "boolean" },
+        "priority_score": {
+          "type": "integer",
+          "description": "整数公式: (in_current_book?1000:0) + min(recent_clicks_7d,50)*100 + min(click_count,500)*10 + (is_due?50:0)。前后端必须一致。"
+        },
+        "srs_stage": { "enum": ["new", "learning", "review", "mastered"] },
+        "next_review": { "type": "integer" },
+        "ease_factor": { "type": "number" },
+        "note": { "type": "string" }
+      }
+    },
+    "wordListResponse": {
+      "type": "object",
+      "required": ["ok", "data"],
+      "properties": {
+        "ok": { "type": "boolean", "const": true },
+        "data": {
+          "type": "object",
+          "required": ["current_book_key", "total", "items"],
+          "properties": {
+            "current_book_key": { "type": "string" },
+            "current_book_title": { "type": "string" },
+            "total": { "type": "integer" },
+            "items": { "type": "array", "items": { "$ref": "#/$defs/wordItem" } }
+          }
+        }
+      }
+    },
+    "wordAddRequest": {
+      "type": "object",
+      "required": ["lemma"],
+      "properties": {
+        "lang": { "type": "string", "default": "en" },
+        "lemma": { "type": "string" },
+        "word": { "type": "string" },
+        "source_book_key": { "type": "string" },
+        "source_book_title": { "type": "string" },
+        "example_sentence": { "type": "string" },
+        "brief_def": { "type": "string" },
+        "phonetic": { "type": "string" }
+      }
+    },
+    "wordItemResponse": {
+      "type": "object",
+      "required": ["ok", "data"],
+      "properties": {
+        "ok": { "type": "boolean", "const": true },
+        "data": {
+          "type": "object",
+          "properties": {
+            "word": { "$ref": "#/$defs/wordItem" },
+            "created": { "type": "boolean", "description": "false = 已存在, 本次只更新内容" }
+          }
+        }
+      }
+    },
+    "wordDeleteResponse": {
+      "type": "object",
+      "required": ["ok", "data"],
+      "properties": {
+        "ok": { "type": "boolean", "const": true },
+        "data": {
+          "type": "object",
+          "required": ["deleted", "tombstone_at"],
+          "properties": {
+            "deleted": { "type": "boolean" },
+            "tombstone_at": { "type": "integer", "description": "删除墓碑时间; 离线设备的旧写入更早于它一律被拒" }
+          }
+        }
+      }
+    },
+    "occurrencesResponse": {
+      "type": "object",
+      "required": ["ok", "data"],
+      "properties": {
+        "ok": { "type": "boolean", "const": true },
+        "data": {
+          "type": "object",
+          "required": ["lemma", "occurrences"],
+          "properties": {
+            "lemma": { "type": "string" },
+            "occurrences": {
+              "type": "array",
+              "description": "按 created_at DESC 去重后的最近 N 处不同原句 (熟词僻义)",
+              "items": {
+                "type": "object",
+                "required": ["event_id", "context_sentence"],
+                "properties": {
+                  "event_id": { "type": "string" },
+                  "surface_form": { "type": "string" },
+                  "context_sentence": { "type": "string" },
+                  "book_key": { "type": "string" },
+                  "book_title": { "type": "string" },
+                  "chapter": { "type": "integer" },
+                  "day": { "type": "integer" },
+                  "created_at": { "type": "integer" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "wordEventsRequest": {
+      "type": "object",
+      "required": ["events"],
+      "properties": {
+        "events": {
+          "type": "array",
+          "maxItems": 200,
+          "items": { "$ref": "api_v2_sync.schema.json#/$defs/wordEvent" }
+        }
+      }
+    },
+    "wordEventsResponse": {
+      "type": "object",
+      "required": ["ok", "data"],
+      "properties": {
+        "ok": { "type": "boolean", "const": true },
+        "data": {
+          "type": "object",
+          "required": ["results"],
+          "properties": {
+            "results": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["event_id", "status"],
+                "properties": {
+                  "event_id": { "type": "string" },
+                  "status": { "enum": ["accepted", "duplicate", "rejected"] },
+                  "code": { "type": "string" },
+                  "message": { "type": "string" }
+                }
+              }
+            },
+            "nudge_promote": {
+              "type": "array",
+              "description": "14 天内 lookup >= 3 且尚未加入词库的词 (前端提示一键入库)",
+              "items": {
+                "type": "object",
+                "required": ["lemma", "recent_clicks_14d"],
+                "properties": {
+                  "lemma": { "type": "string" },
+                  "lang": { "type": "string" },
+                  "recent_clicks_14d": { "type": "integer" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "wordStatsResponse": {
+      "type": "object",
+      "required": ["ok", "data"],
+      "properties": {
+        "ok": { "type": "boolean", "const": true },
+        "data": {
+          "type": "object",
+          "required": ["total_words", "added_today", "clicks_today", "due_count", "daily_series"],
+          "properties": {
+            "current_book_key": { "type": "string" },
+            "current_book_title": { "type": "string" },
+            "total_words": { "type": "integer" },
+            "added_today": { "type": "integer" },
+            "clicks_today": { "type": "integer" },
+            "due_count": { "type": "integer" },
+            "mastered_count": { "type": "integer" },
+            "daily_series": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["day", "added", "clicks", "plays", "reviews"],
+                "properties": {
+                  "day": { "type": "integer" },
+                  "added": { "type": "integer" },
+                  "clicks": { "type": "integer" },
+                  "plays": { "type": "integer" },
+                  "reviews": { "type": "integer" }
+                }
+              }
+            },
+            "top_clicked": { "type": "array", "items": { "$ref": "#/$defs/wordItem" } },
+            "stubborn_words": { "type": "array", "items": { "$ref": "#/$defs/wordItem" } },
+            "by_book": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["book_key", "word_count", "click_count"],
+                "properties": {
+                  "book_key": { "type": "string" },
+                  "book_title": { "type": "string" },
+                  "word_count": { "type": "integer" },
+                  "click_count": { "type": "integer" }
+                }
+              }
+            },
+            "study_time_today_ms": {
+              "type": "object",
+              "required": ["read", "shadow", "listen"],
+              "properties": {
+                "read": { "type": "integer" },
+                "shadow": { "type": "integer" },
+                "listen": { "type": "integer" }
+              }
+            },
+            "streak_days": { "type": "integer" }
+          }
+        }
+      }
+    }
+  }
+}

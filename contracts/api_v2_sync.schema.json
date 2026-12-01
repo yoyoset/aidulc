@@ -104,7 +104,7 @@
         "ok": { "type": "boolean", "const": true },
         "data": {
           "type": "object",
-          "required": ["server_time", "since", "reading", "vocab", "highlights", "tombstones"],
+          "required": ["server_time", "since", "reading", "vocab", "word_events", "highlights", "tombstones"],
           "properties": {
             "server_time": { "type": "integer", "description": "客户端下次作为 ?since= 传回" },
             "since": { "type": "integer" },
@@ -113,6 +113,11 @@
             "entity_cursors": { "$ref": "#/$defs/entityCursors" },
             "reading": { "type": "array", "items": { "type": "object" } },
             "vocab": { "type": "array", "items": { "type": "object" } },
+            "word_events": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/wordEvent" },
+              "description": "v43: 只下发最近 30 天 (created_at >= now - 30d), 防止新设备冷启动拉数万条历史事件卡死 IndexedDB。"
+            },
             "highlights": { "type": "array", "items": { "type": "object" } },
             "tombstones": {
               "type": "array",
@@ -174,9 +179,19 @@
               },
               "book_key": { "type": "string" },
               "day": { "type": "integer", "description": "客户端本地日序号 (epoch day); 缺省用服务端当天" },
-              "delta_ms": { "type": "integer", "description": "本段阅读毫秒数, 上限 12 小时" }
+              "delta_ms": { "type": "integer", "description": "本段阅读毫秒数, 上限 12 小时" },
+              "mode": {
+                "enum": ["read", "shadow", "listen"],
+                "default": "read",
+                "description": "v43: 精读 / 跟读 / 听书分列时长统计。旧客户端缺省 read。"
+              }
             }
           }
+        },
+        "word_events": {
+          "type": "array",
+          "maxItems": 500,
+          "items": { "$ref": "#/$defs/wordEvent" }
         },
         "vocab": {
           "type": "array",
@@ -279,14 +294,43 @@
       "required": ["client_id", "status"],
       "properties": {
         "client_id": { "type": "string" },
-        "status": { "enum": ["accepted", "rejected", "retry"] },
+        "status": { "enum": ["accepted", "rejected", "retry", "duplicate"] },
         "code": { "type": "string" },
         "message": { "type": "string" }
       }
     },
+    "wordEvent": {
+      "type": "object",
+      "description": "v43 词库点击/听读/复习事件 (Append-Only)。event_id 是幂等键: 重放不得双计。",
+      "required": ["event_id", "lang", "lemma", "event_type", "created_at"],
+      "properties": {
+        "event_id": { "type": "string" },
+        "lang": { "type": "string", "default": "en" },
+        "lemma": { "type": "string" },
+        "event_type": {
+          "enum": ["lookup", "audio_play", "shadow_read", "manual_add", "review_again", "review_hard", "review_good", "review_easy"]
+        },
+        "surface_form": {
+          "type": "string",
+          "description": "触发时原文词形; 离线兜底时可能等于 lemma, 服务端据此做词形归一化。"
+        },
+        "context_sentence": { "type": "string" },
+        "book_key": { "type": "string" },
+        "chapter": { "type": "integer", "default": -1 },
+        "day": { "type": "integer", "description": "YYYYMMDD (客户端本地日)" },
+        "created_at": { "type": "integer", "description": "epoch ms" }
+      }
+    },
     "entityCursors": {
       "type": "object",
-      "description": "按实体分开的拉取游标; 只有该实体页完整时才推进。",
+      "description": "按实体分开的拉取游标; 只有该实体页完整时才推进。v43 起包含 events。",
+      "properties": {
+        "reading": { "type": "integer" },
+        "vocab": { "type": "integer" },
+        "events": { "type": "integer" },
+        "highlights": { "type": "integer" },
+        "tombstones": { "type": "integer" }
+      },
       "additionalProperties": { "type": "integer" }
     }
   }

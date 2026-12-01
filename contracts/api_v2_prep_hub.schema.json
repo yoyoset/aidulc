@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aidulc.local/schemas/api_v2_prep_hub.schema.json",
+  "title": "Aidulc 2.1 契约: 备料中心 (Prep Hub) / 心跳 / 入库流水 / 随手精读",
+  "description": "GET /api/v1/admin/prep/overview、POST /api/v1/prep/heartbeat、GET|POST|DELETE /api/v1/admin/ingest-keys、POST /api/v1/admin/articles/quick-import。算力物理分离不变, 这里只提供入口、心跳与流水。",
+  "oneOf": [
+    { "$ref": "#/$defs/prepOverviewResponse" },
+    { "$ref": "#/$defs/heartbeatRequest" },
+    { "$ref": "#/$defs/heartbeatResponse" },
+    { "$ref": "#/$defs/ingestKeyListResponse" },
+    { "$ref": "#/$defs/ingestKeyCreateRequest" },
+    { "$ref": "#/$defs/ingestKeyCreateResponse" },
+    { "$ref": "#/$defs/quickImportRequest" },
+    { "$ref": "#/$defs/quickImportResponse" }
+  ],
+  "$defs": {
+    "prepNode": {
+      "type": "object",
+      "required": ["node_id", "name", "platform", "status", "last_heartbeat_at"],
+      "properties": {
+        "node_id": { "type": "string" },
+        "name": { "type": "string" },
+        "platform": { "enum": ["windows_gpu", "colab", "cli"] },
+        "host_hint": { "type": "string" },
+        "status": {
+          "enum": ["idle", "busy", "offline"],
+          "description": "读取时按 60s TTL 实时重算: 超时无心跳一律 offline, 不依赖后台任务改库。"
+        },
+        "current_job_title": { "type": "string" },
+        "current_stage": { "type": "string" },
+        "progress_pct": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "last_heartbeat_at": { "type": "integer" }
+      }
+    },
+    "ingestLog": {
+      "type": "object",
+      "required": ["id", "source", "origin_id", "status", "created_at"],
+      "properties": {
+        "id": { "type": "string" },
+        "node_id": { "type": "string" },
+        "source": { "enum": ["prep_push", "colab_push", "web_upload"] },
+        "origin_id": { "type": "string" },
+        "book_title": { "type": "string" },
+        "status": { "enum": ["success", "failed"] },
+        "detail_json": { "type": "string", "description": "失败时的结构化原因 (JSON 字符串)" },
+        "created_at": { "type": "integer" }
+      }
+    },
+    "prepOverviewResponse": {
+      "type": "object",
+      "required": ["ok", "data"],
+      "properties": {
+        "ok": { "type": "boolean", "const": true },
+        "data": {
+          "type": "object",
+          "required": ["nodes", "recent_logs", "launch_uri_template", "active_ingest_keys_count"],
+          "properties": {
+            "nodes": { "type": "array", "items": { "$ref": "#/$defs/prepNode" } },
+            "recent_logs": { "type": "array", "items": { "$ref": "#/$defs/ingestLog" } },
+            "launch_uri_template": {
+              "type": "string",
+              "description": "aidulc-prep://open?server={server}; 严禁携带任何 Ingest Key 明文 (CR-03)。"
+            },
+            "colab_url": { "type": "string", "description": "未配置时为空串, 不伪造外链" },
+            "active_ingest_keys_count": { "type": "integer" }
+          }
+        }
+      }
+    },
+    "heartbeatRequest": {
+      "type": "object",
+      "required": ["node_id", "name", "platform"],
+      "properties": {
+        "node_id": { "type": "string" },
+        "name": { "type": "string" },
+        "platform": { "enum": ["windows_gpu", "colab", "cli"] },
+        "host_hint": { "type": "string" },
+        "status": { "enum": ["idle", "busy"], "default": "idle" },
+        "current_job_title": { "type": "string" },
+        "current_stage": { "type": "string" },
+        "progress_pct": { "type": "integer", "minimum": 0, "maximum": 100 }
+      }
+    },
+    "heartbeatResponse": {
+      "type": "object",
+      "required": ["ok", "data"],
+      "properties": {
+        "ok": { "type": "boolean", "const": true },
+        "data": {
+          "type": "object",
+          "required": ["ack", "server_time"],
+          "properties": {
+            "ack": { "type": "boolean", "const": true },
+            "server_time": { "type": "integer" }
+          }
+        }
+      }
+    },
+    "ingestKeyListResponse": {
+      "type": "object",
+      "required": ["ok", "data"],
+      "properties": {
+        "ok": { "type": "boolean", "const": true },
+        "data": {
+          "type": "object",
+          "required": ["keys"],
+          "properties": {
+            "keys": {
+              "type": "array",
+              "description": "只返回元数据, 绝不返回明文或 token_hash。",
+              "items": {
+                "type": "object",
+                "required": ["id", "name", "created_at", "revoked"],
+                "properties": {
+                  "id": { "type": "string" },
+                  "name": { "type": "string" },
+                  "created_at": { "type": "integer" },
+                  "last_used_at": { "type": ["integer", "null"] },
+                  "revoked": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "ingestKeyCreateRequest": {
+      "type": "object",
+      "properties": { "label": { "type": "string" } }
+    },
+    "ingestKeyCreateResponse": {
+      "type": "object",
+      "required": ["ok", "data"],
+      "properties": {
+        "ok": { "type": "boolean", "const": true },
+        "data": {
+          "type": "object",
+          "required": ["id", "token"],
+          "properties": {
+            "id": { "type": "string" },
+            "name": { "type": "string" },
+            "token": { "type": "string", "description": "明文只在创建响应里出现这一次" }
+          }
+        }
+      }
+    },
+    "quickImportRequest": {
+      "type": "object",
+      "required": ["title", "raw_text"],
+      "properties": {
+        "title": { "type": "string" },
+        "raw_text": { "type": "string" },
+        "source_language": { "type": "string", "default": "en" },
+        "target_language": { "type": "string", "default": "zh-CN" },
+        "tags": { "type": "array", "items": { "type": "string" }, "default": ["短文"] },
+        "auto_translate": {
+          "type": "boolean",
+          "default": false,
+          "description": "保留字段; 服务端暂无全文翻译链路时不伪造译文 (响应句子原样保存)。"
+        }
+      }
+    },
+    "quickImportResponse": {
+      "type": "object",
+      "required": ["ok", "data"],
+      "properties": {
+        "ok": { "type": "boolean", "const": true },
+        "data": {
+          "type": "object",
+          "required": ["book_id", "origin_id", "sentence_count", "tags"],
+          "properties": {
+            "book_id": { "type": "string" },
+            "origin_id": { "type": "string" },
+            "sentence_count": { "type": "integer" },
+            "tags": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      }
+    }
+  }
+}

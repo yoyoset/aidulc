@@ -5,15 +5,28 @@
 阅读器里精读、查词、收生词、跟读。
 
 架构与强制规约见 [CLAUDE.md](CLAUDE.md)(存储所有权表、contracts 校验、测试门禁、已知坑)。
-当前待办见 [docs/V2_EVOLUTION_PLAN.md](docs/V2_EVOLUTION_PLAN.md)（2.0 主线）与
-[docs/ROADMAP.md](docs/ROADMAP.md)（桌面/产品缺口）；历史执行记录(已归档, 仅供追溯)在
+2.1 的权威规范是 [docs/00_V2_1_README.md](docs/00_V2_1_README.md) 索引下的
+[docs/01](docs/01_ARCH_V2_1_BLUEPRINT.md)～[docs/07](docs/07_ARCH_AND_UX_REVIEW_V2_1.md) 七份文档,
+逐 WP 落实情况见 [docs/V2_1_IMPLEMENTATION_STATUS.md](docs/V2_1_IMPLEMENTATION_STATUS.md);
+桌面/产品缺口见 [docs/ROADMAP.md](docs/ROADMAP.md)；历史执行记录(已归档, 仅供追溯)在
 [docs/archive/](docs/archive/)。变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
-## Aidulc 2.0: 分体架构
+## Aidulc 2.1: 纯词库 + 备料中心
 
-2026-11-29 起按 [docs/ARCH_V2_JELLYFIN.md](docs/ARCH_V2_JELLYFIN.md)（蓝图已冻结）重构为三个物理边界，
-落地情况见 [docs/V2_EXECUTION_LOG.md](docs/V2_EXECUTION_LOG.md)，下一步见
-[docs/V2_EVOLUTION_PLAN.md](docs/V2_EVOLUTION_PLAN.md)：
+2.0 的分体底座（单端口主控 + 多账户 + Outbox 同步）保留不变，2.1 在其上加两块：
+
+- **纯词库（没有歌单）**: 阅读中每次点词/发音/跟读都写进 `word_events` 事件账本，
+  词库默认按「当前在读书 + 近 7 天点击频次」的**整数**公式自动排序，一键开始背词。
+  规范见 [docs/03_WORD_LIBRARY_AND_STATS_V2_1.md](docs/03_WORD_LIBRARY_AND_STATS_V2_1.md)。
+- **备料中心（Prep Hub）**: 管理中枢里能看见备料节点心跳、入库流水与制片密钥，
+  并支持 `.bookpack.zip` 直传与「随手精读」短文导入。规范见
+  [docs/04_UI_RESPONSIVE_AND_PREP_ENTRY_V2_1.md](docs/04_UI_RESPONSIVE_AND_PREP_ENTRY_V2_1.md)。
+
+## Aidulc 2.0: 分体架构（2.1 的底座，仍然有效）
+
+2026-11-29 起按 [docs/archive/v2.0/ARCH_V2_JELLYFIN.md](docs/archive/v2.0/ARCH_V2_JELLYFIN.md)
+（蓝图已冻结，2.1 未推翻物理边界）重构为三个物理边界，
+落地情况见 [docs/V2_EXECUTION_LOG.md](docs/V2_EXECUTION_LOG.md)：
 
 - **Prep Studio(Windows / Colab)**: 只做书 —— 原书体检 → GPU 备料 → 预览 → 查重并带语种/标签推书。不再持有个人阅读数据。
 - **主控服务端(`aidulc-server`, 单端口 :8115)**: 唯一主库(data.db)、书包仓(`/books`)、真实账户与 `#/dashboard` 管理面板、`/api/v1/*` 网关。
@@ -21,9 +34,8 @@
 - **Android 薄客户端**: `android/` 是 WebView APK，只加载主库 `reader/`；构建见
   [android/README.md](android/README.md)，产物在 `dist/aidulc-android-2.0.0.apk`。
 
-执行进度与偏离见 [docs/V2_EXECUTION_LOG.md](docs/V2_EXECUTION_LOG.md)，下一步总览见
-[docs/V2_EVOLUTION_PLAN.md](docs/V2_EVOLUTION_PLAN.md)，21 个模块、57 个 work package 的
-实施卡与接口契约见 [docs/V2_MODULE_PLANS.md](docs/V2_MODULE_PLANS.md)。
+执行进度与偏离见 [docs/V2_EXECUTION_LOG.md](docs/V2_EXECUTION_LOG.md)，桌面/产品待办见
+[docs/ROADMAP.md](docs/ROADMAP.md)。
 
 ## 书籍主流程(原书 → 译本)
 
@@ -101,10 +113,13 @@ prep/       Python 侧车: 一本书跑一次的离线批处理流水线
 android/    Android WebView 薄客户端 (只加载主库 reader/)
 contracts/  三端共享的 JSON Schema (唯一权威; prep/aidulc_prep/schemas/ 是打包拷贝)
 memory/     踩过的坑 (配置/外部集成/状态管理/错误反馈/阅读器), 改动前先读
-docs/       ARCH_V2_JELLYFIN.md(冻结蓝图) + V2_EVOLUTION_PLAN.md(活清单)
-            + V2_MODULE_PLANS.md(21 模块/57 WP 实施卡) + V2_EXECUTION_LOG.md(追加证据)
-            + DEPLOY_13.md(部署/回滚) + BASELINE.md + BOOK_WORKFLOW.md
-            + ARCHITECTURE.md(2026-08 历史现状, 已加 LEGACY 标记) + archive/(历史记录)
+docs/       2.1 权威规范: 00_V2_1_README.md 索引 + 01_ARCH_V2_1_BLUEPRINT.md
+            ~ 07_ARCH_AND_UX_REVIEW_V2_1.md (七份)
+            + V2_1_IMPLEMENTATION_STATUS.md(逐 WP 落实状态/证据)
+            + V2_EXECUTION_LOG.md(追加证据) + DEPLOY_13.md(部署/回滚)
+            + BASELINE.md + BOOK_WORKFLOW.md + ROADMAP.md
+            + ARCHITECTURE.md(2026-08 历史现状, 已加 LEGACY 标记)
+            + archive/(历史记录; archive/v2.0/ 是 2.1 之前的蓝图/模块计划/演进清单)
             + measurements/(实测报告与截图)
 scripts/    check.ps1(全量门禁) + run.ps1(构建并启动) + sync_schema.ps1(契约同步)
             + cdp_client.mjs(零依赖 CDP) + p3_mobile_acceptance.mjs(移动端基线)
@@ -194,6 +209,7 @@ docker compose up -d --build
 - **设备吊销**：管理面板「设备与令牌」吊销后下一次请求即 401，其他设备不受影响。
 - **升级/回滚**：见 [docs/DEPLOY_13.md](docs/DEPLOY_13.md)（停容器备份数据、保留旧镜像 tag）。
 
-架构蓝图见 [docs/ARCH_V2_JELLYFIN.md](docs/ARCH_V2_JELLYFIN.md)，
+2.1 架构蓝图见 [docs/01_ARCH_V2_1_BLUEPRINT.md](docs/01_ARCH_V2_1_BLUEPRINT.md)，
+逐 WP 落实状态见 [docs/V2_1_IMPLEMENTATION_STATUS.md](docs/V2_1_IMPLEMENTATION_STATUS.md)，
 执行记录见 [docs/V2_EXECUTION_LOG.md](docs/V2_EXECUTION_LOG.md)，
-下一步清单见 [docs/V2_EVOLUTION_PLAN.md](docs/V2_EVOLUTION_PLAN.md)。
+2.0 的物理分体底座见 [docs/archive/v2.0/ARCH_V2_JELLYFIN.md](docs/archive/v2.0/ARCH_V2_JELLYFIN.md)。

@@ -6,6 +6,29 @@
 
 ## [Unreleased]
 
+### 新增: Aidulc 2.1 — 纯词库点击排序 + 备料中心 (schema v43, 2026-12-01)
+
+按 `docs/01`～`docs/07` 的 v2.1.4 设计包迭代。逐 WP 落实状态见
+`docs/V2_1_IMPLEMENTATION_STATUS.md`（未实施项也列在里面, 不藏）。
+
+- **schema v43**（纯加法, 幂等）: `vocab` 增 click_count/play_count/last_clicked_at/added_day
+  （存量按 `added_at` 本地日回填）；`reading_sessions` 增 `mode`；新表 `word_events` /
+  `prep_nodes` / `ingest_logs`。迁移测试重放两遍断言幂等。
+- **纯词库**: `word_events` 事件账本（`event_id` 幂等、词形归一化、14 天 3 次晋升提示）+
+  `word_library_service` 整数排序公式（1000/100/10/50 + 4 级 tie-breaker）+ `word_stats_service`
+  （4 联 KPI / 趋势 / 榜单 / 分模式时长 / streak）+ `/api/v1/words*`、`/word-events`、
+  `/word-stats/overview`、`/words/export.csv`。
+- **前端**: `core/word_sort_core.js`（与 Rust 共用 `contracts/fixtures/word_sort_cases.json`
+  golden 用例）、`word_event_tracker.js`（10s 防抖）、`overlay_manager.js`、`theme_store.js`、
+  `viewport_guard.js`、`vocab_highlighter.js`；新增 `#/words` 页面、词条详情抽屉（原句回溯）、
+  全屏背词执行器（翻卡 + TTS 连播 + 睡眠截止时间）；阅读器查词/发音自动记事件。
+- **备料中心后端**: `GET /admin/prep/overview`、`POST /prep/heartbeat`（60s TTL 判离线）、
+  ingest-keys CRUD、`POST /admin/articles/quick-import`（短文 → 标准单章 bookpack）。
+- **文档**: v2.1 七份规范入库（`docs/00`～`07`）、视觉稿 `design/mockups/`、旧三份 2.0 文档归档到
+  `docs/archive/v2.0/`；`CLAUDE.md`/`README`/`ROADMAP`/`DEPLOY_13`/`V2_EXECUTION_LOG` 同步。
+- **未实施（写在状态表里）**: 阅读器三模式与无音频 TTS 降级（M3-4）、iPad 四档断点壳层（M3-3）、
+  管理中枢备料页面（M4-2）、`aidulc-prep://` 协议注册（M4-3）、真机签字（M3-5）、13 发版（M4-5）。
+
 ### 新增: 模块化架构 Phase 4 —— v1 数据面 / AI 代调 / 纯备料台 / Colab (2026-11-29)
 
 P2「按需触发」里不依赖额外硬件决策的部分落地; 分片续传与备料端直出 AAC 按触发条件暂不做。

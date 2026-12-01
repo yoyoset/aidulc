@@ -31,7 +31,10 @@
 | `sync_state` | `sync_state_repo.rs` | **V6 新增**: 每 user 的同步状态 (last_push_at 算待推数, last_pull_rev 增量拉取)。**2.0 起只服务桌面端与旧 CF 后端, 新 Client 走 `/api/v1/sync`** |
 | `sessions` | `sessions_repo.rs` | **v41 新增 (2026-11-29)**: 账户登录会话 + 制片 Ingest Key。只存 SHA-256 摘要; `kind=device` 绑定 user_id 与角色, `kind=ingest` 不代表任何人。取代旧 `api_tokens` (迁移时哈希原样搬入, 已登录设备不掉线) |
 | `sync_tombstones` | `sync_tombstones_repo.rs` | **v41 新增**: 生词/笔记删除墓碑 (user_id, entity_type, entity_key, deleted_at)。多端同步据此删本地缓存并拒绝早于删除时间的旧写入; 保留 90 天 |
-| `reading_sessions` | `reading_sessions_repo.rs` | **v41 新增**: 离线阅读时长幂等账本 (session_id PK)。服务端只做 `INSERT OR IGNORE`, 真正的日累计仍由 `reading_repo::add_daily_time` 写 `reading_daily` |
+| `reading_sessions` | `reading_sessions_repo.rs` | **v41 新增**: 离线阅读时长幂等账本 (session_id PK)。服务端只做 `INSERT OR IGNORE`, 真正的日累计仍由 `reading_repo::add_daily_time` 写 `reading_daily`。**v43 起有 `mode` 列** (`read`/`shadow`/`listen`), 支撑分模式时长统计 |
+| `word_events` | `word_events_repo.rs` | **v43 新增 (2026-12-01)**: 词库点击/听读/复习事件账本 (Append-Only)。2.1 词库排序的事实源; `vocab.click_count/play_count/last_clicked_at` 是它的物化汇总, 由 `vocab_repo::recount_counters` 按事件表**重算**(不是 +1 累加, 跨 repo 无事务也不漂移)。`event_id` 主键幂等 (CR-02) |
+| `prep_nodes` | `prep_ops_repo.rs` | **v43 新增**: 备料节点心跳 (idle/busy/offline)。离线判定在**读取时**按 60s TTL 实时算, 不靠后台任务改库 |
+| `ingest_logs` | `prep_ops_repo.rs` | **v43 新增**: 推书/上传/短文导入的入库流水, 成败都记 (失败带 `detail_json`), 备料中心展示最近 20 条 |
 | `wizard_state` | `application/wizard_service.rs` | **例外**:唯一不走 `store/*_repo.rs` 模式、直接发 SQL 的表。新代码沿用现状(改这里前先问是否该补一个 `wizard_repo.rs` 而不是继续叠加直连 SQL) |
 
 跨表只读查询允许(如 `transfer_service.rs` 为导出功能 `SELECT DISTINCT profile_id FROM vocab UNION ...`),
@@ -140,6 +143,10 @@
 
 - **PowerShell 5.1 + 中文注释的 `.ps1` 文件必须是 UTF-8 BOM**,不带 BOM 会解析错乱、报错看起来像语法
   错误实际是编码问题(2026-08-07 写 `scripts/sync_schema.ps1` 时复现)。写新 `.ps1` 脚本时确认编码。
+- **不要用 PowerShell 的 `Get-Content`/`Set-Content` (或 `-replace` 管道) 改 UTF-8 源码**
+  (2026-12-01 实测): PS 5.1 默认按 ANSI 读, 中文注释会被双重编码; 更隐蔽的是多字节序列会
+  把行尾 CR 一起吞掉, 两条源码行被拼成一行, 编译报错指向一个看不出原因的括号。改 `.rs`/`.js`
+  /`.md` 一律用编辑工具(按字节精确匹配), 或用 Python 以 `encoding='utf-8'` 读写。
 - PowerShell 5.1 无 `&&`/`||`,写 `A; if ($?) { B }`。
 
 ## 已知未接线的功能(写了测试但没有 command/前端调用)
@@ -153,10 +160,23 @@
 凭据函数一起移除,不再存在;model bundle 完整性检查与 wizard 完成判断已按 R2-2 删除
 (`memory/maturity.md` 有记录)。不要回去找不存在的函数。
 
+## 2.1 文档体系(权威)
+
+2026-12-01 起,2.1 的唯一权威规范是 `docs/00_V2_1_README.md` 索引下的七份
+`docs/01_ARCH_V2_1_BLUEPRINT.md`～`docs/07_ARCH_AND_UX_REVIEW_V2_1.md`;它们**取代**了
+2.0 的 `ARCH_V2_JELLYFIN.md`/`V2_MODULE_PLANS.md`/`V2_EVOLUTION_PLAN.md`(三份已归档到
+`docs/archive/v2.0/`,只作追溯,不再维护)。2.0 的物理分体底座没有被推翻,只是不再是
+"下一步"的清单来源。视觉稿在 `design/mockups/`(UI-01～UI-08),色彩唯一权威是
+`docs/06` 第 1 节的 Tokens(不允许从 UI-01～UI-04 的旧靛蓝取色)。
+逐 WP 落实状态与证据在 `docs/V2_1_IMPLEMENTATION_STATUS.md`;发现文档与现状矛盾时,
+以实测为准并同时更新状态表,不要让状态表停留在"计划中"。
+
 ## 项目记忆
 
 `memory/pipeline.md` 记录 pipeline 踩过的坑(ffmpeg concat/编码超时、TTS 时间轴对齐等),
-`memory/v2_jellyfin.md` 记录 2.0 分体架构现状/部署坑,`docs/BASELINE.md` 是
-`v0.1.0-working-3books` tag 时的非回归基准。2.0 当前状态与证据看 `docs/V2_EXECUTION_LOG.md`
-与 `docs/V2_EVOLUTION_PLAN.md`,部署/回滚看 `docs/DEPLOY_13.md`;当前 schema `v42`,13 已部署。
+`memory/v2_jellyfin.md` 记录 2.0 分体架构现状/部署坑,`memory/v2_1.md` 记录 2.1
+(纯词库/备料中心)的决策与实测坑,`docs/BASELINE.md` 是 `v0.1.0-working-3books` tag 时的
+非回归基准。2.1 当前状态与证据看 `docs/V2_EXECUTION_LOG.md` 与
+`docs/V2_1_IMPLEMENTATION_STATUS.md`,部署/回滚看 `docs/DEPLOY_13.md`;
+当前 schema `v43`(本地/测试已验证),13 上仍是 `v42`,v43 未部署。
 改动前后如果涉及这些领域,先读一遍。

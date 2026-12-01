@@ -11,14 +11,20 @@
 - 已归档的 GOAL / STAGE_REPORT / WATCH 文档见 [archive/](archive/); 其它文档里写着 `docs/GOAL_*` 的
   路径, 现在都在 `docs/archive/` 下。
 
-## 当前主线: Aidulc 2.0（P0–P3 已落地并部署 13）
+## 当前主线: Aidulc 2.1（纯词库 + 备料中心）
 
-- 蓝图（冻结）: [ARCH_V2_JELLYFIN.md](ARCH_V2_JELLYFIN.md) —— 三大边界 / v41+v42 / G1–G14。
-- 已落地（追加）: [V2_EXECUTION_LOG.md](V2_EXECUTION_LOG.md) —— 逐模块证据、部署与真机验证。
-- 当前状态/剩余: [V2_EVOLUTION_PLAN.md](V2_EVOLUTION_PLAN.md) —— 只剩 P0-1c（13 迁移演练）与
-  iPhone 矩阵（用户决定暂缓）。
-- 模块状态表: [V2_MODULE_PLANS.md](V2_MODULE_PLANS.md) —— 21 个模块 / 57 WP 的定义与当前状态。
-- 部署/回滚: [DEPLOY_13.md](DEPLOY_13.md) —— 13 已升级 schema 42，旧镜像 `aidulc:pre-v2` 保留。
+- 权威规范: [00_V2_1_README.md](00_V2_1_README.md) 索引下的 [01 架构蓝图](01_ARCH_V2_1_BLUEPRINT.md)
+  ～ [07 审查报告](07_ARCH_AND_UX_REVIEW_V2_1.md)；视觉稿在 `design/mockups/`。
+- 逐 WP 落实状态与证据: [V2_1_IMPLEMENTATION_STATUS.md](V2_1_IMPLEMENTATION_STATUS.md)
+  —— 已落地/部分落地/未实施逐项写明, 未完成的按 WP 列出, 不藏。
+- 已落地（追加证据）: [V2_EXECUTION_LOG.md](V2_EXECUTION_LOG.md)。
+- 部署/回滚: [DEPLOY_13.md](DEPLOY_13.md) —— 13 上仍是 schema 42, v43 发布检查单已写好但**未执行**。
+
+## 历史主线: Aidulc 2.0（P0–P3 已落地并部署 13, 物理分体底座仍有效）
+
+- 蓝图（冻结, 已归档）: [archive/v2.0/ARCH_V2_JELLYFIN.md](archive/v2.0/ARCH_V2_JELLYFIN.md)
+  —— 三大边界 / v41+v42 / G1–G14。2.1 没有推翻它。
+- 模块状态表与演进清单已归档: `archive/v2.0/V2_MODULE_PLANS.md` / `archive/v2.0/V2_EVOLUTION_PLAN.md`。
 
 ## 历史执行计划: 评估改进方案(来源 [EVALUATION_2026-11-15.md](EVALUATION_2026-11-15.md))
 

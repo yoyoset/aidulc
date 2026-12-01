@@ -526,3 +526,149 @@ scripts\sync_schema.ps1 -Verify
   6. `CLAUDE.md` —— 强制规约/存储所有权/已知坑
   `docs/ARCHITECTURE.md` 与 `docs/UPDATE_2026-11-29_MODULAR_ARCH.md` 已标为历史/被取代，
   只供追溯。
+
+---
+
+# Aidulc 2.1 执行记录（2026-12-01 起，追加式）
+
+> 2.1 的权威规范换成 `docs/00_V2_1_README.md` 索引下的 `docs/01`～`docs/07`，本文件继续只记
+> "做到哪、偏离什么"。逐 WP 状态与证据以 `docs/V2_1_IMPLEMENTATION_STATUS.md` 为准。
+> 2.0 的三份文档已归档到 `docs/archive/v2.0/`（历史记录，不再更新）。
+
+## M1-1 契约冻结（2026-12-01）
+
+- 新增 `contracts/api_v2_words.schema.json`（词库/事件/统计/导出）与
+  `contracts/api_v2_prep_hub.schema.json`（备料概览/心跳/密钥/短文导入）。
+- `contracts/api_v2_sync.schema.json` 纯加法扩展: `word_events` 数组 + `entity_cursors.events`
+  + `reading_sessions.mode` + `syncItemResult.status` 增加 `duplicate`。
+- 验证：`node scripts/check_contracts.mjs` 通过（8 schema / 5 fixture）；`sync_schema -Verify` 通过。
+
+## M1-2 schema v43 与两个新 Repo（2026-12-01）
+
+- 迁移 `store_mod.rs::migrate_v43`（纯加法、幂等）：`vocab` 增 click_count/play_count/
+  last_clicked_at/added_day（存量按 `added_at` 本地日回填）；`reading_sessions` 增 `mode`；
+  新表 `word_events`（3 组复合索引）/`prep_nodes`/`ingest_logs`。
+- **偏离**：`docs/01` 的回填写 `vocab.created_at`，实测该列不存在（v1 起只有 `added_at`），
+  按 `added_at` 实施，理由写在迁移函数注释里。
+- 新增 `store/word_events_repo.rs`（Append-Only + `INSERT OR IGNORE` 幂等 + occurrences +
+  30 天窗口拉取 + 词形归一化 `canonical_lemma`）与 `store/prep_ops_repo.rs`
+  （心跳 upsert + 读取时 60s TTL 判离线 + 入库流水）。
+- 验证：`cargo test --features server --lib store::` 117 passed（含 v43 连跑两遍幂等）。
+
+## M2-1 / M2-5(后端) 纯词库服务与 API（2026-12-01）
+
+- `application/word_library_service.rs`：整数 `priority_score`（1000/100/10/50）+ 4 级
+  Tie-Breaker + 4 排序/4 筛选 + `in_current_book`（来源书或近 7 天在该书点过）+
+  加词回填历史点击 + 删词写墓碑。
+- `application/word_stats_service.rs`：4 联 KPI、daily_series、top_clicked、stubborn、
+  by_book、`study_time_today_ms`（read/shadow/listen）、`streak_days`。
+- `server/v1_words.rs`：`GET|POST /api/v1/words`、`PATCH|DELETE /words/:lang/:lemma`、
+  `GET /words/:lang/:lemma/occurrences`、`POST /word-events`（>200 条 413、3 次 nudge）、
+  `GET /word-stats/overview`、`GET /words/export.csv`。
+- **实现取舍**：事件写入后按账本 `recount_counters` 重算汇总列（不是 +1），跨 repo 无事务
+  也不漂移；理由见 `memory/v2_1.md` §3。
+- 验证：`cargo check --features server`；单元测试在 `cargo test ... store::` 与
+  `word_library_service::tests`（默认排序/封顶/tie-breaker/筛选/计分示例）。
+
+## M1-3 同步引擎扩展 word_events（2026-12-01）
+
+- `SyncCursors` 增加 `events`（`legacy_since` 取五者最小），`pull_page` 用
+  `events_since(cursor, now)` 强制 30 天窗口；响应加 `word_events` / `entity_cursors.events` /
+  `counts.events`，`has_more` 计入事件截断。
+- `push` 重构为 `BatchReport` + 逐项 results：事件 500 条整批上限在任何写入之前校验；
+  `event_id` 幂等返回 `duplicate`；只有真插入且词已入库才 `recount_counters`（重算不是 +1）。
+- `reading_sessions.mode` 落库（read/shadow/listen）。
+- 前端：IndexedDB v2→v3 **只新增** `word_events_mirror`（event_id 主键 + by_uid_lang_day），
+  不清离线书包；`sync_engine` 单独存事件游标（30 天语义与四实体不同），`sync_outbox_core`
+  提供去重/窗口/按状态出队纯函数。
+- 验证：Rust `sync_v2_service` 12 passed（含 30 天窗口、重放不双计、running→run、mode 累加）；
+  Vitest `tests/sync_` 17 passed（含 10s 合并、只清 accepted/duplicate、窗口过滤）。
+
+## M4-1 / M4-4(后端) 备料中心与随手精读（2026-12-01）
+
+- `server/v1_prep_hub.rs`（HTTP 外壳 243 行）+ `application/prep_hub_service.rs`（纯逻辑 510 行）：
+  `GET /admin/prep/overview`（节点/最近 20 条流水/launch URI/Colab URL/有效密钥数）、
+  `POST /prep/heartbeat`（ingest 或 admin；platform 枚举；不接受自报 offline；SSE）、
+  `ingest-keys` 增删查（只回元数据，明文仅创建时一次）、
+  `POST /admin/articles/quick-import`（短文 → 标准单章 bookpack → editions，标签必含「短文」）。
+- 推书（`v1_books.rs`）与网页上传（`media.rs`）成败都写 `ingest_logs`，失败带 `detail_json`。
+- 短文**不调 LLM 翻译**：`auto_translate` 只解析不执行（没有服务端全文翻译链路，不伪造译文）；
+  无音频（`audio_seconds=0`）留给客户端 TTS 降级（M3-4 未实施）。
+- 验证：`cargo test --features server --lib -- prep` 13 passed（含 61s 判离线、admin 403、
+  短文登记带标签/句数/落盘、失败仍写流水）；`server::tests` 全绿（含真实 HTTP 的 403/心跳/概览）。
+
+## 前端词库页与采集器（2026-12-01）
+
+- `#/words`：4 联 KPI + 可展开统计、当前在读书横幅、4 排序/4 筛选、按日分组、词头衬线、
+  点击徽标、词条详情抽屉（原句回溯 + 跳回原书）、全屏背词执行器（翻卡 + 4 档评分 + TTS 连播 +
+  睡眠截止时间）。
+- 采集器：`core/word_event_tracker.js`（10s 同词同类型合并、event_id）+ `services/word_event_sink.js`
+  （在线直发 / 离线 localStorage 排队 / 恢复补发），阅读器查词与发音已埋点。
+- 导航：服务端模块表加 `words`，顶栏与底栏「词库」指向 `#/words`；旧 `#/vocab`、`#/study` 保留直达
+  （新页尚未覆盖语料遮盖自测，不砍在用的入口 —— 这一点写进了状态表）。
+- 验证：Vitest 343 passed；`_smoke_views` / `_smoke_no_silent` / `_smoke_dom` 全通过。
+
+## 全量门禁（2026-12-01 收口）
+
+- `.\scripts\check.ps1` **24 项全 PASS**（第二轮新增 `css:no-raw-z-index`）；`cargo test --features server --lib` **419 passed**（1 ignored）。
+- 版本号 `0.1.0` → `2.1.4`（Cargo.toml + tauri.conf.json），`/api/health` 的 version 随之为 2.1.4。
+- 13 **未部署**：v43 发布检查单已写进 `docs/DEPLOY_13.md`（对外环境变更，留给用户执行）。
+- 未实施项见 `docs/V2_1_IMPLEMENTATION_STATUS.md`（M3-4/M3-5/M4-2/M4-3 等），不在日志里重复。
+
+## M3-1/M3-2/M3-3 前端治理（2026-12-01 第二轮）
+
+- **z-index**：30 处存量裸数值按"语义层级"逐一映射到 8 层 `--z-*`（不是按数值就近，
+  避免把设置浮层与命令面板压成同层后顺序漂移）；`check.ps1` 新增 `css:no-raw-z-index`
+  （样式表 + JS 的 `style.zIndex` 都扫），从"零执行"变成强制门禁。
+- **浮层**：`core/overlay_host.js`（#overlay-root、锁滚、MutationObserver 同步"组件自己摘节点"）
+  + 路由切换 `closeAll()`；已接管全局模态（`modal.js`）、查词抽屉、词条抽屉、夜间听书、
+  管理端 8 处弹窗、摘录面板；toast 挂 `#toast-root`。新增 4 个 DOM 适配器单测。
+- **外观**：`services/appearance_service.js` + 「我的」外观卡（明暗/五色系/纸纹/儿童），
+  存 localStorage 并在进站时应用到 body；阅读器优先采用全局外观（自定义强调色除外）。
+- **断点**：`styles/tablet.css` 补 600–767（手机横屏：隐藏底栏/恢复顶栏导航/右侧抽屉）与
+  768–1023（限宽 680/书库两列/抽屉 360 停靠）；`viewport_guard` 接进 `main.js`；
+  `core/storage_quota.js` + `assertStorageRoom` 在下载前拦 <200MB。
+- 验证：vitest 45 files / 352 tests；三项 node 冒烟全过；`cargo check` 双目标通过。
+
+## M3-4 阅读器显式三模式与夜间听书（2026-12-01 第二轮）
+
+- 顶栏「精读 | 跟读 | 听书」三态胶囊；跟读进入逐句节奏且保留句位；听书打开夜间 OLED 浮层
+  （大封面/章名/±15s/上下章/睡眠 15·30·60·本章末/倒计时/系统 TTS 灰标）。
+- 睡眠：绝对截止时间 + `timeupdate`/`ended`/`visibilitychange` 回补（iOS 冻结定时器的兜底）；
+  播放到 80% 预取下一章；跨设备续听给 3 秒（8s）可撤销 Toast。
+- 无音频短文：`audio_seconds==0` 时播放键走 Web Speech TTS，绝不静默；夜间浮层同样降级。
+- 验证：`_smoke_dom`/`_smoke_views` 全过；真机签字未做（模板 `docs/measurements/v2.1-responsive/DEVICE_SIGNOFF.md`）。
+
+## M4-2/M4-3/M4-5 备料中心前端与协议（2026-12-01 第二轮）
+
+- 管理中枢第 2 分区「备料中心」：三通道卡（本机 `aidulc-prep://` 唤起 / Colab / zip 直传）+
+  节点灯（idle 绿 / busy 蓝 / >60s 灰）+ 制片密钥（新建只显示一次明文、可吊销）+
+  最近 20 条流水 + 随手精读粘贴；轮询只在该分区可见时启动。书库右上角 admin 专享
+  「+ 备料/入库」直达 `#/dashboard?tab=prep`；新增 `/api/v1/admin/books/import-zip` 别名路由。
+- 协议：`services/prep_protocol.rs` 解析 `aidulc-prep://open?server=...`，只接受 http(s)，
+  **忽略任何 key/token 参数**（5 个单测）；启动时幂等写 HKCU 注册并指向当前 exe；
+  `scripts/register_prep_protocol.ps1` 实测"注册 → reg query 见 command → 反注册"。
+- Colab：notebook 增加每 20s 心跳（busy → 结束 idle），推书复用同一 Ingest Key。
+- 未做：从浏览器真正拉起 exe 的端到端点击（需要人工确认系统弹窗）；13 部署（用户执行）。
+
+## 前端收口与响应式实测（2026-12-01 第二轮收尾）
+
+- 4 档断点用真实 Chrome 验收：`node scripts/p3_mobile_acceptance.mjs` 覆盖
+  390×844 / 375×812 / 844×390 / 768×1024 / 760×900 / 767×900 / 800×900 ——
+  **横向溢出 0、<44px 触控目标 0、浮层残留 0，阻断 0**。为此把平板档（768–1023）
+  的桌面尺寸控件统一抬到 44px，并把「我的」外观开关从 13×13 checkbox 改成 44px 开关按钮。
+- 生词轻标接入正文渲染；语料「遮盖回译自测」全屏实现（复用学习台语料）；
+  查词卡加「已查过 N 次 · 一键加入词库」提示。
+- 虚线门禁收窄为"边框/轮廓虚线"：生词轻标的 `text-decoration: underline dashed`
+  不是容器虚线，不该被误判；已在 `check.ps1` 注释写明理由。
+- 最终门禁：`.\scripts\check.ps1` **24 项全 PASS**（含新增 `css:no-raw-z-index`）。
+- 补记：四档导航形态齐全——手机横屏（600–767）56px 图标 Rail、iPad（768–1023）72px Rail、
+  桌面（≥1024）220px 侧边栏（均为网格壳层，阅读器自动退出）；8 档视口 0 溢出/0 小目标；
+  截图归档为 `bookshelf/study/me-{760x900,768x1024,1024x768}.png`。
+  跟读事件 `shadow_read`（只对已入库词、10s 防抖）与背词听词的锁屏 MediaSession 也已接上。
+- 离线镜像：`node scripts/word_events_offline_check.mjs`（真实 Chrome + IndexedDB）验证
+  v3 升级只加不减（7 个 store 全在）、同 event_id 覆盖、`me`/`kid` 前缀隔离。
+
+
+
+

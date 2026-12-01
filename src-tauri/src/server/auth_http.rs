@@ -30,6 +30,7 @@ pub fn public_bootstrap(state: &ServerState) -> serde_json::Value {
         "initialized": users.initialized(),
         "users": users.public_list(),
         "server_version": env!("CARGO_PKG_VERSION"),
+        "schema_version": state.db.schema_version(),
         "auth_required": true,
     })
 }

@@ -3,6 +3,7 @@
 pub mod app_state;
 
 pub mod application {
+    pub mod article_import_service;
     pub mod audio_transcode_service;
     pub mod book_ingest_service;
     #[cfg(feature = "desktop")]
@@ -15,6 +16,7 @@ pub mod application {
     pub mod library_asset_service;
     pub mod library_service;
     pub mod model_service;
+    pub mod prep_hub_service;
     pub mod quality_notice;
     #[cfg(feature = "desktop")]
     pub mod sample_book;
@@ -26,6 +28,8 @@ pub mod application {
     #[cfg(feature = "desktop")]
     pub mod vocab_audio_task;
     pub mod wizard_service;
+    pub mod word_library_service;
+    pub mod word_stats_service;
 }
 
 #[cfg(feature = "desktop")]
@@ -66,6 +70,7 @@ pub mod services {
     pub mod components;
     pub mod config;
     pub mod credentials;
+    pub mod prep_protocol;
     pub mod process;
     pub mod remote_push;
 }
@@ -81,6 +86,7 @@ pub mod store {
     pub mod highlights_repo;
     pub mod jobs_repo;
     pub mod model_repo;
+    pub mod prep_ops_repo;
     pub mod profile_repo;
     pub mod reading_repo;
     pub mod reading_sessions_repo;
@@ -91,6 +97,7 @@ pub mod store {
     pub mod timing_repo;
     pub mod users_repo;
     pub mod vocab_repo;
+    pub mod word_events_repo;
     pub use store_mod::{now_ms_for_store, Db};
 }
 

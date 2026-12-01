@@ -35,6 +35,25 @@ impl<'a> ReadingSessionsRepo<'a> {
         day: i64,
         delta_ms: i64,
     ) -> Result<bool, String> {
+        self.record_with_mode(session_id, user_id, book_key, day, delta_ms, "read")
+    }
+
+    /// v43: 分阅读模式记账 (read | shadow | listen)。旧客户端缺省 read,
+    /// 未知取值一律收敛为 read —— 统计口径宁可按精读算, 也不静默丢时长。
+    pub fn record_with_mode(
+        &self,
+        session_id: &str,
+        user_id: &str,
+        book_key: &str,
+        day: i64,
+        delta_ms: i64,
+        mode: &str,
+    ) -> Result<bool, String> {
+        let mode = match mode {
+            "shadow" => "shadow",
+            "listen" => "listen",
+            _ => "read",
+        };
         if session_id.trim().is_empty() {
             return Err("session_id 不能为空 (无法幂等入账)".into());
         }
@@ -45,19 +64,61 @@ impl<'a> ReadingSessionsRepo<'a> {
         let n = conn
             .execute(
                 "INSERT OR IGNORE INTO reading_sessions
-                    (session_id, user_id, book_key, day, delta_ms, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    (session_id, user_id, book_key, day, delta_ms, created_at, mode)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 params![
                     session_id,
                     user_id,
                     book_key,
                     day,
                     delta_ms,
-                    crate::store::now_ms_for_store()
+                    crate::store::now_ms_for_store(),
+                    mode
                 ],
             )
             .map_err(|e| format!("记阅读时长账单失败: {e}"))?;
         Ok(n > 0)
+    }
+
+    /// v43: 某用户某天按模式汇总 (read/shadow/listen, 毫秒)。
+    /// 只读账本, 不碰 reading_daily (日累计的唯一写者仍是 reading_repo)。
+    pub fn mode_totals_day(&self, user_id: &str, day: i64) -> (i64, i64, i64) {
+        let conn = self.db.conn.lock_or_recover();
+        let mut read = 0;
+        let mut shadow = 0;
+        let mut listen = 0;
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT mode, COALESCE(SUM(delta_ms), 0) FROM reading_sessions
+             WHERE user_id = ?1 AND day = ?2 GROUP BY mode",
+        ) {
+            if let Ok(rows) = stmt.query_map(params![user_id, day], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+            }) {
+                for row in rows.flatten() {
+                    match row.0.as_str() {
+                        "shadow" => shadow += row.1,
+                        "listen" => listen += row.1,
+                        _ => read += row.1,
+                    }
+                }
+            }
+        }
+        (read, shadow, listen)
+    }
+
+    /// 有阅读时长记录的日期 (降序), 供连续学习天数 streak 计算。
+    pub fn active_days(&self, user_id: &str, limit: usize) -> Vec<i64> {
+        let conn = self.db.conn.lock_or_recover();
+        let mut stmt = match conn.prepare(
+            "SELECT DISTINCT day FROM reading_sessions
+             WHERE user_id = ?1 AND delta_ms > 0 ORDER BY day DESC LIMIT ?2",
+        ) {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        stmt.query_map(params![user_id, limit as i64], |r| r.get(0))
+            .map(|it| it.filter_map(|r| r.ok()).collect())
+            .unwrap_or_default()
     }
 
     /// 某用户某书某天已入账的总毫秒 (对账/排错用)。

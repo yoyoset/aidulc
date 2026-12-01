@@ -253,9 +253,28 @@ pub async fn import_book_zip(
                     super::audio::spawn_book(state.clone(), eid, Path::new(pd));
                 }
             }
+            // v43 备料中心: 网页上传同样进流水 (source=web_upload)。
+            let edition_id = val.get("edition_id").and_then(|v| v.as_str()).unwrap_or("");
+            crate::application::prep_hub_service::log_pack_success(
+                &state.db,
+                crate::store::prep_ops_repo::SOURCE_WEB_UPLOAD,
+                edition_id,
+                edition_id,
+                serde_json::json!({ "filename": orig_name }),
+            );
             Json(serde_json::json!({ "ok": true, "data": val })).into_response()
         }
-        Err(e) => json_error(StatusCode::BAD_REQUEST, &e),
+        Err(e) => {
+            crate::application::prep_hub_service::log_ingest(
+                &state.db,
+                crate::store::prep_ops_repo::SOURCE_WEB_UPLOAD,
+                "",
+                &orig_name,
+                false,
+                serde_json::json!({ "filename": orig_name, "error": e }),
+            );
+            json_error(StatusCode::BAD_REQUEST, &e)
+        }
     }
 }
 

@@ -14,8 +14,10 @@ pub mod v1_admin_books;
 pub mod v1_books;
 pub mod v1_catalog;
 pub mod v1_data;
+pub mod v1_prep_hub;
 pub mod v1_study;
 pub mod v1_sync;
+pub mod v1_words;
 
 use axum::{
     extract::{DefaultBodyLimit, Extension, Path as AxumPath, State},
@@ -204,6 +206,43 @@ pub fn build_router(state: Arc<ServerState>, reader_dir: PathBuf) -> Router {
         .route("/api/v1/books/:id/bundle", get(v1_catalog::get_bundle))
         // 多设备增量同步 (拉取 / Outbox 回传)
         .route("/api/v1/sync", get(v1_sync::pull).post(v1_sync::push))
+        // v43 纯词库: 列表/增删改 + 点击事件账本 + 频次统计 + Anki 导出
+        .route(
+            "/api/v1/words",
+            get(v1_words::list_words).post(v1_words::add_word),
+        )
+        .route("/api/v1/words/export.csv", get(v1_words::export_csv))
+        .route(
+            "/api/v1/words/:lang/:lemma",
+            axum::routing::patch(v1_words::patch_word).delete(v1_words::delete_word),
+        )
+        .route(
+            "/api/v1/words/:lang/:lemma/occurrences",
+            get(v1_words::occurrences),
+        )
+        .route(
+            "/api/v1/word-events",
+            post(v1_words::post_events).layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
+        )
+        .route("/api/v1/word-stats/overview", get(v1_words::stats_overview))
+        // v43 备料中心: 心跳 / 概览 / 制片密钥 / 随手精读
+        .route("/api/v1/prep/heartbeat", post(v1_prep_hub::post_heartbeat))
+        .route(
+            "/api/v1/admin/prep/overview",
+            get(v1_prep_hub::get_overview),
+        )
+        .route(
+            "/api/v1/admin/ingest-keys",
+            get(v1_prep_hub::list_ingest_keys).post(v1_prep_hub::create_ingest_key),
+        )
+        .route(
+            "/api/v1/admin/ingest-keys/:id",
+            axum::routing::delete(v1_prep_hub::delete_ingest_key),
+        )
+        .route(
+            "/api/v1/admin/articles/quick-import",
+            post(v1_prep_hub::quick_import_article).layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
+        )
         // 多语种查词 (个人词典 → 同语种基底 → 在线 AI 代调)
         .route("/api/v1/dict/lookup", post(v1_study::lookup))
         // 阅读中一键 AI 精析 (俚语/语法/母语用法)
@@ -241,6 +280,10 @@ pub fn build_router(state: Arc<ServerState>, reader_dir: PathBuf) -> Router {
         .route(
             "/api/v1/admin/books/batch-tags",
             post(v1_admin_books::batch_book_tags),
+        )
+        .route(
+            "/api/v1/admin/books/import-zip",
+            post(media::import_book_zip).layer(DefaultBodyLimit::max(1024 * 1024 * 1024)),
         )
         .route("/api/v1/admin/backup", get(v1_admin::backup))
         .route("/api/v1/admin/storage", get(v1_admin_books::storage))

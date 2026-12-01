@@ -14,6 +14,9 @@ use crate::infrastructure::lock::MutexExt;
 use crate::store::Db;
 use rusqlite::params;
 
+mod counters;
+pub use counters::{CounterSnapshot, WordRow};
+
 pub struct VocabRepo<'a> {
     db: &'a Db,
     /// v41: 语种。默认 "en" (存量数据全是英语), 多语种路径用 `in_lang()` 派生。
@@ -118,8 +121,9 @@ impl<'a> VocabRepo<'a> {
         conn.execute(
             "INSERT INTO vocab (key, word, lemma, pos, meaning, sense_id, phonetic, context, level,
                                 collocations, stage, interval_days, ease_factor, next_review, reviews,
-                                added_at, updated_at, profile_id, user_id, payload, lang)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
+                                added_at, updated_at, profile_id, user_id, payload, lang, added_day)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
+                     CAST(strftime('%Y%m%d', ?16 / 1000, 'unixepoch', 'localtime') AS INTEGER))
              ON CONFLICT(key) DO UPDATE SET
                 word = excluded.word, pos = excluded.pos, meaning = excluded.meaning,
                 sense_id = excluded.sense_id, phonetic = excluded.phonetic, context = excluded.context,
@@ -128,7 +132,8 @@ impl<'a> VocabRepo<'a> {
                 -- SRS 状态保留旧值: 内容更新不重置复习进度 (aidu 语义)
                 stage = vocab.stage, interval_days = vocab.interval_days, ease_factor = vocab.ease_factor,
                 next_review = vocab.next_review, reviews = vocab.reviews,
-                added_at = vocab.added_at, updated_at = excluded.updated_at",
+                added_at = vocab.added_at, added_day = vocab.added_day,
+                updated_at = excluded.updated_at",
             params![
                 key,
                 payload["word"].as_str().unwrap_or(""),
@@ -178,8 +183,9 @@ impl<'a> VocabRepo<'a> {
         conn.execute(
             "INSERT INTO vocab (key, word, lemma, pos, meaning, sense_id, phonetic, context, level,
                                 collocations, stage, interval_days, ease_factor, next_review, reviews,
-                                added_at, updated_at, profile_id, user_id, payload, lang)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
+                                added_at, updated_at, profile_id, user_id, payload, lang, added_day)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
+                     CAST(strftime('%Y%m%d', ?16 / 1000, 'unixepoch', 'localtime') AS INTEGER))
              ON CONFLICT(key) DO UPDATE SET
                 word = excluded.word, lemma = excluded.lemma, pos = excluded.pos,
                 meaning = excluded.meaning, sense_id = excluded.sense_id,

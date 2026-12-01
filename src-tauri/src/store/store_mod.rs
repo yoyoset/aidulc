@@ -1566,8 +1566,105 @@ impl Db {
         if version < 42 {
             migrate_v42_catalog_meta(&conn)?;
         }
+        // v43 (Aidulc 2.1, 2026-12-01): 纯词库点击排序 (vocab 汇总列 + word_events 账本)
+        // 与备料中心 (prep_nodes / ingest_logs)。纯加法, 对 v42 零破坏。
+        if version < 43 {
+            migrate_v43(&conn)?;
+        }
         Ok(())
     }
+}
+
+/// v43: 严格按 docs/01_ARCH_V2_1_BLUEPRINT.md 第 3 节 DDL 实施, 两处按实测调整:
+/// - `vocab` 没有 `created_at` (v1 起就是 `added_at`), 回填 added_day 用 added_at;
+/// - `word_events` 额外给 `(user_id, lang, lemma)` 的 7/14 天窗口查询留了复合索引。
+fn migrate_v43(conn: &Connection) -> Result<(), String> {
+    // ---- 1. vocab 点击/听读汇总列 (唯一写者 vocab_repo) ----
+    for (name, decl) in [
+        ("click_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("play_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("last_clicked_at", "INTEGER NOT NULL DEFAULT 0"),
+        ("added_day", "INTEGER NOT NULL DEFAULT 0"),
+    ] {
+        add_column(conn, "vocab", name, decl)?;
+    }
+    // 存量词回填 added_day (YYYYMMDD, 本地时区)。旧数据可能是秒级时间戳。
+    conn.execute(
+        "UPDATE vocab
+         SET added_day = CAST(strftime('%Y%m%d',
+             CASE WHEN added_at > 100000000000 THEN added_at / 1000 ELSE added_at END,
+             'unixepoch', 'localtime') AS INTEGER)
+         WHERE added_day = 0 AND added_at > 0",
+        [],
+    )
+    .map_err(|e| format!("迁移 v43 回填 added_day 失败: {e}"))?;
+
+    // ---- 2. reading_sessions 分阅读模式 (read | shadow | listen) ----
+    add_column(
+        conn,
+        "reading_sessions",
+        "mode",
+        "TEXT NOT NULL DEFAULT 'read'",
+    )?;
+
+    // ---- 3. word_events 事件账本 ----
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS word_events (
+            event_id         TEXT PRIMARY KEY,
+            user_id          TEXT NOT NULL,
+            lang             TEXT NOT NULL,
+            lemma            TEXT NOT NULL,
+            event_type       TEXT NOT NULL,
+            surface_form     TEXT NOT NULL DEFAULT '',
+            context_sentence TEXT NOT NULL DEFAULT '',
+            book_key         TEXT NOT NULL DEFAULT '',
+            chapter          INTEGER NOT NULL DEFAULT -1,
+            day              INTEGER NOT NULL,
+            created_at       INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_word_events_user_lang_lemma
+            ON word_events (user_id, lang, lemma, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_word_events_user_lang_day
+            ON word_events (user_id, lang, day DESC);
+        CREATE INDEX IF NOT EXISTS idx_word_events_user_book
+            ON word_events (user_id, lang, book_key, created_at DESC);",
+    )
+    .map_err(|e| format!("迁移 v43 建 word_events 失败: {e}"))?;
+
+    // ---- 4. 备料中心: 节点心跳 + 入库流水 (唯一写者 prep_ops_repo) ----
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS prep_nodes (
+            node_id           TEXT PRIMARY KEY,
+            name              TEXT NOT NULL,
+            platform          TEXT NOT NULL,
+            host_hint         TEXT NOT NULL DEFAULT '',
+            status            TEXT NOT NULL DEFAULT 'idle',
+            current_job_title TEXT NOT NULL DEFAULT '',
+            current_stage     TEXT NOT NULL DEFAULT '',
+            progress_pct      INTEGER NOT NULL DEFAULT 0,
+            last_heartbeat_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS ingest_logs (
+            id          TEXT PRIMARY KEY,
+            node_id     TEXT NOT NULL DEFAULT '',
+            source      TEXT NOT NULL,
+            origin_id   TEXT NOT NULL,
+            book_title  TEXT NOT NULL,
+            status      TEXT NOT NULL,
+            detail_json TEXT NOT NULL DEFAULT '{}',
+            created_at  INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_ingest_logs_created
+            ON ingest_logs (created_at DESC);",
+    )
+    .map_err(|e| format!("迁移 v43 建备料表失败: {e}"))?;
+
+    conn.execute(
+        "INSERT INTO schema_migrations (version, applied_at) VALUES (43, strftime('%s','now')*1000)",
+        [],
+    )
+    .map_err(|e| format!("迁移 v43 记账失败: {e}"))?;
+    Ok(())
 }
 
 fn migrate_v42_catalog_meta(conn: &Connection) -> Result<(), String> {
@@ -2565,7 +2662,7 @@ mod tests {
                     r.get(0)
                 })
                 .unwrap();
-            assert_eq!(version, 42);
+            assert_eq!(version, 43);
             // v42: catalog 物化列存在 (回填幂等, 缺文件不影响升级)
             for col in [
                 "cover_file",
@@ -2634,6 +2731,86 @@ mod tests {
         drop(db);
         let db = Db::open(&path).expect("重开应幂等");
         drop(db);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(format!("{path}-wal"));
+        let _ = std::fs::remove_file(format!("{path}-shm"));
+    }
+
+    #[test]
+    fn v43_adds_word_events_and_prep_tables_idempotently() {
+        // v43: 纯词库点击排序 + 备料中心。判据是"重放不炸、不重复回填、列齐全"。
+        let path = temp_path("v43");
+        let _ = std::fs::remove_file(&path);
+        {
+            let db = Db::open(&path).unwrap();
+            let conn = db.conn.lock().unwrap();
+            // 造一条 v42 存量词, 验证 added_day 回填 (本地时区 2026-12-01 = 20261201)
+            let ts = 1_796_083_200_000i64; // 2026-12-01T00:00:00Z
+            conn.execute(
+                "INSERT INTO vocab (key, word, lemma, added_at, updated_at, profile_id, user_id, payload, lang)
+                 VALUES ('me:default:en:bank','bank','bank',?1,?1,'default','me','{}','en'),
+                        ('me:default:en:zero','zero','zero',0,0,'default','me','{}','en')",
+                params![ts],
+            )
+            .unwrap();
+            // 模拟"从 v42 升级": 回退版本号与新表/新列, 走一遍 migrate
+            conn.execute("DELETE FROM schema_migrations WHERE version >= 43", [])
+                .unwrap();
+            conn.execute_batch(
+                "DROP TABLE IF EXISTS word_events;
+                 DROP TABLE IF EXISTS prep_nodes;
+                 DROP TABLE IF EXISTS ingest_logs;
+                 ALTER TABLE reading_sessions DROP COLUMN mode;",
+            )
+            .unwrap();
+            drop(conn);
+        }
+        for _ in 0..2 {
+            // 两次重放: 纯加法迁移必须幂等
+            let db = Db::open(&path).expect("v43 迁移应成功");
+            let conn = db.conn.lock().unwrap();
+            let version: i64 = conn
+                .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            assert_eq!(version, 43);
+            for (table, cols) in [
+                (
+                    "vocab",
+                    vec!["click_count", "play_count", "last_clicked_at", "added_day"],
+                ),
+                ("reading_sessions", vec!["mode"]),
+            ] {
+                for col in cols {
+                    assert!(has_column(&conn, table, col), "{table} 应有 {col} (v43)");
+                }
+            }
+            for t in ["word_events", "prep_nodes", "ingest_logs"] {
+                let n: i64 = conn
+                    .query_row(
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?1",
+                        params![t],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                assert_eq!(n, 1, "应存在表 {t}");
+            }
+            let day: i64 = conn
+                .query_row("SELECT added_day FROM vocab WHERE lemma='bank'", [], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            assert_eq!(day, 20261201, "存量词 added_day 应按本地日期回填");
+            let zero: i64 = conn
+                .query_row("SELECT added_day FROM vocab WHERE lemma='zero'", [], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            assert_eq!(zero, 0, "没有 added_at 的词不编造日期");
+            drop(conn);
+            drop(db);
+        }
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(format!("{path}-wal"));
         let _ = std::fs::remove_file(format!("{path}-shm"));

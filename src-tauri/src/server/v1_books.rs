@@ -164,10 +164,29 @@ pub async fn put_book(
                     super::audio::spawn_book(state.clone(), &id, &pack);
                 }
             }
+            // v43 备料中心: 推书成败都进 ingest_logs (只加一条记录, 不动推书逻辑)。
+            let edition_id = data.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            crate::application::prep_hub_service::log_pack_success(
+                &state.db,
+                crate::store::prep_ops_repo::SOURCE_PREP_PUSH,
+                &origin_id,
+                edition_id,
+                json!({ "unchanged": data.get("unchanged"), "replaced": data.get("replaced") }),
+            );
             state.emit("library-changed", json!({}));
             (status, Json(json!({ "ok": true, "data": data }))).into_response()
         }
-        Err((status, code, message)) => v1_error(status, &code, &message),
+        Err((status, code, message)) => {
+            crate::application::prep_hub_service::log_ingest(
+                &state.db,
+                crate::store::prep_ops_repo::SOURCE_PREP_PUSH,
+                &origin_id,
+                "",
+                false,
+                json!({ "code": code, "error": message }),
+            );
+            v1_error(status, &code, &message)
+        }
     }
 }
 

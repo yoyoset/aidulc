@@ -517,6 +517,32 @@ fn main() {
         .unwrap_or(&data_dir);
     let cfg = services::config::Config::load(config_dir);
 
+    // 1b. 2.1 M4-3: `aidulc-prep://open?server=...` 唤起时只把 server 写进配置。
+    //     明文 Ingest Key 从不经过 URL (CR-03); 本机凭据库里的旧 key 继续按 server 匹配。
+    let argv: Vec<String> = std::env::args().collect();
+    if let Some(server) = services::prep_protocol::launch_server(&argv) {
+        if cfg.remote_server_url != server {
+            let mut next = cfg.clone();
+            next.remote_server_url = server.clone();
+            if let Err(e) = next.save(config_dir) {
+                infrastructure::log::warn("prep-protocol", &format!("保存唤起地址失败: {e}"));
+            } else {
+                infrastructure::log::info(
+                    "prep-protocol",
+                    &format!("已从协议唤起填入服务器: {server}"),
+                );
+            }
+        }
+    }
+    // 1c. 注册/刷新 aidulc-prep:// 指向本 exe (HKCU, 幂等; 失败不影响启动)
+    #[cfg(windows)]
+    {
+        let exe = std::env::current_exe().unwrap_or_else(|_| exe_dir.join("aidulc.exe"));
+        if let Err(e) = services::prep_protocol::register_scheme(&exe) {
+            infrastructure::log::warn("prep-protocol", &format!("协议注册失败: {e}"));
+        }
+    }
+
     // 2. 数据库
     let db_path = std::env::var("AIDULC_DB").unwrap_or_else(|_| {
         migration

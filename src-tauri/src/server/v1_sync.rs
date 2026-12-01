@@ -1,6 +1,6 @@
 //! server/v1_sync.rs —— 多设备统一增量同步 (`GET/POST /api/v1/sync`)
 //!
-//! GET  ?since=<ms>  拉取自游标以来的变化 (阅读位置/生词/笔记/墓碑)
+//! GET  ?since=<ms>  拉取自游标以来的变化 (阅读位置/生词/词事件/笔记/墓碑)
 //! POST              批量回传 Outbox (字段级合并, 幂等)
 //!
 //! 身份只从会话取 (G2)。合并规则在 `application::sync_v2_service`, 这里只做
@@ -63,6 +63,9 @@ pub async fn pull(
     let cursors = crate::application::sync_v2_service::SyncCursors {
         reading: cursor("reading_since"),
         vocab: cursor("vocab_since"),
+        // events_since 只是"客户端已拿到哪": 服务端仍会把它夹到 30 天窗口内 (B2),
+        // 所以首次登录传 0 也不会把几年历史整个拉下来。
+        events: cursor("events_since"),
         highlights: cursor("highlights_since"),
         tombstones: cursor("tombstones_since"),
     };

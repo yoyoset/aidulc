@@ -678,6 +678,7 @@ console.log('== 2d4. UX5 #6 (2026-08-13): L8② 整本外发入口 —— 书卡
 }
 
 console.log('== 2d2. L8 (2026-08-11): 查词失败面板 —— 开关①开才有在线入口, 关则无 ==');{
+  load('components/dictionary_card_render.js');
   load('components/dictionary_panel.js');
   globalThis.AiduDictionaryService.lookup = async () => ({ ok: true, data: { word: 'reticent', pos: '', phonetic: '', meanings: ['词义查询失败: 词典守护超时'], examples: [], example_zh: '', usage: '', phrases: [] } });
   globalThis.AiduDictionaryService.lookupOnline = async (w) => ({ ok: true, data: ['NOUN', '', ['在线释义'], [], [], '', []] });
@@ -706,6 +707,7 @@ console.log('== 2d2. L8 (2026-08-11): 查词失败面板 —— 开关①开才�
 
 console.log('== 2d3. UX6 #4 (2026-08-13): 词典面板治理 —— 点正文收起 / 长内容分段可折叠 / 底部非历史讲清楚 ==');
 {
+  load('components/dictionary_card_render.js');
   load('components/dictionary_panel.js');
   // 2026-08-21: 成功渲染现在也会 fire-and-forget 查一次在线开关配置(见
   // _maybeAppendOnlineLookup)——上一个 2d2 测试块把这个 mock 留在 lookup_enabled:
@@ -3119,6 +3121,7 @@ console.log('== 22. Rev.2 (2026-11-29): 纯净书架 / 「我的」管理中心 
   globalThis.SettingsSyncTab = savedSync;
 
   // ---- 查词面板: 服务端不出现本地模型恢复入口 ----
+  load('components/dictionary_card_render.js');
   load('components/dictionary_panel.js');
   globalThis.AiduDictionaryService = globalThis.AiduDictionaryService || {};
   globalThis.AiduDictionaryService.dictDaemonReset = async () => ({ ok: true });

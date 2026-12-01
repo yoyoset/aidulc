@@ -86,6 +86,7 @@ pub mod store {
     pub mod highlight_tags_repo;
     pub mod highlights_repo;
     pub mod jobs_repo;
+    pub mod migrations;
     pub mod model_repo;
     pub mod prep_ops_repo;
     pub mod profile_repo;

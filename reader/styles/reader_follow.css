@@ -1,0 +1,186 @@
+/* reader_follow.css —— 逐句跟读条与时间轴校准面板 (从 reader.css 拆出) */
+
+/* ---- 逐句跟读条 (设计 §2.7: 预设而非旋钮) ---- */
+.rd-follow {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 16px;
+  z-index: var(--z-mini-player);
+  display: none;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 16px;
+  background: var(--rd-surface-raised);
+  border: 1px solid var(--rd-surface-sunken);
+  border-radius: var(--md-sys-radius-pill);
+  box-shadow: var(--md-sys-elevation-2);
+  font-family: var(--md-sys-font-sans);
+  color: var(--rd-ink);
+  max-width: min(720px, calc(100vw - 40px));
+}
+.rd-follow.visible { display: flex; }
+.rd-follow-left { display: flex; align-items: center; gap: 12px; }
+.rd-follow-presets { display: flex; gap: 4px; }
+.rd-follow-preset {
+  border: 1px solid var(--rd-surface-sunken);
+  border-radius: var(--md-sys-radius-pill);
+  background: transparent;
+  color: var(--rd-ink-2);
+  padding: 3px 12px;
+  cursor: pointer;
+  font-family: var(--md-sys-font-sans);
+  font-size: var(--md-sys-font-size-body-s);
+}
+.rd-follow-preset.active {
+  background: var(--rd-accent);
+  color: var(--rd-surface-raised);
+  border-color: var(--rd-accent);
+}
+.rd-follow-beats { display: flex; gap: 4px; }
+.rd-follow-beat {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--rd-surface-sunken);
+  color: var(--rd-ink-3);
+  font-size: 0.7rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.rd-follow-beat.active { background: var(--rd-accent); color: var(--rd-surface-raised); }
+.rd-follow-params { color: var(--rd-ink-3); font-size: var(--md-sys-font-size-body-s); white-space: nowrap; }
+.rd-follow-fine { display: none; gap: 8px; align-items: center; }
+.rd-follow-fine.open { display: flex; }
+.rd-follow-fine-item {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--rd-ink-3);
+  font-size: var(--md-sys-font-size-body-s);
+}
+.rd-follow-fine-item input {
+  width: 52px;
+  border: 1px solid var(--rd-surface-sunken);
+  border-radius: var(--md-sys-radius-xs);
+  padding: 2px 4px;
+  background: var(--rd-surface);
+  color: var(--rd-ink);
+  font-family: var(--md-sys-font-mono, Consolas, monospace);
+}
+.rd-follow-fine-toggle {
+  border: 1px solid var(--rd-surface-sunken);
+  border-radius: var(--md-sys-radius-pill);
+  background: transparent;
+  color: var(--rd-ink-3);
+  padding: 2px 10px;
+  cursor: pointer;
+  font-family: var(--md-sys-font-sans);
+  font-size: var(--md-sys-font-size-body-s);
+}
+.rd-follow-fine-toggle.active { background: var(--rd-accent); color: var(--rd-surface-raised); }
+.rd-follow-right { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.rd-follow-exit {
+  border: none;
+  background: transparent;
+  color: var(--rd-accent);
+  cursor: pointer;
+  font-family: var(--md-sys-font-sans);
+  font-size: var(--md-sys-font-size-body-s);
+}
+.rd-follow-hint { color: var(--rd-ink-3); font-size: var(--md-sys-font-size-label-l); white-space: nowrap; }
+
+
+/* ---- 跟读时间轴人工校准面板 (2026-08-31) ----
+   实测背景: 章节 opus 可能与时间轴阶跃式错开几秒到十几秒(见 core/timing_offsets.js),
+   用户读到错位处从当前句起平移一次即可管到章尾。面板固定右下, 不遮正文。 */
+.rd-calibrator {
+  position: fixed;
+  right: 24px;
+  bottom: 96px;
+  z-index: var(--z-drawer);
+  width: 232px;
+  padding: var(--md-sys-space-4);
+  border-radius: var(--md-sys-radius-md);
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  box-shadow: var(--md-sys-elevation-2);
+}
+.rd-calibrator[hidden] { display: none; }
+.rd-calibrator-head {
+  display: flex;
+  align-items: center;
+  gap: var(--md-sys-space-2);
+  margin-bottom: var(--md-sys-space-1);
+}
+.rd-calibrator-title {
+  font-size: var(--md-sys-font-size-label-l);
+  font-weight: 600;
+}
+.rd-calibrator-value {
+  margin-left: auto;
+  font-size: var(--md-sys-font-size-label-l);
+  font-variant-numeric: tabular-nums;
+  color: var(--md-sys-color-primary);
+}
+.rd-calibrator-value.is-zero { color: var(--md-sys-color-on-surface-variant); }
+.rd-calibrator-close {
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-font-size-body-l);
+  line-height: 1;
+}
+.rd-calibrator-hint {
+  margin-bottom: var(--md-sys-space-2);
+  font-size: var(--md-sys-font-size-label-s);
+  color: var(--md-sys-color-on-surface-variant);
+}
+.rd-calibrator-row {
+  display: flex;
+  gap: var(--md-sys-space-1);
+  margin-bottom: var(--md-sys-space-2);
+}
+.rd-calibrator-step {
+  flex: 1;
+  padding: var(--md-sys-space-1) 0;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-radius-sm);
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-sys-font-size-label-s);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.rd-calibrator-step:hover { background: var(--md-sys-color-surface-variant); }
+/* 2026-09-01: 微调按钮按"观感方向"分两组, 组标题写"高亮提前/延后" —— 面板里不再
+   出现裸的 ±ms (数值方向和观感方向相反, 实测没人能一次按对)。 */
+.rd-calibrator-group {
+  flex: 1;
+  min-width: 0;
+}
+.rd-calibrator-cap {
+  display: block;
+  margin-bottom: var(--md-sys-space-1);
+  font-size: var(--md-sys-font-size-label-s);
+  color: var(--md-sys-color-on-surface-variant);
+  text-align: center;
+}
+.rd-calibrator-btns {
+  display: flex;
+  gap: var(--md-sys-space-1);
+}
+.rd-calibrator-reset {
+  width: 100%;
+  padding: var(--md-sys-space-1) 0;
+  border: none;
+  background: none;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-font-size-label-s);
+  cursor: pointer;
+}
+.rd-calibrator-reset:hover { color: var(--md-sys-color-primary); }
+

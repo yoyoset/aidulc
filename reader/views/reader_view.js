@@ -205,6 +205,7 @@
     }
 
     async open(bookId) {
+      this._destroyed = false;
       this.bookId = bookId;
       this._generation++;
       const gen = this._generation;
@@ -813,6 +814,7 @@
         this.ruler.setCurrent(this.chapterIndex);
       }
 
+      if (global.AiduReaderTts) global.AiduReaderTts.stop(this);
       this.player.renderer = this.renderer;
       this.player.sentences = this.sentences;
       this.player.basePath = this.basePath;
@@ -833,14 +835,23 @@
           const start = mode === 'last' ? Math.max(0, this.sentences.length - 1) : (typeof mode === 'number' ? mode : 0);
           if (this.player.audioReady) {
             this.player.audioReady.then(() => {
-              if (gen === this._chapterGen) this.player.playFrom(start);
+              if (gen === this._chapterGen) {
+                this.player.playFrom(start);
+                if (this.listenCtrl) this.listenCtrl.syncNightView();
+              }
             });
           }
+        } else if (this.player.audioReady) {
+          this.player.audioReady.then(() => {
+            if (gen === this._chapterGen && this.listenCtrl) this.listenCtrl.syncNightView();
+          });
         }
+        if (this.listenCtrl) this.listenCtrl.syncNightView();
         this._prefetchNextAudio(ch);
       } else {
-        this.player.audio = null;
+        this.player.clearAudio();
         this._pendingPlay = null;
+        if (this.listenCtrl) this.listenCtrl.syncNightView();
       }
       if (this.globalStop) this.globalStop.setVisible(true);
       // B1 (docs/02 §5.3): 无预合成音频的短文, 三模式统一降级浏览器 TTS, 顶栏给灰标
@@ -908,7 +919,7 @@
       this.chapterIndex = idx;
       this._anchorIndex = -1;
       // P1-1: 连播/锁屏切章时记下"加载完从哪句开始播", 由 _loadChapter 消费
-      if (play) this._pendingPlay = play;
+      this._pendingPlay = play || null;
       // R4-1 (2026-08-08): 书签下标只在"当前章"有意义 —— 切章清空, 防旧章下标套到新章
       this.bookmarks.restore([]);
       return this._loadChapter();
@@ -919,6 +930,7 @@
       if (chapter !== this.chapterIndex) {
         this.chapterIndex = chapter;
         this._anchorIndex = index;
+        this._pendingPlay = null;
         this.bookmarks.restore([]); // R4-1
         await this._loadChapter();
       }
@@ -948,6 +960,12 @@
       // 通篇节奏: 当前句跟随朗读推进; 逐句节奏: 锚点固定在被跟读的句
       if (this.rd.pace === 'flow' && idx !== this._anchorIndex) {
         this._setAnchor(idx, { scroll: false });
+        if (this.player && this.player.playing && this.renderer) {
+          this.renderer._blockCache.forEach((c, i) => {
+            if (c && c.ab) c.ab.setPlaying(i === idx);
+          });
+        }
+        if (this.actionBar && this.actionBar.index >= 0) this._syncActionBar(this.actionBar.index);
         this._maybeAutoscroll(idx); // R27
       }
     }
@@ -1103,11 +1121,24 @@
       };
     }
 
-    /** 音频暂停 → 复位所有句内 ▶/❙❙ 按钮 (自然播完/手动暂停都走到这) */
+    /** 音频播放/暂停 → 同步全局按钮与句内 ▶/❙❙ 按钮 (自然播完/手动暂停/全局起播都走到这) */
     _onPlayingChange(playing) {
       if (this.globalStop) this.globalStop.setPlaying(playing); // UX7 #2
       if (this.actionBar && this.actionBar.index >= 0) this._syncActionBar(this.actionBar.index);
-      if (playing || !this.renderer) return;
+      if (playing) {
+        if (this.renderer) {
+          const activeIdx = (this.player && this.player.anchorIndex >= 0)
+            ? this.player.anchorIndex
+            : this._anchorIndex;
+          if (activeIdx >= 0) {
+            this.renderer._blockCache.forEach((c, i) => {
+              if (c && c.ab) c.ab.setPlaying(i === activeIdx);
+            });
+          }
+        }
+        return;
+      }
+      if (!this.renderer) return;
       this.renderer._blockCache.forEach((c) => {
         if (c && c.ab) c.ab.setPlaying(false);
       });
@@ -1312,7 +1343,7 @@
       return !!(ch && ch.audioFile);
     }
 
-    _openNightListen() { if (this.listenCtrl) this.listenCtrl.openNightListen(); }
+    _openNightListen() { if (!this._destroyed && this.listenCtrl) this.listenCtrl.openNightListen(); }
     _closeNightListen() { if (this.listenCtrl) this.listenCtrl.closeNightListen(); }
 
     /** 播放键统一入口: 有音频走播放器, 无音频走系统 TTS (B1), 绝不静默无事发生。 */
@@ -1352,6 +1383,7 @@
     }
 
     cleanup() {
+      this._destroyed = true;
       this._generation++;
       this._chapterGen++;
       // 2.1 三模式: 关夜间浮层 + 停系统朗读 + 清掉模式类 (路由切走不留黑屏)
@@ -1375,7 +1407,8 @@
       const onboard = document.querySelector('.rd-onboard');
       if (onboard && onboard.parentNode) onboard.parentNode.removeChild(onboard);
       if (this.ruler && this.ruler.el.parentNode) this.ruler.el.parentNode.removeChild(this.ruler.el);
-      if (this.globalStop && this.globalStop.el.parentNode) this.globalStop.el.parentNode.removeChild(this.globalStop.el);
+      const fab = this.globalStop && (this.globalStop.wrap || this.globalStop.el);
+      if (fab && fab.parentNode) fab.parentNode.removeChild(fab);
       if (this.chapterMenu) this.chapterMenu.close(); // UX6 #5: 移除 doc 监听 + 下拉节点
       if (this._onDocClick) document.removeEventListener('click', this._onDocClick);
       if (this.playMenu && this.playMenu.el.parentNode) this.playMenu.el.parentNode.removeChild(this.playMenu.el);

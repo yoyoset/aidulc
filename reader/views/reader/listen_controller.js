@@ -99,10 +99,12 @@
       const v = this.view;
       if (!global.AiduNightListenView) return;
       this.closeNightListen();
+      if (v._ttsOn && global.AiduReaderTts) global.AiduReaderTts.stop(v);
       this.listening = true;
       document.body.classList.add('reader-mode-listen');
       this.nightView = new global.AiduNightListenView({
         getAudio: () => (v.player ? v.player.audio : null),
+        whenAudioReady: () => (v.player ? v.player.audioReady : null),
         hasAudio: () => v._chapterHasAudio(),
         getBook: () => v.bookpack,
         getChapterIndex: () => v.chapterIndex,
@@ -115,6 +117,9 @@
           if (!cover || !global.AiduLibraryService || !AiduLibraryService.mediaUrl) return null;
           return AiduLibraryService.mediaUrl(v.bookId, cover);
         },
+        onPlayAudio: () => (v.player ? v.player.resumeFlow() : null),
+        onSleepTick: () => this.playbackTick(Date.now()),
+        onForceClose: () => this._handleNightForceClose(),
         onPrevChapter: () => this.handleChapterEdge('prev'),
         onNextChapter: () => this.handleChapterEdge('next'),
         onSleep: (value) => this.setSleepTimer(value),
@@ -122,6 +127,18 @@
         onExit: () => this.closeNightListen(),
       });
       this.nightView.open();
+    }
+
+    _handleNightForceClose() {
+      this.listening = false;
+      document.body.classList.remove('reader-mode-listen');
+      this.nightView = null;
+    }
+
+    syncNightView() {
+      if (this.nightView && typeof this.nightView.sync === 'function') {
+        this.nightView.sync();
+      }
     }
 
     closeNightListen() {

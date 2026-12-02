@@ -108,4 +108,15 @@ describe('AiduOverlayHost', () => {
     m.closeAll();
     expect(globalThis.AiduOverlayHost.activeCount()).toBe(0);
   });
+
+  it('mount(el, modal, { onClose }) 在同层互斥或 closeAll() 时触发 onClose', () => {
+    const closed = [];
+    const el1 = fakeEl('div');
+    const el2 = fakeEl('div');
+    globalThis.AiduOverlayHost.mount(el1, 'modal', { onClose: () => closed.push('m1') });
+    globalThis.AiduOverlayHost.mount(el2, 'modal', { onClose: () => closed.push('m2') });
+    expect(closed).toEqual(['m1']);
+    globalThis.AiduOverlayHost.manager().closeAll();
+    expect(closed).toEqual(['m1', 'm2']);
+  });
 });

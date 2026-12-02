@@ -129,6 +129,11 @@
       audio.preload = 'auto';
       // 修复: 只在 blob 创建后设 this.audio; 旧调用 (gen 过时) 不碰全局状态
       const prevAudio = this.audio;
+      this.audio = null;
+      if (this.playing) {
+        this.playing = false;
+        this._onPlayingChange(false);
+      }
       if (prevAudio) { prevAudio.pause(); prevAudio.src = ''; prevAudio.remove(); }
       const oldBlob = this._blobUrl;
       this._blobUrl = null;
@@ -259,6 +264,11 @@
         this._onPlayingChange(false);
         if (global.AiduMediaSession) AiduMediaSession.setPlaybackState('paused');
         this._onSaveProgress();
+      });
+      audio.addEventListener('timeupdate', () => {
+        if (gen !== this._generation || !this.playing || !this._onTick) return;
+        const decision = this._onTick(Date.now());
+        if (decision && decision.action === 'stop') this.stop();
       });
 
       // Rev.2 §3.2-3: 锁屏/耳机线控 —— 播放/暂停/上一句/下一句 (不支持则静默跳过)
@@ -422,8 +432,10 @@
     /** 停止播放 (暂停; 锚点留在当前句, 下次开始从锚点句播) */
     stop() {
       if (!this.audio) return;
+      const wasPlaying = this.playing;
       if (!this.audio.paused) this.audio.pause();
       this.playing = false;
+      if (wasPlaying) this._onPlayingChange(false);
     }
 
     /** 是否正在播放指定句 (三角切换用) */
@@ -476,6 +488,7 @@
           this.anchorIndex = si;
           if (si !== this._lastAnchorSi) {
             this._lastAnchorSi = si;
+            if (!this._oneShot && this.shadow) this.shadow.sentenceStarted(si);
             this._onAnchorChange(si);
           }
         }
@@ -510,17 +523,42 @@
       }
     }
 
-    cleanup() {
+    /** 清除单句跟读态并继续播放整章音频 */
+    resumeFlow() {
+      if (!this.audio) return Promise.resolve();
+      this._oneShot = false;
+      this._stopAtMs = null;
+      this._stopIndex = -1;
+      const p = this.audio.play();
+      return p && typeof p.catch === 'function' ? p.catch(() => {}) : Promise.resolve();
+    }
+
+    /** 切到无音频章或离开时彻底释放当前音频与在途加载 */
+    clearAudio() {
       this._generation++;
       this._lastTickTs = null;
-      // 离开前 flush 进度
+      this.audioReady = null;
       if (this.audio) {
-        this._onSaveProgress();
-        this.audio.pause(); this.audio.src = ''; this.audio = null;
+        this.audio.pause();
+        this.audio.src = '';
+        if (typeof this.audio.remove === 'function') this.audio.remove();
+        this.audio = null;
       }
-      if (this._blobUrl) { URL.revokeObjectURL(this._blobUrl); this._blobUrl = null; }
+      if (this._blobUrl) {
+        URL.revokeObjectURL(this._blobUrl);
+        this._blobUrl = null;
+      }
+      if (this.playing) {
+        this.playing = false;
+        this._onPlayingChange(false);
+      }
+    }
+
+    cleanup() {
+      // 离开前 flush 进度
+      if (this.audio) this._onSaveProgress();
+      this.clearAudio();
       if (global.AiduMediaSession) AiduMediaSession.clear();
-      this.playing = false;
     }
   }
 

@@ -5,11 +5,14 @@
   'use strict';
 
   function stop(view) {
+    view._ttsGen = (view._ttsGen || 0) + 1;
+    const wasOn = !!view._ttsOn;
     view._ttsOn = false;
     const synth = global.speechSynthesis;
     if (synth) {
       try { synth.cancel(); } catch (_) { /* 忽略 */ }
     }
+    if (wasOn && view._onPlayingChange) view._onPlayingChange(false);
   }
 
   function toggle(view) {
@@ -24,13 +27,16 @@
       return;
     }
     if (!view.sentences.length) return;
+    const gen = (view._ttsGen = (view._ttsGen || 0) + 1);
     view._ttsOn = true;
     const lang = (view.bookpack && view.bookpack.sourceLanguage) || 'en';
     const start = Math.max(0, view._anchorIndex);
     const speakAt = (i) => {
-      if (!view._ttsOn || i >= view.sentences.length) {
+      if (gen !== view._ttsGen || !view._ttsOn) return;
+      if (i >= view.sentences.length) {
         view._ttsOn = false;
-        view._setStatus(i >= view.sentences.length ? '本章朗读完毕' : '');
+        if (view._onPlayingChange) view._onPlayingChange(false);
+        view._setStatus('本章朗读完毕');
         return;
       }
       const text = view.sentences[i] && view.sentences[i].original_text;
@@ -40,11 +46,19 @@
       const u = new global.SpeechSynthesisUtterance(text);
       u.lang = lang === 'en' ? 'en-US' : lang;
       u.rate = view._speed || 1;
-      u.onend = () => speakAt(i + 1);
-      u.onerror = () => { view._ttsOn = false; };
+      u.onend = () => {
+        if (gen !== view._ttsGen || !view._ttsOn) return;
+        speakAt(i + 1);
+      };
+      u.onerror = () => {
+        if (gen !== view._ttsGen || !view._ttsOn) return;
+        view._ttsOn = false;
+        if (view._onPlayingChange) view._onPlayingChange(false);
+      };
       synth.speak(u);
     };
     synth.cancel();
+    if (view._onPlayingChange) view._onPlayingChange(true);
     view._setStatus('系统 TTS 朗读中 (本章无预合成音频)');
     speakAt(start);
   }

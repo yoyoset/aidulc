@@ -34,6 +34,13 @@
       this._timer = null;
       this._ttsIndex = 0;
       this._ttsOn = false;
+      this._ttsGen = 0;
+      this._lastChapterIndex = null;
+      this._notice = '';
+      this._noticeUntil = 0;
+      this._closing = false;
+      this._boundAudio = null;
+      this._pendingAutoPlay = false;
       this._onTime = () => this._paintProgress();
       this._onPlay = () => this._paintPlay();
       this._onPause = () => this._paintPlay();
@@ -50,49 +57,14 @@
       back.onclick = () => d.onExit && d.onExit();
       top.appendChild(back);
       const badge = el('span', 'nl-badge');
-      badge.textContent = d.hasAudio && d.hasAudio() ? '有声书 · 跨章连播' : '短文 · 系统 TTS 朗读';
+      this._badgeEl = badge;
+      this._paintBadge();
       top.appendChild(badge);
       root.appendChild(top);
 
       // 封面 + 书名 + 章节
       const art = el('div', 'nl-art');
-      const cover = el('div', 'nl-cover');
-      this._coverEl = cover;
-      this._coverBlobUrl = null;
-      const setPlaceholder = () => {
-        cover.innerHTML = '';
-        const ch = (d.getBook && d.getBook() && d.getBook().title) || 'a';
-        cover.textContent = String(ch).trim().charAt(0).toUpperCase();
-      };
-      const url = d.coverUrl && d.coverUrl();
-      if (url) {
-        const img = document.createElement('img');
-        img.src = url;
-        img.alt = '';
-        let retried = false;
-        img.onerror = async () => {
-          if (!retried) {
-            retried = true;
-            try {
-              const token = global.AiduAuth && global.AiduAuth.token ? global.AiduAuth.token() : '';
-              const headers = token ? { Authorization: 'Bearer ' + token } : {};
-              const res = await fetch(url, { headers });
-              if (res.ok) {
-                const blob = await res.blob();
-                if (blob && blob.size > 0 && this.el) {
-                  this._coverBlobUrl = URL.createObjectURL(blob);
-                  img.src = this._coverBlobUrl;
-                  return;
-                }
-              }
-            } catch (_) { /* 回退占位 */ }
-          }
-          setPlaceholder();
-        };
-        cover.appendChild(img);
-      } else {
-        setPlaceholder();
-      }
+      const cover = this._buildCover(root, d);
       art.appendChild(cover);
       const title = el('h2', 'nl-title', (d.getBook && d.getBook() && d.getBook().title) || '');
       const chapter = el('div', 'nl-chapter');
@@ -159,30 +131,155 @@
       root.appendChild(this._sleepEl);
 
       if (global.AiduOverlayHost) {
-        global.AiduOverlayHost.mount(root, 'modal');
+        global.AiduOverlayHost.mount(root, 'modal', {
+          onClose: () => {
+            if (this._closing) return;
+            this._closing = true;
+            this._teardown();
+            this._closing = false;
+            if (d.onForceClose) d.onForceClose();
+          },
+        });
       } else {
         global.document.body.appendChild(root);
       }
       this.el = root;
 
-      const audio = this._audio();
-      if (audio) {
-        audio.addEventListener('timeupdate', this._onTime);
-        audio.addEventListener('play', this._onPlay);
-        audio.addEventListener('pause', this._onPause);
-      }
       this._timer = setInterval(() => {
-        this._paintProgress();
+        if (this._ttsOn && this.deps.onSleepTick) {
+          const dec = this.deps.onSleepTick();
+          if (dec && dec.action === 'stop') {
+            this._stopTts();
+            this._paintSleep();
+            return;
+          }
+        }
+        this.sync();
         this._paintSleep();
       }, 1000);
-      this._paintChapter();
-      this._paintPlay();
-      this._paintProgress();
+      this.sync();
       this._paintSleep();
+      this._watchAudioReady();
+    }
+
+    _buildCover(root, d) {
+      const cover = el('div', 'nl-cover');
+      this._coverEl = cover;
+      this._coverBlobUrl = null;
+      const setPlaceholder = () => {
+        cover.innerHTML = '';
+        const ch = (d.getBook && d.getBook() && d.getBook().title) || 'a';
+        cover.textContent = String(ch).trim().charAt(0).toUpperCase();
+      };
+      const url = d.coverUrl && d.coverUrl();
+      if (!url) {
+        setPlaceholder();
+        return cover;
+      }
+      const img = document.createElement('img');
+      img.src = url;
+      img.alt = '';
+      let retried = false;
+      img.onerror = async () => {
+        if (!retried) {
+          retried = true;
+          try {
+            const token = global.AiduAuth && global.AiduAuth.token ? global.AiduAuth.token() : '';
+            const headers = token ? { Authorization: 'Bearer ' + token } : {};
+            const res = await fetch(url, { headers });
+            if (res.ok) {
+              const blob = await res.blob();
+              if (blob && blob.size > 0 && this.el === root) {
+                if (this._coverBlobUrl) {
+                  try { URL.revokeObjectURL(this._coverBlobUrl); } catch (_) { /* 忽略 */ }
+                }
+                this._coverBlobUrl = URL.createObjectURL(blob);
+                img.src = this._coverBlobUrl;
+                return;
+              }
+            }
+          } catch (_) { /* 回退占位 */ }
+        }
+        setPlaceholder();
+      };
+      cover.appendChild(img);
+      return cover;
     }
 
     _audio() {
       return this.deps.getAudio ? this.deps.getAudio() : null;
+    }
+
+    _bindAudio(audio) {
+      if (this._boundAudio === audio) return;
+      if (this._boundAudio) {
+        try {
+          this._boundAudio.removeEventListener('timeupdate', this._onTime);
+          this._boundAudio.removeEventListener('loadedmetadata', this._onTime);
+          this._boundAudio.removeEventListener('durationchange', this._onTime);
+          this._boundAudio.removeEventListener('play', this._onPlay);
+          this._boundAudio.removeEventListener('pause', this._onPause);
+        } catch (_) { /* 忽略 */ }
+      }
+      this._boundAudio = audio || null;
+      if (audio) {
+        audio.addEventListener('timeupdate', this._onTime);
+        audio.addEventListener('loadedmetadata', this._onTime);
+        audio.addEventListener('durationchange', this._onTime);
+        audio.addEventListener('play', this._onPlay);
+        audio.addEventListener('pause', this._onPause);
+      }
+    }
+
+    /** 切章 / 异步音频就绪后同步绑定新 <audio> 并刷新章名与播放图标 */
+    sync() {
+      if (!this.el) return;
+      const chIdx = this.deps.getChapterIndex ? this.deps.getChapterIndex() : 0;
+      if (this._lastChapterIndex !== null && this._lastChapterIndex !== chIdx) {
+        this._stopTts();
+        this._pendingAutoPlay = false;
+      }
+      this._lastChapterIndex = chIdx;
+      const audio = this._audio();
+      this._bindAudio(audio);
+      this._paintBadge();
+      this._paintChapter();
+      if (audio && this._pendingAutoPlay) {
+        this._pendingAutoPlay = false;
+        if (audio.paused) this._playAudio(audio);
+        this._paintSleep();
+      }
+      this._paintPlay();
+      this._paintProgress();
+    }
+
+    _watchAudioReady() {
+      const ready = this.deps.whenAudioReady && this.deps.whenAudioReady();
+      if (ready && typeof ready.then === 'function') {
+        ready.then(() => {
+          if (!this.el) return;
+          if (!this._audio()) this._pendingAutoPlay = false;
+          this.sync();
+          this._paintSleep();
+        });
+      }
+    }
+
+    _showNotice(text, ms) {
+      this._notice = text;
+      this._noticeUntil = Date.now() + (ms || 3000);
+      if (this._sleepEl) this._sleepEl.textContent = text;
+    }
+
+    _playAudio(audio) {
+      const p = this.deps.onPlayAudio ? this.deps.onPlayAudio() : (audio && audio.play());
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
+
+    _paintBadge() {
+      if (!this._badgeEl) return;
+      const d = this.deps;
+      this._badgeEl.textContent = d.hasAudio && d.hasAudio() ? '有声书 · 跨章连播' : '短文 · 系统 TTS 朗读';
     }
 
     _paintChapter() {
@@ -208,7 +305,13 @@
 
     _paintProgress() {
       const audio = this._audio();
-      if (!audio || !this._fill) return;
+      if (!audio) {
+        if (this._fill) this._fill.style.width = '0%';
+        if (this._curEl) this._curEl.textContent = '0:00';
+        if (this._durEl) this._durEl.textContent = '0:00';
+        return;
+      }
+      if (!this._fill) return;
       const dur = Number(audio.duration) || 0;
       const cur = Number(audio.currentTime) || 0;
       this._fill.style.width = dur > 0 ? Math.min(100, (cur / dur) * 100) + '%' : '0%';
@@ -218,6 +321,15 @@
 
     _paintSleep() {
       if (!this._sleepEl) return;
+      if (this._pendingAutoPlay && !this._audio()) {
+        this._sleepEl.textContent = '音频加载中, 就绪后自动播放…';
+        return;
+      }
+      if (this._notice && Date.now() < this._noticeUntil) {
+        this._sleepEl.textContent = this._notice;
+        return;
+      }
+      this._notice = '';
       const s = this.deps.getSleepState ? this.deps.getSleepState() : null;
       if (!s || s.sleepMode === 'off') {
         this._sleepEl.textContent = '睡眠定时: 关';
@@ -242,9 +354,20 @@
     _toggle() {
       const audio = this._audio();
       if (audio) {
-        if (audio.paused) audio.play().catch(() => {});
+        this._pendingAutoPlay = false;
+        if (audio.paused) this._playAudio(audio);
         else audio.pause();
         this._paintPlay();
+        return;
+      }
+      if (this.deps.hasAudio && this.deps.hasAudio()) {
+        this._pendingAutoPlay = !this._pendingAutoPlay;
+        if (this._pendingAutoPlay) {
+          this._paintSleep();
+          this._watchAudioReady();
+        } else {
+          this._showNotice('已取消等待播放', 2000);
+        }
         return;
       }
       if (this._ttsOn) this._stopTts();
@@ -254,22 +377,45 @@
     /** 无音频短文: 逐句 Web Speech 朗读 (B1)。到句末自动下一句, 退出即销毁。 */
     _startTts() {
       const synth = global.speechSynthesis;
-      const list = (this.deps.getSentences && this.deps.getSentences()) || [];
-      if (!synth || !list.length) {
-        if (this._sleepEl) this._sleepEl.textContent = '这台设备不支持系统朗读, 且该短文没有预合成音频';
+      if (!synth) {
+        this._showNotice('这台设备不支持系统朗读, 且该短文没有预合成音频');
         return;
       }
+      const list = (this.deps.getSentences && this.deps.getSentences()) || [];
+      if (!list.length) {
+        this._showNotice('本章暂无可朗读内容');
+        return;
+      }
+      const gen = ++this._ttsGen;
       this._ttsOn = true;
       const lang = (this.deps.getLang && this.deps.getLang()) || 'en';
       const speakAt = (i) => {
-        if (!this._ttsOn) return;
+        if (gen !== this._ttsGen || !this._ttsOn) return;
+        if (this.deps.onSleepTick) {
+          const dec = this.deps.onSleepTick();
+          if (dec && dec.action === 'stop') {
+            this._stopTts();
+            this._paintSleep();
+            return;
+          }
+        }
         const text = list[i] && list[i].original_text;
-        if (!text) { this._stopTts(); return; }
+        if (!text) {
+          if (i + 1 < list.length) speakAt(i + 1);
+          else this._stopTts();
+          return;
+        }
         const u = new global.SpeechSynthesisUtterance(text);
         u.lang = lang === 'en' ? 'en-US' : lang;
         u.rate = 1;
         u.onend = () => {
-          if (this._ttsOn) speakAt(Math.min(i + 1, list.length - 1));
+          if (gen !== this._ttsGen || !this._ttsOn) return;
+          if (i + 1 < list.length) speakAt(i + 1);
+          else this._stopTts();
+        };
+        u.onerror = () => {
+          if (gen !== this._ttsGen || !this._ttsOn) return;
+          this._stopTts();
         };
         this._ttsIndex = i;
         synth.speak(u);
@@ -280,37 +426,46 @@
     }
 
     _stopTts() {
+      this._ttsGen++;
+      const wasOn = this._ttsOn;
       this._ttsOn = false;
-      if (global.speechSynthesis) {
+      if (wasOn && global.speechSynthesis) {
         try { global.speechSynthesis.cancel(); } catch (_) { /* 忽略 */ }
       }
       this._paintPlay();
     }
 
-    close() {
+    _teardown() {
       if (this._timer) clearInterval(this._timer);
       this._timer = null;
+      this._pendingAutoPlay = false;
+      this._notice = '';
+      this._noticeUntil = 0;
+      this._lastChapterIndex = null;
       this._stopTts();
-      const audio = this._audio();
-      if (audio) {
-        try {
-          audio.removeEventListener('timeupdate', this._onTime);
-          audio.removeEventListener('play', this._onPlay);
-          audio.removeEventListener('pause', this._onPause);
-        } catch (_) { /* 忽略 */ }
-      }
+      this._bindAudio(null);
       if (this._coverBlobUrl) {
         try { URL.revokeObjectURL(this._coverBlobUrl); } catch (_) { /* 忽略 */ }
         this._coverBlobUrl = null;
       }
-      if (this.el) {
-        if (global.AiduOverlayHost) {
-          global.AiduOverlayHost.manager().closeByElement(this.el);
-        } else if (this.el.parentNode) {
-          this.el.parentNode.removeChild(this.el);
-        }
-      }
       this.el = null;
+    }
+
+    close() {
+      this._closing = true;
+      try {
+        const root = this.el;
+        this._teardown();
+        if (root) {
+          if (global.AiduOverlayHost) {
+            global.AiduOverlayHost.manager().closeByElement(root);
+          } else if (root.parentNode) {
+            root.parentNode.removeChild(root);
+          }
+        }
+      } finally {
+        this._closing = false;
+      }
     }
   }
 

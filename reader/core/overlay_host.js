@@ -88,14 +88,15 @@
    * layer: 'modal' | 'drawer' | 'popover'
    */
   let seq = 0;
-  function mount(element, layer) {
+  function mount(element, layer, opts) {
     if (!element) return null;
     if (!global.AiduOverlay) {
       root().appendChild(element);
       return null;
     }
     const id = 'ov-' + (++seq);
-    getManager().open({ id, layer: layer || 'modal', element });
+    const onClose = opts && typeof opts.onClose === 'function' ? opts.onClose : undefined;
+    getManager().open({ id, layer: layer || 'modal', element, onClose });
     return id;
   }
 

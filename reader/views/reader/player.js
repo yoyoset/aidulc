@@ -29,6 +29,8 @@
       this._oneShot = false;
       this._stopAtMs = null;
       this._stopIndex = -1;
+      this._gapTimer = null;
+      this._oneShotWaiters = [];
 
       this._onStatus = null;      // (text) => void
       this._onSaveProgress = null; // () => void
@@ -39,7 +41,17 @@
       this._onChapterEnded = null;  // (chapterIndex|null) => void (P1-1 章末, 供 view 连播)
       this._onChapterEdge = null;   // ('next'|'prev') => void (P1-2 锁屏/耳机在章边界)
       this._onTick = null;          // (now) => ({action:'stop'} | null) (P1-2 睡眠定时)
+      this._onSentenceAdvance = null; // (finishedIdx) => number|null (A-B 循环下一句)
       this._lastAnchorSi = -1;
+    }
+
+    _clearGapTimer() {
+      if (this._gapTimer) { clearTimeout(this._gapTimer); this._gapTimer = null; }
+    }
+
+    _resolveOneShotWaiters(ok) {
+      const list = this._oneShotWaiters.splice(0);
+      list.forEach((fn) => fn(ok));
     }
 
     /**
@@ -71,6 +83,7 @@
       this._onChapterEnded = deps.onChapterEnded || null;
       this._onChapterEdge = deps.onChapterEdge || null;
       this._onTick = deps.onTick || null;
+      this._onSentenceAdvance = deps.onSentenceAdvance || null;
       this._lastAnchorSi = -1;
     }
 
@@ -232,13 +245,35 @@
       this.shadow.onAction = (action) => {
         if (action.type === 'repeat') {
           const s = this.sentences[action.sentenceIndex];
-          if (s && s.audio) { audio.currentTime = s.audio.start_ms / 1000; audio.play(); }
+          if (s && s.audio) {
+            this._clearGapTimer();
+            const gap = Number(action.gapMs) || 0;
+            if (gap > 0) {
+              audio.pause();
+              const g = this._generation;
+              this._gapTimer = setTimeout(() => {
+                this._gapTimer = null;
+                if (g !== this._generation || !this.audio) return;
+                this.audio.currentTime = s.audio.start_ms / 1000;
+                this.audio.play().catch((e) => this._reportPlayError(e));
+              }, gap);
+            } else {
+              audio.currentTime = s.audio.start_ms / 1000;
+              audio.play().catch((e) => this._reportPlayError(e));
+            }
+          }
         } else if (action.type === 'next') {
-          if (this._oneShot) {
+          this._clearGapTimer();
+          const abTarget = this._onSentenceAdvance ? this._onSentenceAdvance(action.sentenceIndex - 1) : null;
+          if (abTarget != null && abTarget >= 0 && abTarget < this.sentences.length) {
+            if (this._oneShot) this.playOne(abTarget);
+            else this.playFrom(abTarget);
+          } else if (this._oneShot) {
             this._stopAtMs = null;
             this._stopIndex = -1;
             this._oneShot = false;
             audio.pause();
+            this._resolveOneShotWaiters(true);
           } else if (action.sentenceIndex < this.sentences.length) {
             this.playFrom(action.sentenceIndex);
           }
@@ -388,10 +423,27 @@
       this.audio.play().catch(e => this._reportPlayError(e));
     }
 
+    playOneAsync(index) {
+      const s = this.sentences[index];
+      if (!s || !s.audio || !this.audio || s.audio.end_ms <= s.audio.start_ms) {
+        this.playOne(index);
+        return Promise.resolve(false);
+      }
+      return new Promise((resolve) => {
+        this._oneShotWaiters.push(resolve);
+        this.playOne(index);
+      });
+    }
+
     /** play() 的 promise 被 pause/新的 play 打断会抛 AbortError —— 那是正常的时序,
      *  不是故障。原来一律报"播放失败: ..." 是噪音, 实测被用户当成真故障报上来。 */
     _reportPlayError(e) {
       if (e && e.name === 'AbortError') return;
+      if (e && e.name === 'NotAllowedError') {
+        if (global.AiduToast) AiduToast.show('请再次点击播放音频', 'info');
+        this._onStatus('请再次点击播放音频');
+        return;
+      }
       this._onStatus('播放失败: ' + ((e && e.message) || e));
     }
 
@@ -431,6 +483,8 @@
 
     /** 停止播放 (暂停; 锚点留在当前句, 下次开始从锚点句播) */
     stop() {
+      this._clearGapTimer();
+      this._resolveOneShotWaiters(false);
       if (!this.audio) return;
       const wasPlaying = this.playing;
       if (!this.audio.paused) this.audio.pause();
@@ -535,6 +589,8 @@
 
     /** 切到无音频章或离开时彻底释放当前音频与在途加载 */
     clearAudio() {
+      this._clearGapTimer();
+      this._resolveOneShotWaiters(false);
       this._generation++;
       this._lastTickTs = null;
       this.audioReady = null;

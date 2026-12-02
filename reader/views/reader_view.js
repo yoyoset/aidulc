@@ -78,6 +78,7 @@
       this.search = new ReaderSearch({
         getChapterIndex: () => this.chapterIndex,
         loadChapter: async (index) => {
+          this._flushSave();
           this.chapterIndex = index;
           this.bookmarks.restore([]); // R4-1: 搜索跨章跳转同样清空书签
           await this._loadChapter();
@@ -574,7 +575,8 @@
       const syncBtn = mkBtn('rd-gear rd-sync-btn', 'sync', '⏱', '跟读校准 (高亮和声音对不上时用)', () => this.calibrator.toggle());
       syncBtn.hidden = true;
       this.syncBtn = syncBtn;
-      const gear = mkBtn('rd-gear', 'settings', '⚙', '页面设置', () => {
+      const gear = mkBtn('rd-gear', 'settings', '⚙', '页面设置', (e) => {
+        if (e) e.stopPropagation();
         if (this._settings) {
           this._settings.pace = this.rd.pace;
           this._settings.preset = this._presetKey;
@@ -582,6 +584,7 @@
         this.settingsOverlay.setSettings(this._settings);
         this.settingsOverlay.toggle();
       });
+      this._gearBtn = gear;
       const playBtn = mkBtn('rd-gear rd-playmenu-btn', 'moon', '🌙', '连播与睡眠定时', (e) => {
         e.stopPropagation();
         if (this.playMenu) this.playMenu.toggle();
@@ -615,7 +618,12 @@
         onFineTune: (patch) => this._onFineTune(patch),
         onExit: () => this._togglePace(),
         getCurrentIndex: () => (this._followTarget >= 0 ? this._followTarget : this._anchorIndex),
-        onPlayOriginal: () => this._playOne(this._followTarget >= 0 ? this._followTarget : this._anchorIndex),
+        onPlayOriginal: () => {
+          const idx = this._followTarget >= 0 ? this._followTarget : this._anchorIndex;
+          this._setAnchor(idx, { scroll: true, center: 0.42 });
+          return this.player.playOneAsync(idx);
+        },
+        onStopOriginal: () => this.player.stop(),
       });
       this.supportPanel = new SupportPanel({
         getVerified: () => ({ n: this.rd.verifiedCount(), total: this.sentences.length }),
@@ -638,9 +646,17 @@
         onSleep: (value) => this._setSleepTimer(value),
       });
       this._onDocClick = (e) => {
-        if (!this.playMenu || !this.playMenu.isOpen) return;
-        if (this.playMenu.el.contains(e.target) || (playBtn && playBtn.contains(e.target))) return;
-        this.playMenu.close();
+        this._lastActivityTs = Date.now();
+        if (this.playMenu && this.playMenu.isOpen) {
+          if (!this.playMenu.el.contains(e.target) && !(playBtn && playBtn.contains(e.target))) {
+            this.playMenu.close();
+          }
+        }
+        if (this.settingsOverlay && this.settingsOverlay.isOpen()) {
+          if (!this.settingsOverlay.el.contains(e.target) && !(this._gearBtn && this._gearBtn.contains(e.target))) {
+            this.settingsOverlay.close();
+          }
+        }
       };
       document.addEventListener('click', this._onDocClick);
 
@@ -690,6 +706,16 @@
       document.body.appendChild(this.mobileBar.el);
       this.mobileBar.setVisible(!!(global.AiduViewport && AiduViewport.isMobile()));
       this.mobileBar.setModeLabel(this.rd.displayMode);
+      this._resizeTimer = null;
+      this._onResize = () => {
+        if (this._resizeTimer) clearTimeout(this._resizeTimer);
+        this._resizeTimer = setTimeout(() => {
+          if (this.mobileBar && global.AiduViewport) {
+            this.mobileBar.setVisible(!!AiduViewport.isMobile());
+          }
+        }, 150);
+      };
+      window.addEventListener('resize', this._onResize);
 
       this.ruler = new ChapterRuler({
         chapters: this.bookpack ? this.bookpack.chapters : [],
@@ -716,13 +742,43 @@
         onChapterEnded: () => this._handleChapterEnded(),
         onChapterEdge: (dir) => this._handleChapterEdge(dir),
         onTick: (now) => this._playbackTick(now),
+        onSentenceAdvance: (finishedIdx) => (this.followBar && this.followBar.nextAbTarget ? this.followBar.nextAbTarget(finishedIdx) : null),
       });
       this.player.attachSlider(slider);
 
+      this._lastActivityTs = Date.now();
+      this._activeTimer = setInterval(() => {
+        if (typeof document !== 'undefined' && document.hidden) return;
+        if (this.player && !this.player.playing && (Date.now() - (this._lastActivityTs || 0) < 60000)) {
+          this.player.timeSpentMs += 30000;
+        }
+      }, 30000);
       window.addEventListener('keydown', this._onKeydown);
       window.addEventListener('scroll', this._onScroll, { passive: true });
-      this._onPageHide = () => {
-        this._saveProgress();
+      this._onPageHide = (ev) => {
+        this._flushSave();
+        if (ev && ev.type === 'pagehide' && !window.__TAURI__ && this.bookId && global.fetch) {
+          try {
+            const headers = { 'Content-Type': 'application/json' };
+            const t = global.AiduAuth && AiduAuth.token && AiduAuth.token();
+            if (t) headers.Authorization = 'Bearer ' + t;
+            fetch('/api/invoke/reading_save', {
+              method: 'POST',
+              headers,
+              keepalive: true,
+              body: JSON.stringify({
+                state: {
+                  bookKey: this.bookId,
+                  chapter: this.chapterIndex,
+                  position_ms: this.player ? this.player.currentTimeMs : 0,
+                  bookmarks: this._bookmarksByChapter || {},
+                  verified: this._verifiedMap || {},
+                  time_spent_ms: this.player ? (this.player.timeSpentMs || 0) : 0,
+                },
+              }),
+            }).catch(() => {});
+          } catch (_) {}
+        }
         if (this.listenCtrl && this.listenCtrl.listening) this._playbackTick(Date.now());
       };
       window.addEventListener('pagehide', this._onPageHide);
@@ -915,7 +971,8 @@
 
     _jumpChapter(idx, play) {
       if (idx < 0 || idx >= this.bookpack.chapters.length || idx === this.chapterIndex) return;
-      this._saveProgress();
+      this._flushSave();
+      if (this.followBar && this.followBar.onSentenceChange) this.followBar.onSentenceChange();
       this.chapterIndex = idx;
       this._anchorIndex = -1;
       // P1-1: 连播/锁屏切章时记下"加载完从哪句开始播", 由 _loadChapter 消费
@@ -928,6 +985,8 @@
     /** M7 R17: 摘录面板跳转 —— 跨章先切章, 再定位到句 */
     async _jumpToHighlight(chapter, index) {
       if (chapter !== this.chapterIndex) {
+        this._flushSave();
+        if (this.followBar && this.followBar.onSentenceChange) this.followBar.onSentenceChange();
         this.chapterIndex = chapter;
         this._anchorIndex = index;
         this._pendingPlay = null;
@@ -983,7 +1042,9 @@
 
     _setAnchor(index, opts = {}) {
       const idx = Math.max(0, Math.min(this.sentences.length - 1, index));
+      const changed = this._anchorIndex !== idx;
       this._anchorIndex = idx;
+      if (changed && this.followBar && this.followBar.onSentenceChange) this.followBar.onSentenceChange();
       if (this.renderer) this.renderer.setCurrentSentence(idx);
       this._updateTopCount();
       if (this.silentCard && this.silentCard.isOpen()) this.silentCard.refresh();
@@ -1244,7 +1305,7 @@
       Object.assign(this._settings, patch, { updated_at: Date.now() });
       if ('vocab_hint' in patch) {
         this._learningSet = this._computeLearningSet();
-        this._loadChapter();
+        this._renderSentences();
       }
       // B (2026-08-11): pace/preset 走专用方法, 让跟读条可见性/跟读目标/预设档位全部
       // 同步 (只改 _settings + _applySettings 不会更新这些 UI, 会留下"逐句但跟读条不显示")。
@@ -1297,14 +1358,21 @@
         tokEl.classList.add('lookup-active');
         this._lookupActiveEl = tokEl;
       }
-      const idx = this.sentences.findIndex(s =>
-        s.original_text && s.original_text.toLowerCase().includes(word.toLowerCase()));
+      const blk = tokEl && tokEl.closest ? tokEl.closest('.atomic-block') : null;
+      let idx = blk && blk.dataset && blk.dataset.index != null ? Number(blk.dataset.index) : -1;
+      if (Number.isNaN(idx) || idx < 0 || idx >= this.sentences.length) {
+        idx = this.sentences.findIndex(s =>
+          s.original_text && s.original_text.toLowerCase().includes(word.toLowerCase()));
+      }
       const context = idx >= 0 ? this.sentences[idx].original_text : '';
       // V4 (2026-08-09): 来源定位 —— bookId 即 edition id; 记录章节与句下标供"跳到原文"
       const source = {
         editionId: this.bookId,
         chapterIndex: this.chapterIndex,
         sentenceIndex: idx >= 0 ? idx : null,
+        lang: (this.bookpack && this.bookpack.sourceLanguage)
+          || (global.AiduAuth && AiduAuth.primaryLang && AiduAuth.primaryLang())
+          || 'en',
       };
       this.dictPanel.show(word, profileId, context, source);
     }
@@ -1375,7 +1443,15 @@
 
     _scheduleSave() {
       clearTimeout(this._saveTimer);
-      this._saveTimer = setTimeout(() => this._saveProgress(), 800);
+      this._saveTimer = setTimeout(() => { this._saveTimer = null; this._saveProgress(); }, 800);
+    }
+
+    _flushSave() {
+      if (this._saveTimer) {
+        clearTimeout(this._saveTimer);
+        this._saveTimer = null;
+      }
+      this._saveProgress();
     }
 
     _saveProgress() {
@@ -1383,6 +1459,10 @@
     }
 
     cleanup() {
+      this._flushSave();
+      if (this._activeTimer) { clearInterval(this._activeTimer); this._activeTimer = null; }
+      if (this._resizeTimer) { clearTimeout(this._resizeTimer); this._resizeTimer = null; }
+      if (this._onResize) window.removeEventListener('resize', this._onResize);
       this._destroyed = true;
       this._generation++;
       this._chapterGen++;

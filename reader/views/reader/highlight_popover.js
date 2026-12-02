@@ -83,6 +83,7 @@
       head.className = 'hl-panel-head';
       const title = document.createElement('span');
       title.textContent = '摘录 (' + this.host.items.length + ')';
+      this._titleEl = title;
       const close = document.createElement('button');
       close.className = 'btn-small';
       close.textContent = '✕';
@@ -256,12 +257,18 @@
       del.textContent = '删除';
       del.onclick = (e) => {
         e.stopPropagation();
+        if (del.disabled) return;
+        del.disabled = true;
         this.host.deleteHighlight(h.id).then((r) => {
-          if (!r.ok) { AiduToast.show('删除失败: ' + r.error, 'error'); return; }
+          if (!r.ok) { del.disabled = false; AiduToast.show('删除失败: ' + r.error, 'error'); return; }
           this.host.items = this.host.items.filter((x) => x.id !== h.id);
+          if (this._titleEl) this._titleEl.textContent = '摘录 (' + this.host.items.length + ')';
           this.host.deps.onChanged && this.host.deps.onChanged();
           AiduToast.show('已删除摘录', 'info');
           this._fillList(list, panel, this._searchInput ? this._searchInput.value : '');
+        }).catch((err) => {
+          del.disabled = false;
+          AiduToast.show('删除失败: ' + ((err && err.message) || err), 'error');
         });
       };
       row.append(noteBtn, del);
@@ -283,13 +290,18 @@
       textarea.focus();
       save.onclick = (e) => {
         e.stopPropagation();
+        if (save.disabled) return;
+        save.disabled = true;
         const updated = { ...h, note: textarea.value.trim(), updated_at: Date.now() };
         this.host.saveHighlight(updated).then((r) => {
-          if (!r.ok) { AiduToast.show('备注保存失败: ' + r.error, 'error'); return; }
+          if (!r.ok) { save.disabled = false; AiduToast.show('备注保存失败: ' + r.error, 'error'); return; }
           const idx = this.host.items.findIndex((x) => x.id === h.id);
           if (idx >= 0) this.host.items[idx] = updated;
           AiduToast.show('备注已保存', 'success');
           onSaved && onSaved();
+        }).catch((err) => {
+          save.disabled = false;
+          AiduToast.show('备注保存失败: ' + ((err && err.message) || err), 'error');
         });
       };
       textarea.addEventListener('keydown', (e) => {

@@ -27,6 +27,13 @@
       this._panelMgr = global.AiduHighlightPanel ? new global.AiduHighlightPanel(this) : null;
       this._onMouseUp = (e) => this._onSelection(e);
       this._onMouseDown = (e) => this._onClickAway(e);
+      this._onTouchEnd = (e) => setTimeout(() => this._onSelection(e), 60);
+      this._onTouchStart = (e) => this._onClickAway(e);
+      this._selTimer = null;
+      this._onSelectionChange = () => {
+        if (this._selTimer) clearTimeout(this._selTimer);
+        this._selTimer = setTimeout(() => this._onSelection(), 200);
+      };
       this._onScroll = () => this._hideButton();
     }
 
@@ -89,13 +96,20 @@
     attach() {
       document.addEventListener('mouseup', this._onMouseUp);
       document.addEventListener('mousedown', this._onMouseDown);
+      document.addEventListener('touchend', this._onTouchEnd, { passive: true });
+      document.addEventListener('touchstart', this._onTouchStart, { passive: true });
+      document.addEventListener('selectionchange', this._onSelectionChange);
       document.addEventListener('scroll', this._onScroll, { passive: true });
       this._tagStore.load();
     }
 
     detach() {
+      if (this._selTimer) { clearTimeout(this._selTimer); this._selTimer = null; }
       document.removeEventListener('mouseup', this._onMouseUp);
       document.removeEventListener('mousedown', this._onMouseDown);
+      document.removeEventListener('touchend', this._onTouchEnd);
+      document.removeEventListener('touchstart', this._onTouchStart);
+      document.removeEventListener('selectionchange', this._onSelectionChange);
       document.removeEventListener('scroll', this._onScroll);
       this._hideButton();
       if (this._panelMgr) this._panelMgr.close();
@@ -159,6 +173,15 @@
         };
       }
       document.body.appendChild(bar);
+      const vw = window.innerWidth || 375;
+      const vh = window.innerHeight || 667;
+      const bw = bar.offsetWidth || 240;
+      const bh = bar.offsetHeight || 40;
+      const left = Math.max(8, Math.min(rect.left, vw - bw - 8));
+      let top = rect.bottom + 6;
+      if (top + bh > vh - 8) top = Math.max(8, rect.top - bh - 6);
+      bar.style.left = left + 'px';
+      bar.style.top = top + 'px';
       this._btn = bar;
     }
 
@@ -201,6 +224,9 @@
         const label = category === 'idiom' ? '已收进短语/俚语' : category === 'quote' ? '已收进金句' : category === 'grammar' ? '已记进语法' : '已保存笔记';
         AiduToast.show(label + '（学习中心可复习）', 'success');
         this._hideButton();
+      }).catch((e) => {
+        this._hideButton();
+        AiduToast.show('保存失败: ' + ((e && e.message) || e), 'error');
       });
     }
 
@@ -218,19 +244,33 @@
       btn.disabled = true;
       btn.textContent = '分析中…';
       const lang = this._lang();
-      const card = await global.AiduHighlightAI.analyze(this.deps, lang, block, text);
-      btn.disabled = false;
-      if (global.AiduIcons) global.AiduIcons.setButton(btn, 'sparkle', 'AI 精析', { size: 14 });
-      else btn.textContent = '✨ AI 精析';
-      if (!card) return;
-      const h = global.AiduHighlightAI.buildCard(this.deps, lang, block, text, card, currentUser());
-      const save = await this.saveHighlight(h);
-      if (!save.ok) { AiduToast.show('保存失败: ' + save.error, 'error'); return; }
-      this.items.push(h);
-      this._markBlock(block, h);
-      this.deps.onChanged && this.deps.onChanged();
-      this._hideButton();
-      AiduToast.show('AI 已精析并存入学习中心', 'success');
+      const snap = {
+        bookKey: this.deps.bookKey(),
+        chapter: this.deps.getChapterIndex(),
+        sentenceIndex: parseInt(block.dataset.index, 10) || 0,
+        contextSentence: (block.textContent || '').trim().slice(0, 1000),
+        bookTitle: this.deps.getBookTitle ? (this.deps.getBookTitle() || '') : '',
+      };
+      try {
+        const card = await global.AiduHighlightAI.analyze(this.deps, lang, block, text);
+        if (!card) return;
+        const h = global.AiduHighlightAI.buildCard(this.deps, lang, block, text, card, currentUser(), snap);
+        const save = await this.saveHighlight(h);
+        if (!save.ok) { AiduToast.show('保存失败: ' + save.error, 'error'); return; }
+        this.items.push(h);
+        if (snap.chapter === this.deps.getChapterIndex() && snap.bookKey === this.deps.bookKey()) {
+          this._markBlock(block, h);
+        }
+        this.deps.onChanged && this.deps.onChanged();
+        this._hideButton();
+        AiduToast.show('AI 已精析并存入学习中心', 'success');
+      } catch (e) {
+        AiduToast.show('AI 精析失败: ' + ((e && e.message) || e), 'error');
+      } finally {
+        btn.disabled = false;
+        if (global.AiduIcons) global.AiduIcons.setButton(btn, 'sparkle', 'AI 精析', { size: 14 });
+        else btn.textContent = '✨ AI 精析';
+      }
     }
 
     _markBlock(block, h) {

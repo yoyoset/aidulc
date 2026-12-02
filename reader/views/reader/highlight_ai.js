@@ -29,14 +29,15 @@
   }
 
   /** card → highlight 记录 (与 _save() 的字段保持同一套快照语义) */
-  function buildCard(deps, lang, block, text, card, userId) {
+  function buildCard(deps, lang, block, text, card, userId, snap) {
     const now = Date.now();
+    const s = snap || {};
     return {
       id: 'hl-' + now + '-' + Math.random().toString(36).slice(2, 6),
       user_id: userId,
-      book_key: deps.bookKey(),
-      chapter: deps.getChapterIndex(),
-      sentence_index: parseInt(block.dataset.index, 10) || 0,
+      book_key: s.bookKey != null ? s.bookKey : deps.bookKey(),
+      chapter: s.chapter != null ? s.chapter : deps.getChapterIndex(),
+      sentence_index: s.sentenceIndex != null ? s.sentenceIndex : (parseInt(block.dataset.index, 10) || 0),
       selected_text: String(text || '').slice(0, 500),
       note: '',
       start_seg: null,
@@ -44,10 +45,10 @@
       kind: '',
       lang: lang,
       category: (card && card.category) || 'idiom',
-      context_sentence: (block.textContent || '').trim().slice(0, 1000),
+      context_sentence: s.contextSentence != null ? s.contextSentence : (block.textContent || '').trim().slice(0, 1000),
       translation: (card && card.translation) || '',
       explanation: (card && card.explanation) || '',
-      book_title: deps.getBookTitle ? (deps.getBookTitle() || '') : '',
+      book_title: s.bookTitle != null ? s.bookTitle : (deps.getBookTitle ? (deps.getBookTitle() || '') : ''),
       srs_stage: 'none',
       next_review: null,
       created_at: now,

@@ -16,6 +16,13 @@
       this.el = null;
       this.onClose = null;
       this.onVocabAdded = null;
+      this._lookupGen = 0;
+    }
+
+    _lang() {
+      return (this._source && this._source.lang)
+        || (global.AiduAuth && AiduAuth.primaryLang && AiduAuth.primaryLang())
+        || 'en';
     }
 
     show(word, profileId, context, source) {
@@ -47,7 +54,7 @@
       if (!word || !global.AiduWordsService || !AiduWordsService.add) return;
       const lemma = String(word).trim().toLowerCase();
       if (!lemma) return;
-      const lang = (global.AiduAuth && AiduAuth.primaryLang && AiduAuth.primaryLang()) || 'en';
+      const lang = this._lang();
       AiduWordsService.add({
         lang,
         lemma,
@@ -119,7 +126,7 @@
 
     _trackEvent(type) {
       if (!this._word) return;
-      const lang = (global.AiduAuth && AiduAuth.primaryLang && AiduAuth.primaryLang()) || 'en';
+      const lang = this._lang();
       const src = this._source || {};
       const ev = {
         lang: lang,
@@ -149,18 +156,24 @@
     }
 
     _speakAndTrack(word) {
+      const lang = this._lang();
       const u = new SpeechSynthesisUtterance(word);
-      u.lang = 'en-US';
-      u.onerror = () => AiduToast.show('发音失败: 系统可能没有安装英文语音包', 'error');
+      u.lang = lang === 'en' ? 'en-US' : lang;
+      u.onerror = () => AiduToast.show('发音失败: 系统可能没有安装对应语音包', 'error');
       speechSynthesis.speak(u);
       this._trackEvent('audio_play');
     }
 
     _lookup() {
+      const gen = ++this._lookupGen;
       this._setLoading(this._word);
       AiduDictionaryService.lookup(this._word, this._profileId, this._context).then((res) => {
+        if (gen !== this._lookupGen) return;
         if (!res.ok) { this._setError(res.error, res.error_code); return; }
         this._render(res.data);
+      }).catch((e) => {
+        if (gen !== this._lookupGen) return;
+        this._setError((e && e.message) || '查词失败，请检查网络');
       });
     }
 
@@ -329,10 +342,15 @@
         go.className = 'btn-small';
         go.textContent = '确认发送';
         go.onclick = () => {
+          const gen = this._lookupGen;
           this._setStatusView(this._word, '在线查词中…');
           AiduDictionaryService.lookupOnline(this._word, this._context).then((r) => {
+            if (gen !== this._lookupGen) return;
             if (!r.ok) { this._setOnlineError(r.error); return; }
             this._render({ word: this._word, pos: r.data[0], phonetic: r.data[1], meanings: r.data[2], examples: r.data[3], example_zh: r.data[4], usage: r.data[5], phrases: r.data[6], source: 'online' });
+          }).catch((e) => {
+            if (gen !== this._lookupGen) return;
+            this._setOnlineError((e && e.message) || '在线查词失败');
           });
         };
         if (before) before.remove();
@@ -381,9 +399,11 @@
     }
 
     _handleEnrich(btn, label) {
+      const gen = this._lookupGen;
       btn.disabled = true;
       btn.textContent = '生成中…';
       AiduDictionaryService.lookup(this._word, this._profileId, this._context, true).then((res) => {
+        if (gen !== this._lookupGen) return;
         if (!res.ok) {
           btn.disabled = false;
           btn.textContent = label;
@@ -391,6 +411,11 @@
           return;
         }
         this._render(res.data);
+      }).catch((e) => {
+        if (gen !== this._lookupGen) return;
+        btn.disabled = false;
+        btn.textContent = label;
+        AiduToast.show((e && e.message) || '生成失败', 'error');
       });
     }
 
@@ -405,19 +430,34 @@
           return;
         }
         btn.textContent = '✓ 已存入我的词典';
+      }).catch((e) => {
+        btn.disabled = false;
+        btn.textContent = '存入我的词典';
+        AiduToast.show((e && e.message) || '存入失败', 'error');
       });
     }
 
     _handleAddVocab(btn, d) {
+      const prevLabel = btn.textContent || '+ 加入生词本';
+      btn.disabled = true;
+      btn.textContent = '加入中…';
       AiduDictionaryService.addToVocab(d.word, this._profileId, this._context, this._source).then((r) => {
-        if (!r.ok) { btn.textContent = '加入失败: ' + r.error; return; }
+        if (!r.ok) {
+          btn.disabled = false;
+          btn.textContent = prevLabel;
+          AiduToast.show('加入失败: ' + (r.error || ''), 'error');
+          return;
+        }
         btn.textContent = '✓ 已加入生词本';
-        btn.disabled = true;
         this.onVocabAdded && this.onVocabAdded(d.word);
         AiduDictionaryService.ttsCacheWord(d.word).catch(() => {});
         if (r.data && r.data.common_word) {
           AiduToast.show('「' + d.word + '」是很常见的词, 确认要背它吗?', 'info');
         }
+      }).catch((e) => {
+        btn.disabled = false;
+        btn.textContent = prevLabel;
+        AiduToast.show('加入失败: ' + ((e && e.message) || e), 'error');
       });
     }
   }

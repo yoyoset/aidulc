@@ -227,24 +227,60 @@
 
     _playCompare() {
       if (!this._recUrl) return;
+      if (this._comparing) {
+        this._stopCompare();
+        return;
+      }
+      this._comparing = true;
+      const token = (this._cmpToken = (this._cmpToken || 0) + 1);
+      if (this._recAudio) {
+        try { this._recAudio.pause(); } catch (_) { /* 忽略 */ }
+        this._recAudio = null;
+      }
+      if (this._cmpBtn) this._cmpBtn.textContent = '停止';
+      const finish = () => {
+        if (token === this._cmpToken) {
+          this._comparing = false;
+          if (this._cmpBtn) this._cmpBtn.textContent = '对比';
+        }
+      };
       const playMine = () => {
-        if (!this._recUrl) return;
+        if (token !== this._cmpToken || !this._recUrl) { finish(); return; }
         this._recAudio = new Audio(this._recUrl);
-        this._recAudio.play().catch(() => {});
+        this._recAudio.onended = finish;
+        this._recAudio.onerror = finish;
+        this._recAudio.play().catch(finish);
       };
       if (this.deps.onPlayOriginal) {
-        Promise.resolve(this.deps.onPlayOriginal()).then(() => setTimeout(playMine, 400)).catch(playMine);
+        Promise.resolve(this.deps.onPlayOriginal()).then((ok) => {
+          if (token !== this._cmpToken || ok === false) { finish(); return; }
+          this._cmpTimer = setTimeout(playMine, 300);
+        }).catch(finish);
       } else {
         playMine();
       }
     }
 
+    _stopCompare() {
+      this._cmpToken = (this._cmpToken || 0) + 1;
+      this._comparing = false;
+      if (this._cmpTimer) { clearTimeout(this._cmpTimer); this._cmpTimer = null; }
+      if (this._recAudio) {
+        try { this._recAudio.pause(); } catch (_) { /* 忽略 */ }
+        this._recAudio = null;
+      }
+      if (this._cmpBtn) this._cmpBtn.textContent = '对比';
+      if (this.deps.onStopOriginal) this.deps.onStopOriginal();
+    }
+
     onSentenceChange() {
+      this._stopCompare();
       this._stopRecording();
       this._revokeRecording();
     }
 
     cleanup() {
+      this._stopCompare();
       this._stopRecording();
       this._stopStreamTracks();
       this._revokeRecording();

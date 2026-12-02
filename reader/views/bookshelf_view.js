@@ -124,7 +124,8 @@
             this._query.lang = code;
             this._lang = code;
             this._syncUrl();
-            this.render(this._container);
+            Array.from(bar.children).forEach((x) => x.classList.toggle('active', x === b));
+            this._renderList();
           };
           bar.appendChild(b);
         });
@@ -303,7 +304,13 @@
         detail.onclick = (e) => { e.stopPropagation(); this._detail(book); };
         card.appendChild(detail);
       }
-      card.onclick = () => this._open(book);
+      card.onclick = () => {
+        if (this._offlineMode && !this._offline.has(book.id)) {
+          if (global.AiduToast) AiduToast.show('当前离线，请先在联网时下载本书', 'info');
+          return;
+        }
+        this._open(book);
+      };
       card.setAttribute('role', 'button');
       card.tabIndex = 0;
       card.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this._open(book); } };
@@ -435,9 +442,10 @@
         };
         row.appendChild(free);
       } else {
-        const dl = el('button', 'btn-small', '离线下载');
-        dl.title = '整本缓存到本机, 断网也能读';
-        dl.onclick = (e) => { e.stopPropagation(); this._download(book, eb); };
+        const dl = el('button', 'btn-small', this._offlineMode ? '离线不可下载' : '离线下载');
+        dl.title = this._offlineMode ? '当前离线，无法下载新书' : '整本缓存到本机, 断网也能读';
+        dl.disabled = !!this._offlineMode;
+        dl.onclick = (e) => { e.stopPropagation(); this._download(book, eb, dl); };
         row.appendChild(dl);
         if (book.pack_size_bytes) row.appendChild(el('span', 'book-offline-size', this._mb(book.pack_size_bytes)));
       }
@@ -476,8 +484,12 @@
         .catch(() => openWith(book));
     }
 
-    async _download(book, audio) {
+    async _download(book, audio, btn) {
       if (!global.AiduOffline) return;
+      if (!this._downloading) this._downloading = new Set();
+      if (this._downloading.has(book.id)) return;
+      this._downloading.add(book.id);
+      if (btn) { btn.disabled = true; btn.textContent = '下载中…'; }
       AiduToast.show('开始下载《' + (book.title || book.id) + '》…', 'info');
       try {
         const r = await AiduOffline.downloadBook(book.id, { audio: audio });
@@ -486,7 +498,10 @@
         else AiduToast.show('部分文件下载失败 (' + (r.failed || []).length + ' 个), 可稍后补全', 'error');
         this._renderList();
       } catch (e) {
+        if (btn) { btn.disabled = false; btn.textContent = '离线下载'; }
         AiduToast.show('离线下载失败: ' + (e && e.message ? e.message : e), 'error');
+      } finally {
+        this._downloading.delete(book.id);
       }
     }
 

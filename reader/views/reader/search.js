@@ -17,6 +17,8 @@
     constructor(deps) {
       this.deps = deps;
       this._searchIndex = new SearchIndex();
+      this._hits = [];
+      this._cursor = 0;
     }
 
     /** 全书索引 (一次构建; bookpack.chapters[*].sentences 元信息就够) */
@@ -28,18 +30,29 @@
       if (!query) return;
       // G3: 用全书索引 (跨章节搜索), 不线性扫当前章
       const hits = this._searchIndex.search(query);
+      this._hits = hits;
+      this._cursor = 0;
       if (!hits.length) {
         this.deps.setStatus(`未找到: ${query}`);
         return;
       }
-      const first = hits[0];
-      if (first.chapter !== this.deps.getChapterIndex()) {
-        // 命中在其它章节 → 切章; 章节内容异步按需拉取, 必须等渲染完再定位
-        await this.deps.loadChapter(first.chapter);
-      }
-      await this.deps.setSentenceVisible(first.index);
-      this.deps.setStatus(`找到 ${hits.length} 处: ${first.text.slice(0, 60)}…`);
+      await this.goTo(0);
     }
+
+    async goTo(idx) {
+      if (!this._hits.length) return;
+      const n = this._hits.length;
+      this._cursor = ((idx % n) + n) % n;
+      const hit = this._hits[this._cursor];
+      if (hit.chapter !== this.deps.getChapterIndex()) {
+        await this.deps.loadChapter(hit.chapter);
+      }
+      await this.deps.setSentenceVisible(hit.index);
+      this.deps.setStatus(`找到 ${n} 处 (${this._cursor + 1}/${n}): ${hit.text.slice(0, 60)}…`);
+    }
+
+    next() { return this.goTo(this._cursor + 1); }
+    prev() { return this.goTo(this._cursor - 1); }
   }
 
   global.ReaderSearch = ReaderSearch;

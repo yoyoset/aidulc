@@ -10,13 +10,13 @@
   class ChapterLoader {
     constructor() {
       this._chapterGen = 0;
-      this._loadingChapter = null; // 防重入: 同章加载中跳过
+      this._loadingKey = null; // 防重入: 同书同章加载中跳过
     }
 
     /** 自增计数 (切章/离开时调用), 使 in-flight 的 load 结果作废 */
     invalidate() {
       this._chapterGen++;
-      this._loadingChapter = null;
+      this._loadingKey = null;
     }
 
     /**
@@ -26,16 +26,21 @@
      * @returns {Promise<{ok:boolean, data?:object, error?:string}>}
      */
     async load(bookId, chapterIndex) {
-      // 修复: 防重入 (同章加载中跳过 — 无限循环防护)
-      if (this._loadingChapter === chapterIndex) return null;
-      this._loadingChapter = chapterIndex;
+      const key = bookId + ':' + chapterIndex;
+      if (this._loadingKey === key) return null;
+      this._loadingKey = key;
       this._chapterGen++;
       const gen = this._chapterGen;
-
-      const res = await AiduLibraryService.loadBookpackChapter(bookId, chapterIndex);
-      if (gen !== this._chapterGen) return null; // 加载期间又切了章, 丢弃这次结果
-      this._loadingChapter = null;
-      return res;
+      try {
+        const res = await AiduLibraryService.loadBookpackChapter(bookId, chapterIndex);
+        if (gen !== this._chapterGen) return null; // 加载期间又切了章, 丢弃这次结果
+        return res;
+      } catch (e) {
+        if (gen !== this._chapterGen) return null;
+        return { ok: false, error: (e && e.message) || String(e) };
+      } finally {
+        if (gen === this._chapterGen) this._loadingKey = null;
+      }
     }
   }
 

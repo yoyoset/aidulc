@@ -114,6 +114,7 @@
 
     trackShadow(index) {
       const v = this.view;
+      if (!v._shadowDone) v._shadowDone = new Set();
       v._shadowDone.add(index);
       const c = v.renderer && v.renderer._blockCache.get(index);
       if (c && c.block) c.block.classList.add('shadowed');

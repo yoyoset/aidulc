@@ -37,10 +37,19 @@
       const s = this.deps.settings || {};
       const el = this.el;
 
+      const head = document.createElement('div');
+      head.className = 'rd-settings-head';
       const title = document.createElement('div');
       title.className = 'rd-settings-title';
       title.textContent = '页面设置';
-      el.appendChild(title);
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'btn-small rd-settings-close';
+      closeBtn.textContent = '×';
+      closeBtn.setAttribute('aria-label', '关闭页面设置');
+      closeBtn.onclick = () => this.close();
+      head.append(title, closeBtn);
+      el.appendChild(head);
 
       // 字号 四档 Aa
       const fs = this._row('字号', 'Aa', FONT_SIZES, indexOf(FONT_SIZES, s.font_size), (v) => this.deps.onPatch({ font_size: v }));
@@ -229,6 +238,14 @@
     /** 打开前由宿主更新当前设置快照 (render 早于 open, 构造时的 settings 可能为空) */
     setSettings(settings) {
       this.deps.settings = settings;
+    }
+
+    setPace(pace) {
+      if (this.deps.settings) this.deps.settings.pace = pace;
+      if (this.isOpen()) {
+        this.el.innerHTML = '';
+        this._build();
+      }
     }
 
     open() {

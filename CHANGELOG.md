@@ -6,6 +6,26 @@
 
 ## [Unreleased]
 
+### 视觉与交互打磨: 品牌 Logo 重绘 + 统一矢量图标 + 悬停与手机触控反馈 (2026-12-02)
+
+- **品牌 Logo 与统一矢量图标库**：
+  - 重绘 `reader/assets/icon.svg`（暖陶土渐变底 + 翻开精装书页 + 书签缎带 + 生词高亮条与听读声波纹），`shell_view.js` 同步接入同源矢量 Logo。
+  - 新增 `reader/components/icons.js`（`AiduIcons`，24×24 线性描边 + 纸感填充，`currentColor` 自动适配浅/深色与 5 套色系），替换阅读器顶栏、手机工具条（先答后核/静默正文/对照台/书签/笔记/放大镜/统计）、模式胶囊（精读/跟读/听书）、句下微条、悬浮听书胶囊、夜间听书、录音跟读、AI 精析、词典发音与背词快捷按钮中的零散系统 Emoji。
+- **桌面悬停落差与手机触控落点**：
+  - `tokens.css` 补齐 `--rd-state-hover` / `--rd-state-pressed` 并提亮明暗两态悬停/按压对比度，修复 `reader.css` 此前引用未定义变量的静默悬停问题。
+  - 顶栏章名改为带目录图标与可旋转下拉箭头的胶囊按钮；手机端增加左侧 3px 主题色竖标与边框落点；章节列表项与正文句子块（`.atomic-block`）在桌面悬停及手机按压时均提供左竖标 + 底色反馈，手机端句块常驻 2px 轻竖标与分隔线以明确可点区域。
+
+### 修复与重构: APK 音频/听书封面修复 + 手机端交互与模块化 + 听歌式背词 (2026-12-02)
+
+- **P0 修复**:
+  - Android WebView 音频鉴权：`MainActivity` 补充 `CookieManager.flush()`；`player.js` 在 `<audio>` 报 `error` 时自动用带 `Bearer` 的 `fetch` 转 `Blob URL` 兜底续播，并精确映射 `MediaError.code`。
+  - 听书封面显示：修正 `coverUrl()` 误读 `bookpack.cover` 改为读取 `cover_file`；`night_listen_view.js` 补 `onerror` Bearer-Blob 回退及圆形唱片旋转样式。
+- **P1 交互重构 & P2 模块化**:
+  - 移除阅读器顶栏三胶囊，新增单实例复用的句下操作微条 `views/reader/sentence_action_bar.js`（朗读/跟读/译解说/书签，8px 滑动防误触），左下角 `GlobalStopButton` 升级为「播放 + 🎧 听书」双按键胶囊。
+  - 从 `reader_view.js`（1558 行 → 1335 行）拆出 `follow_controller.js` 与 `listen_controller.js`。
+- **查词提权 & 听歌式背词**:
+  - `dictionary_panel.js` 查词自动静默入池提权；`word_sort_core.js` 新增 `recommendScore`（今日查过 `+2000`）与 `buildDailyStream`（每日 20 词流式推荐）；`word_runner_view.js` 新增 `❤️ 重点记` 与 `👎 太熟了` 单手快捷操作。
+
 ### 新增: Aidulc 2.1 — 纯词库点击排序 + 备料中心 (schema v43, 2026-12-01)
 
 按 `docs/01`～`docs/07` 的 v2.1.4 设计包迭代。逐 WP 落实状态见

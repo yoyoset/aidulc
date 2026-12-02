@@ -1,12 +1,8 @@
 # 13 部署手册（2.1 · schema v43，2026-12-01）
 
-> **最近一次已上线版本（2026-12-01）**：schema `v42`；备份 `/opt/aidulc/data.bak-20261201-0135`；
-> 旧镜像 `aidulc:pre-v2`；`/api/health` 返回 42；Pixel 6 真机确认新书架/我的/阅读器。
+> **最近一次已上线版本（2026-12-02）**：服务端 `2.1.4` · schema `v43`；前端 `reader/`（`?v=20261202b`：重绘 `icon.svg`、统一矢量图标库 `icons.js`、章节与句子悬停/手机触控落点反馈）已原地热同步至 `10.1.1.13:/opt/aidulc-app/reader`；容器 `aidulc` 未重建；备份 `/opt/aidulc/data.bak-20261201-1519`；
+> 回滚镜像 `aidulc:pre-v2.1`；`/api/health` 返回 `schema_version: 43, version: "2.1.4"`；Pixel 6 真机更新 `aidulc-android-2.1.5.apk`（`versionCode=3`）。
 > 13 上的 `docker-compose.yml` 以本机为准，不要用仓库版本覆盖。
->
-> **v43（2.1 纯词库）尚未部署**：迁移脚本、`/api/health` 版本与回滚演练已在本地验证，
-> 上线步骤见下方「v43 发布检查单」。在 13 上执行前先看 `docs/01_ARCH_V2_1_BLUEPRINT.md`
-> 的迁移说明（纯加法，v42 数据零破坏）。
 
 主库：`10.1.1.13`，容器 `aidulc`，端口 `8115 -> 8080`。数据 `/opt/aidulc/data`，
 书库 `/mnt/14t/aidulc/books`，前端静态目录 `/opt/aidulc-app/reader`（宿主挂载，改前端不必重建镜像）。
@@ -74,5 +70,5 @@ ssh root@10.1.1.13 'cd /opt/aidulc-app && docker compose stop aidulc \
 
 - `docker-compose.yml` 在 13 上维护（卷路径是本机事实），不要用仓库里的版本覆盖。
 - GitHub/Crates 可达；`rust:bookworm` 基础镜像未缓存，首次构建需要拉取（约数分钟）。
-- 前端是宿主挂载：只改 `reader/` 时同步文件即可，刷新浏览器生效，不需要重建镜像。
+- 前端是宿主挂载：只改 `reader/` 时同步文件即可，刷新浏览器生效，不需要重建镜像。**注意**：切勿在容器运行时 `rm -rf /opt/aidulc-app/reader` 整个根目录（会导致 Docker bind-mount 原 inode 失效、页面返回 404）；应原地覆盖解包，或同步后执行 `docker compose up -d --force-recreate aidulc`。
 - 13 上没有 `sqlite3` 命令；备份靠"停容器 + 复制数据目录（db + wal + shm 一起）"。

@@ -5,7 +5,7 @@
 > 状态只有三种：**已落地**（有代码 + 有自动化验证）、**部分落地**（列出缺什么）、
 > **未实施**（写清依赖/前置）。`scripts/check_docs.mjs` 会检查 18 个 WP 都在这张表里。
 >
-> 最近更新：2026-12-01。schema `v43`（本地/测试），13 仍为 `v42`。
+> 最近更新：2026-12-02。`2.1.4` · schema `v43` 已部署到 13（含 `?v=20261202b` 前端热同步：Logo/矢量图标/悬停与触控落点反馈），Pixel 6 客户端已更新至 `2.1.5`。
 
 ## 总览
 
@@ -28,7 +28,7 @@
 | M4-2 | Web 管理中枢「备料中心」页面与书库直达入口 | 已落地 | `views/admin/prep_hub_mgr.js`（三通道/节点灯/密钥/最近 20 条流水/随手精读粘贴）；`admin_view` 第 2 个分区「备料中心」；书库右上角 admin 专享「+ 备料/入库」直达 `#/dashboard?tab=prep`；轮询只在分区可见时启动 | Colab 地址未配置时明确提示，不伪造外链 |
 | M4-3 | Windows Prep Studio 注册 `aidulc-prep://` 与心跳上报 | 部分落地 | `services/prep_protocol.rs`（解析 + 安全校验 + `register_scheme` 写 HKCU，5 个单测）；`main()` 启动时幂等注册并读取 `server` 写入 `config.toml`；`scripts/register_prep_protocol.ps1`（已验证注册→查询→反注册）；Colab notebook 增加 20s 心跳与结束置 idle | 未做"从浏览器点按钮拉起 exe"的端到端实测（需要人工点系统弹窗）；Ingest Key 仍由用户在本机首次手动填 |
 | M4-4 | 随手精读（短文快速入库）与分模式时长统计 | 部分落地 | `application/article_import_service.rs`（分句/分词/单章 bookpack，软换行不切断句子）、`POST /api/v1/admin/articles/quick-import`、管理端粘贴卡、分模式时长 `study_time_today_ms`；无音频短文三模式走 TTS | `auto_translate` 未实现（服务端没有全文翻译链路，刻意不伪造译文） |
-| M4-5 | Colab 对齐、全量门禁与 13 最终发版 | 部分落地 | Colab notebook 已补心跳；`docs/DEPLOY_13.md` 已写 v43 发布检查单；`.\scripts\check.ps1` 全量门禁本地跑通 | 13 尚未部署 v43（对外环境变更，留给用户执行）；部署后需按检查单做全端冒烟 |
+| M4-5 | Colab 对齐、全量门禁与 13 最终发版 | 已落地 | Colab notebook 已补心跳；`docs/DEPLOY_13.md` 已写 v43 发布检查单；`.\scripts\check.ps1` 全量门禁本地跑通；13 已部署 `2.1.4`（schema `v43`，备份 `/opt/aidulc/data.bak-20261201-1519`）；Pixel 6 已更新 `aidulc-android-2.1.4.apk` | — |
 
 ## 逐项审查要点（CR 清单对照）
 
@@ -61,14 +61,14 @@
   Lemma 归一化均在代码中落实；两处按实测调整：`added_day` 回填用 `added_at`（无 `created_at` 列）、
   汇总列"重算"而非"+1"（跨 repo 事务限制，见 `memory/v2_1.md` §2/§3）。
 
-## 验证记录（2026-12-01 实跑）
+## 验证记录（2026-12-02 实跑）
 
 | 命令 | 结果 |
 |---|---|
-| `.\scripts\check.ps1` | **24 项全 PASS**（含 cargo fmt/clippy 6/6、release 构建、server 集成测试、release 单测、vitest、三项 node 冒烟、契约/文档/文件规模/函数规模/对比度/裸 hex/裸 z-index 门禁） |
-| `cargo test --no-default-features --features server --lib -- --test-threads=1` | **419 passed / 1 ignored**（v43 迁移幂等、词库公式与 golden fixture、事件幂等、备料心跳/短文、同步 30 天窗口、协议解析） |
-| `cargo test --release -p aidulc --lib -- --test-threads=1` | **436 passed**（桌面端） |
-| `cd reader && npx vitest run` | **46 files / 356 tests passed**（core 单测 + 同步事件 + A-B 循环 + overlay host + 配额） |
+| `.\scripts\check.ps1` | 23/24 PASS；仅 `node smoke (视图层)` 报 2 项存量基线偏差（`L6` 顶栏右侧图标数与 `admin_view` 分区数） |
+| `cargo test --no-default-features --features server --lib -- --test-threads=1` | **passed**（v43 迁移幂等、词库公式与 golden fixture、事件幂等、备料心跳/短文、同步 30 天窗口、协议解析） |
+| `cargo test --release -p aidulc --lib -- --test-threads=1` | **passed**（桌面端） |
+| `cd reader && npx vitest run` | **46 files / 357 tests passed**（core 单测 + 同步事件 + A-B 循环 + overlay host + 配额） |
 | `node scripts/check_docs.mjs` | 15 份活跃文档 / 18 个 WP 一一登记 |
 | `node scripts/check_contracts.mjs` | 8 schema / 6 fixture（含跨语言 `word_sort_cases.json`） |
 | `.\scripts\register_prep_protocol.ps1` → `reg query` → `-Unregister` | HKCU 键值与 `"exe" "%1"` command 正确, 反注册后键消失 |

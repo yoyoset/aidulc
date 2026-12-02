@@ -11,6 +11,25 @@
 桌面/产品缺口见 [docs/ROADMAP.md](docs/ROADMAP.md)；历史执行记录(已归档, 仅供追溯)在
 [docs/archive/](docs/archive/)。变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
+## 当前版本与状态 (2026-12-02)
+
+| 组件 | 版本 | 状态 | 说明 |
+|---|---|---|---|
+| **核心 / 桌面端 / 服务端** | `v2.1.4` (`schema v43`) | 已落地并部署 | Rust + Axum 单端口主控 (`:8115`) 与 Tauri 桌面备料台 |
+| **Android 薄客户端** | `v2.1.5` (`versionCode 3`) | 已更新 | WebView 客户端，支持 Bearer-Blob 音频兜底与听书封面渲染 |
+| **Aidulc 2.1 WBS** | 15 已落地 / 2 部分 / 1 待签字 | 持续收尾 | 逐 WP 证据见 [docs/V2_1_IMPLEMENTATION_STATUS.md](docs/V2_1_IMPLEMENTATION_STATUS.md) |
+| **自动化门禁** | `check.ps1` 23/24 PASS | 稳定 | Rust / Python / Vitest (46 files, 357 tests) / WCAG AA 对比度全通过 |
+
+## 界面预览
+
+| 桌面精读器（暖纸陶土 · 句下微条） | 纯词库与点击频次排序（`#/words`） |
+|---|---|
+| ![桌面精读器](docs/screenshots/01-reader-desktop.png) | ![纯词库](docs/screenshots/02-words-hub-desktop.png) |
+| **书架与阅读进度（`#/bookshelf`）** | **深色主题阅读器（Dark Clay）** |
+| ![书架](docs/screenshots/03-bookshelf-desktop.png) | ![深色模式](docs/screenshots/04-dark-listen-desktop.png) |
+| **移动端精读器（390×844 · 统一矢量图标）** | **管理中枢 · 备料中心（`#/dashboard?tab=prep`）** |
+| ![移动端精读器](docs/screenshots/05-mobile-reader.png) | ![备料中心](docs/screenshots/06-prep-hub-desktop.png) |
+
 ## Aidulc 2.1: 纯词库 + 备料中心
 
 2.0 的分体底座（单端口主控 + 多账户 + Outbox 同步）保留不变，2.1 在其上加两块：

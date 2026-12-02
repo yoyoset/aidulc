@@ -175,5 +175,5 @@
 (纯词库/备料中心)的决策与实测坑,`docs/BASELINE.md` 是 `v0.1.0-working-3books` tag 时的
 非回归基准。2.1 当前状态与证据看 `docs/V2_EXECUTION_LOG.md` 与
 `docs/V2_1_IMPLEMENTATION_STATUS.md`,部署/回滚看 `docs/DEPLOY_13.md`;
-当前 schema `v43`(本地/测试已验证),13 上仍是 `v42`,v43 未部署。
+当前 schema `v43`（本地/测试及 13 主库已部署 `2.1.4`）。
 改动前后如果涉及这些领域,先读一遍。

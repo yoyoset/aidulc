@@ -27,6 +27,8 @@
     constructor(opts) {
       this.onFilter = (opts && opts.onFilter) || null;
       this.onBook = (opts && opts.onBook) || null;
+      this.onSelectWord = (opts && opts.onSelectWord) || null;
+      this.onRetry = (opts && opts.onRetry) || null;
       this._expanded = false;
       this._stats = null;
       this._root = null;
@@ -44,11 +46,25 @@
         this._root = box;
         return;
       }
+      if (s.error) {
+        const err = el('div', 'words-stats-err');
+        err.appendChild(el('span', 'settings-hint', '统计暂不可用 '));
+        if (this.onRetry) {
+          const btn = el('button', 'btn-small', '重试');
+          btn.type = 'button';
+          btn.onclick = () => this.onRetry();
+          err.appendChild(btn);
+        }
+        box.appendChild(err);
+        if (box.parentNode !== container) container.appendChild(box);
+        this._root = box;
+        return;
+      }
       const row = el('div', 'words-kpi-row');
       row.appendChild(kpi('词库总数', s.total_words || 0, 'all', this.onFilter));
       row.appendChild(kpi('今日新加', s.added_today || 0, 'today', this.onFilter));
       row.appendChild(kpi('今日点击', s.clicks_today || 0, null, null));
-      row.appendChild(kpi('待复习', s.due_count || 0, 'stubborn', this.onFilter));
+      row.appendChild(kpi('待复习', s.due_count || 0, 'due', this.onFilter));
       box.appendChild(row);
 
       const more = el('button', 'btn-small words-stats-toggle', this._expanded ? '收起统计' : '展开统计详情');
@@ -92,6 +108,7 @@
           row.type = 'button';
           row.appendChild(el('span', 'words-top-lemma', w.lemma));
           row.appendChild(el('span', 'words-top-count', '点 ' + (w.click_count || 0) + ' 次'));
+          if (this.onSelectWord) row.onclick = () => this.onSelectWord(w);
           list.appendChild(row);
         });
         wrap.appendChild(list);

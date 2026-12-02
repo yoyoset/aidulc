@@ -20,6 +20,7 @@
     ['all', '全部'],
     ['current_book', '当前在读书'],
     ['today', '今日新加'],
+    ['due', '待复习'],
     ['stubborn', '顽固词'],
   ];
 
@@ -44,6 +45,7 @@
         bookKey: '',
         q: '',
         tab: 'words',
+        limit: 200,
         items: [],
         total: 0,
         currentBook: '',
@@ -56,7 +58,9 @@
       this._container = null;
       this._stats = null;
       this._drawer = null;
+      this._drawerToken = 0;
       this._runner = null;
+      this._runnerHost = null;
     }
 
     render(container) {
@@ -65,6 +69,13 @@
       container.innerHTML = '';
       const wrap = el('div', 'words-view');
       this._wrap = wrap;
+      this._headerHost = el('div', 'words-header-host');
+      this._statsHost = el('div', 'words-stats-host');
+      this._bannerHost = el('div', 'words-banner-host');
+      this._controlsHost = el('div', 'words-controls-host');
+      this._controlsHost.appendChild(this._controls());
+      this._contentHost = el('div', 'words-content-host');
+      wrap.append(this._headerHost, this._statsHost, this._bannerHost, this._controlsHost, this._contentHost);
       container.appendChild(wrap);
       this._load();
     }
@@ -80,7 +91,7 @@
         filter: s.filter,
         q: s.q,
         book_key: s.bookKey,
-        limit: 200,
+        limit: s.limit || 200,
       };
       Promise.all([AiduWordsService.list(params), AiduWordsService.stats(lang(), '30d')])
         .then(async ([list, stats]) => {
@@ -101,12 +112,13 @@
             s.error = (list && list.error) || '词库加载失败';
             s.items = [];
           }
-          this._stats = stats && stats.ok ? stats.data : null;
+          this._stats = (stats && stats.ok && stats.data) ? stats.data : { error: true };
           s.loading = false;
           this._paint();
         })
         .catch(async (e) => {
           s.loading = false;
+          this._stats = { error: true };
           if (!(await this._loadOfflineMirror(s))) {
             s.error = '无法连接服务器: ' + String((e && e.message) || e);
           }
@@ -116,7 +128,8 @@
 
     async _loadOfflineMirror(s) {
       if (!global.AiduOffline || !AiduOffline.loadMirror || !global.AiduWordSort) return false;
-      const uid = (global.AiduAuth && AiduAuth.userId && AiduAuth.userId()) || 'me';
+      const u = global.AiduAuth && AiduAuth.user && AiduAuth.user();
+      const uid = (u && u.id) || (global.AiduAuth && AiduAuth.userId && AiduAuth.userId()) || 'me';
       const raw = await AiduOffline.loadMirror(uid, 'vocab').catch(() => []);
       if (!Array.isArray(raw) || !raw.length) return false;
       const now = Date.now();
@@ -127,8 +140,7 @@
         const recent = Number(v.recent_clicks_7d) || 0;
         const nextRev = Number(v.next_review) || 0;
         const stage = v.stage || v.srs_stage || 'new';
-        const due = AiduWordSort.isDue(stage, nextRev, now);
-        return {
+        const item = {
           lemma: v.lemma || v.word || '',
           lang: v.lang || 'en',
           phonetic: v.phonetic || '',
@@ -143,13 +155,21 @@
           play_count: Number(v.play_count) || 0,
           last_clicked_at: Number(v.last_clicked_at) || 0,
           in_current_book: false,
-          priority_score: AiduWordSort.priorityScore(false, recent, clicks, due),
           srs_stage: stage,
           next_review: nextRev,
           ease_factor: Number(v.ease_factor) || 2.5,
         };
+        item.is_due = AiduWordSort.isDue(item, now);
+        item.priority_score = AiduWordSort.priorityScore(item);
+        return item;
       });
-      const filtered = AiduWordSort.filterItems(mapped, s.filter, today, s.q);
+      let filtered = AiduWordSort.filterItems(mapped, s.filter, { today, now, q: s.q });
+      if (s.q) {
+        const q = String(s.q).toLowerCase();
+        filtered = filtered.filter((it) =>
+          String(it.lemma || '').toLowerCase().includes(q)
+          || String(it.brief_def || '').toLowerCase().includes(q));
+      }
       s.items = AiduWordSort.sortItems(filtered, s.sort, now);
       s.total = s.items.length;
       s.offline = true;
@@ -160,12 +180,18 @@
     _paint() {
       const wrap = this._wrap;
       if (!wrap) return;
-      wrap.innerHTML = '';
-      wrap.appendChild(this._header());
-      if (this._state.tab === 'notes') {
-        wrap.appendChild(this._notesPanel());
+      this._headerHost.innerHTML = '';
+      this._headerHost.appendChild(this._header());
+      const isNotes = this._state.tab === 'notes';
+      this._statsHost.hidden = isNotes;
+      this._bannerHost.hidden = isNotes;
+      this._controlsHost.hidden = isNotes;
+      this._contentHost.innerHTML = '';
+      if (isNotes) {
+        this._contentHost.appendChild(this._notesPanel());
         return;
       }
+      this._syncControls();
       if (global.AiduWordsStatsBar) {
         this._statsBar = this._statsBar || new AiduWordsStatsBar({
           onFilter: (f) => {
@@ -176,18 +202,23 @@
             this._state.bookKey = key;
             this._load();
           },
+          onSelectWord: (w) => {
+            const hit = this._state.items.find((x) => x.lemma === w.lemma) || w;
+            this._selectWord(hit);
+          },
+          onRetry: () => this._load(),
         });
-        this._statsBar.render(wrap, this._stats);
+        this._statsBar.render(this._statsHost, this._stats);
       }
+      this._bannerHost.innerHTML = '';
       if (this._state.currentBookTitle) {
         const banner = el('div', 'words-current-book');
         banner.appendChild(el('span', null, '当前在读'));
         banner.appendChild(el('strong', null, this._state.currentBookTitle));
-        wrap.appendChild(banner);
+        this._bannerHost.appendChild(banner);
       }
-      wrap.appendChild(this._controls());
       if (this._state.loading) {
-        wrap.appendChild(el('div', 'settings-hint', '加载词库…'));
+        this._contentHost.appendChild(el('div', 'settings-hint', '加载词库…'));
         return;
       }
       if (this._state.error) {
@@ -197,13 +228,23 @@
         retry.type = 'button';
         retry.onclick = () => this._load();
         box.appendChild(retry);
-        wrap.appendChild(box);
+        this._contentHost.appendChild(box);
         return;
       }
       const body = el('div', 'words-body');
       body.appendChild(this._list());
-      body.appendChild(this._detailPane());
-      wrap.appendChild(body);
+      this._detailHost = el('div', 'words-detail-host');
+      this._detailHost.appendChild(this._detailPane());
+      body.appendChild(this._detailHost);
+      this._contentHost.appendChild(body);
+    }
+
+    _syncControls() {
+      if (!this._controlsHost) return;
+      this._controlsHost.querySelectorAll('.words-chip').forEach((b) => {
+        b.classList.toggle('is-active', b.dataset.filter === this._state.filter);
+      });
+      if (this._clearBookBtn) this._clearBookBtn.hidden = !this._state.bookKey;
     }
 
     _header() {
@@ -264,6 +305,7 @@
       FILTERS.forEach(([v, label]) => {
         const b = el('button', 'words-chip' + (this._state.filter === v ? ' is-active' : ''), label);
         b.type = 'button';
+        b.dataset.filter = v;
         b.onclick = () => {
           this._state.filter = v;
           this._load();
@@ -284,15 +326,15 @@
       };
       bar.appendChild(select);
 
-      if (this._state.bookKey) {
-        const clear = el('button', 'btn-small', '清除按书筛选');
-        clear.type = 'button';
-        clear.onclick = () => {
-          this._state.bookKey = '';
-          this._load();
-        };
-        bar.appendChild(clear);
-      }
+      const clear = el('button', 'btn-small', '清除按书筛选');
+      clear.type = 'button';
+      clear.hidden = !this._state.bookKey;
+      clear.onclick = () => {
+        this._state.bookKey = '';
+        this._load();
+      };
+      this._clearBookBtn = clear;
+      bar.appendChild(clear);
 
       // 旧生词本仍保留: 词频清理/SRS 队列/批量导出这些维护动作新页没有等价物,
       // 直接砍掉入口会让现有用户"功能消失"; 给一条显式路径而不是静默重定向。
@@ -325,6 +367,20 @@
         }
         list.appendChild(this._row(w));
       });
+      if (this._state.total > items.length || items.length >= (this._state.limit || 200)) {
+        const foot = el('div', 'words-list-foot');
+        foot.appendChild(el('span', 'settings-hint', '已显示前 ' + items.length + ' 词，使用搜索或筛选缩小范围 '));
+        if (this._state.total > items.length) {
+          const more = el('button', 'btn-small', '加载更多');
+          more.type = 'button';
+          more.onclick = () => {
+            this._state.limit = (this._state.limit || 200) + 200;
+            this._load();
+          };
+          foot.appendChild(more);
+        }
+        list.appendChild(foot);
+      }
       return list;
     }
 
@@ -367,15 +423,22 @@
 
     _selectWord(w) {
       this._state.selectedWord = w;
+      this._state.selectedOccurrences = [];
       const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
       if (isDesktop) {
-        this._paint();
+        if (this._detailHost) {
+          this._detailHost.innerHTML = '';
+          this._detailHost.appendChild(this._detailPane());
+        }
         AiduWordsService.occurrences(w.lang || lang(), w.lemma, 5).then((r) => {
           if (r && r.ok && this._state.selectedWord && this._state.selectedWord.lemma === w.lemma) {
             this._state.selectedOccurrences = (r.data && r.data.occurrences) || [];
-            this._paint();
+            if (this._detailHost) {
+              this._detailHost.innerHTML = '';
+              this._detailHost.appendChild(this._detailPane());
+            }
           }
-        });
+        }).catch(() => {});
       } else {
         this._openDetail(w);
       }
@@ -407,10 +470,22 @@
         pane.appendChild(el('div', 'words-detail-label', '例句'));
         pane.appendChild(el('blockquote', 'words-detail-quote', w.example_sentence));
       }
+      const occs = this._state.selectedOccurrences || [];
+      if (occs.length) {
+        pane.appendChild(el('div', 'words-detail-label', '原书语境'));
+        occs.forEach((o) => {
+          const item = el('button', 'words-occ-item');
+          item.type = 'button';
+          item.appendChild(el('span', 'words-occ-text', o.context_sentence || ''));
+          item.appendChild(el('span', 'words-occ-src', (o.book_title || o.book_key || '') + (o.chapter >= 0 ? ' · 第 ' + (o.chapter + 1) + ' 章' : '')));
+          item.onclick = () => this._jumpToBook({ book_key: o.book_key, book_title: o.book_title, chapter: o.chapter, sentence_index: 0 });
+          pane.appendChild(item);
+        });
+      }
 
       const freqHead = el('div', 'words-detail-freq-head');
-      freqHead.appendChild(el('span', 'words-detail-label', '点击频次'));
-      freqHead.appendChild(el('span', 'words-click-badge', '累计 ' + (w.click_count || 0) + ' 次'));
+      freqHead.appendChild(el('span', 'words-detail-label', '近 7 天全库查词趋势'));
+      freqHead.appendChild(el('span', 'words-click-badge', '本词累计 ' + (w.click_count || 0) + ' 次'));
       pane.appendChild(freqHead);
       pane.appendChild(this._weekBars());
       return pane;
@@ -418,10 +493,12 @@
 
     _weekBars() {
       const chart = el('div', 'words-week-chart');
-      const labels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+      const weekNames = ['日', '一', '二', '三', '四', '五', '六'];
       const series = (this._stats && Array.isArray(this._stats.daily_series))
         ? this._stats.daily_series.slice(-7)
         : [];
+      const todayDow = new Date().getDay();
+      const labels = Array.from({ length: 7 }, (_, i) => weekNames[(todayDow - 6 + i + 7) % 7]);
       const max = Math.max(1, ...series.map((d) => (d.clicks || 0) + (d.added || 0)));
       labels.forEach((lbl, i) => {
         const col = el('div', 'words-week-col');
@@ -437,43 +514,66 @@
     }
 
     _openDetail(w) {
+      const token = ++this._drawerToken;
       if (!this._drawer) {
         this._drawer = new AiduWordDetailDrawer({
-          onJump: (o) => {
-            if (!o.book_key) return;
-            this.store.set({ currentBook: { id: o.book_key, title: o.book_title || o.book_key } });
-            this.store.set({ readerBackRoute: 'words' });
-            if (typeof o.chapter === 'number' && o.chapter >= 0) {
-              this.store.set({ vocabJump: { chapter: o.chapter, sentence: 0 } });
+          onJump: (o) => this._jumpToBook({ book_key: o.book_key, book_title: o.book_title, chapter: o.chapter, sentence_index: 0 }),
+          onRemove: (word, btn) => {
+            const doRemove = () => {
+              if (btn) btn.disabled = true;
+              AiduWordsService.remove(word.lang || lang(), word.lemma).then((r) => {
+                if (!r.ok) {
+                  if (btn) btn.disabled = false;
+                  if (global.AiduToast) AiduToast.show('移除失败: ' + (r.error || ''), 'error');
+                  return;
+                }
+                if (global.AiduToast) AiduToast.show('已从词库移除', 'info');
+                if (this._drawer) this._drawer.close();
+                this._load();
+              }).catch(() => {
+                if (btn) btn.disabled = false;
+                if (global.AiduToast) AiduToast.show('移除失败', 'error');
+              });
+            };
+            if (global.AiduModal && AiduModal.confirm) {
+              AiduModal.confirm({
+                title: '从词库移除',
+                message: '确定将「' + word.lemma + '」从词库移除？',
+                confirmText: '移除',
+                onConfirm: doRemove,
+              });
+            } else {
+              doRemove();
             }
-            const hash = '#/reader?book=' + encodeURIComponent(o.book_key);
-            if (global.AiduRouter && this._router) this._router.navigate('reader');
-            else global.location.hash = hash;
-          },
-          onRemove: (word) => {
-            AiduWordsService.remove(word.lang || lang(), word.lemma).then((r) => {
-              if (!r.ok) {
-                if (global.AiduToast) AiduToast.show('移除失败: ' + (r.error || ''), 'error');
-                return;
-              }
-              if (this._drawer) this._drawer.close();
-              this._load();
-            });
           },
         });
       }
       this._drawer.open(w, []);
       AiduWordsService.occurrences(w.lang || lang(), w.lemma, 5).then((r) => {
-        if (r && r.ok && this._drawer) this._drawer.open(w, (r.data && r.data.occurrences) || []);
-      });
+        if (token !== this._drawerToken || !this._drawer || !this._drawer._root) return;
+        if (r && r.ok) this._drawer.open(w, (r.data && r.data.occurrences) || []);
+      }).catch(() => {});
+    }
+
+    _jumpToBook(o) {
+      if (!o || !o.book_key) return;
+      this.store.set({ currentBook: { id: o.book_key, title: o.book_title || o.book_key } });
+      this.store.set({ readerBackRoute: 'words' });
+      if (typeof o.chapter === 'number' && o.chapter >= 0) {
+        this.store.set({ vocabJump: { chapter: o.chapter, sentence: o.sentence_index || 0 } });
+      }
+      const route = 'reader?book=' + encodeURIComponent(o.book_key);
+      if (global.AiduRouter && this._router) this._router.navigate(route);
+      else global.location.hash = '#/' + route;
     }
 
     setRouter(router) {
       this._router = router;
     }
 
-    _startRunner() {
+    _startRunner(offset) {
       if (!global.AiduWordRunnerView) return;
+      const off = Number(offset) || 0;
       let prefs = {};
       try {
         const u = global.AiduAuth && AiduAuth.user && AiduAuth.user();
@@ -483,13 +583,19 @@
       } catch (_) {}
       const d = new Date();
       const today = d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
-      const batch = (global.AiduWordSort && AiduWordSort.buildDailyStream)
-        ? AiduWordSort.buildDailyStream(this._state.items, { now: Date.now(), today, prefs, limit: 20 })
-        : this._state.items.slice(0, 20);
+      const ordered = (global.AiduWordSort && AiduWordSort.buildDailyStream)
+        ? AiduWordSort.buildDailyStream(this._state.items, { now: Date.now(), today, prefs, limit: this._state.items.length })
+        : this._state.items;
+      const batch = ordered.slice(off, off + 20);
+      if (!batch.length) return;
+      if (this._runner) this._runner.close();
+      if (this._runnerHost) { this._runnerHost.remove(); this._runnerHost = null; }
       this._runner = new AiduWordRunnerView({
         items: batch,
         lang: lang(),
+        onNextRound: (off + 20 < ordered.length) ? () => this._startRunner(off + 20) : null,
         onExit: () => {
+          if (this._runnerHost) { this._runnerHost.remove(); this._runnerHost = null; }
           this._runner = null;
           this._load();
         },
@@ -502,11 +608,7 @@
       const host = document.createElement('div');
       host.className = 'words-runner-host';
       document.body.appendChild(host);
-      this._runner.onExit = () => {
-        if (host.parentNode) host.parentNode.removeChild(host);
-        this._runner = null;
-        this._load();
-      };
+      this._runnerHost = host;
       this._runner.render(host);
     }
 
@@ -519,7 +621,9 @@
       const host = el('div', 'words-notes-body');
       box.appendChild(host);
       // 复用学习台同一份语料面板 (分类/按书筛选/挖空自测都在里面), 不复制第二套
-      this._notes = new NotesPanel();
+      this._notes = new NotesPanel({
+        onOpenSource: (h) => this._jumpToBook(h),
+      });
       Promise.resolve(this._notes.render(host)).catch(() => {
         host.textContent = '语料加载失败 (网络/会话异常), 稍后重试';
       });
@@ -528,6 +632,7 @@
 
     cleanup() {
       if (this._runner) this._runner.close();
+      if (this._runnerHost) { this._runnerHost.remove(); this._runnerHost = null; }
       if (this._drawer) this._drawer.close();
       if (this._statsBar && this._statsBar.cleanup) this._statsBar.cleanup();
       this._wrap = null;

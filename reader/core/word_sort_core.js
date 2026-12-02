@@ -17,7 +17,7 @@
   'use strict';
 
   const SORTS = ['reading_priority', 'click_desc', 'added_desc', 'due_asc'];
-  const FILTERS = ['all', 'current_book', 'today', 'stubborn'];
+  const FILTERS = ['all', 'current_book', 'today', 'due', 'stubborn'];
 
   // docs/03 §2.2 的封顶值: 近 7 天点击 50、累计点击 500
   const RECENT_CLICKS_CAP = 50;
@@ -177,6 +177,10 @@
         const day = num(field(it, 'addedDay', 'added_day'), 0);
         return day !== 0 && day === today;
       });
+    }
+    if (f === 'due') {
+      const now = opts && opts.now != null ? num(opts.now, 0) : undefined;
+      return list.filter((it) => stageOf(it) !== 'mastered' && isDue(it, now));
     }
     return list.filter(isStubborn);
   }

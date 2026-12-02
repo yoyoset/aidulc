@@ -35,8 +35,19 @@
     }
 
     async load() {
-      const res = await AiduDictionaryService.vocabAll('default', this.lang);
-      this.entries = res && res.ok ? (res.data || []) : [];
+      this._error = '';
+      try {
+        const res = await AiduDictionaryService.vocabAll('default', this.lang);
+        if (!res || !res.ok) {
+          this._error = (res && res.error) || '加载词汇失败';
+          this.entries = [];
+        } else {
+          this.entries = res.data || [];
+        }
+      } catch (e) {
+        this._error = (e && e.message) || '加载词汇失败';
+        this.entries = [];
+      }
       return this.entries;
     }
 
@@ -50,14 +61,23 @@
     _paint() {
       if (!this.root) return;
       this.root.innerHTML = '';
+      if (this._error) {
+        const box = el('div', 'global-error', this._error + ' ');
+        const retry = el('button', 'btn-small', '重试');
+        retry.type = 'button';
+        retry.onclick = () => this.load().then(() => this._paint());
+        box.appendChild(retry);
+        this.root.appendChild(box);
+        return;
+      }
       const now = Date.now();
       let due = 0;
       const counts = { new: 0, learning: 0, review: 0, mastered: 0 };
       this.entries.forEach((e) => {
         counts[e.stage] = (counts[e.stage] || 0) + 1;
-        if (global.AiduReviewCore) {
-          const st = AiduReviewCore.stateOf ? AiduReviewCore.stateOf(e) : e;
-          if (AiduReviewCore.isDue && AiduReviewCore.isDue(st, now)) due += 1;
+        if (global.AiduReviewCore && AiduReviewCore.classify) {
+          const cls = AiduReviewCore.classify(e, now);
+          if (cls === 'new' || cls === 'learning_due' || cls === 'review_due') due += 1;
         }
       });
 

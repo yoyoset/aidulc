@@ -297,7 +297,10 @@
           message: '这些词将从生词本移除。',
           confirmText: '移出',
           danger: true,
-          onConfirm: () => this._batchAction((lemma) => AiduDictionaryService.vocabRemove(this.profileId, lemma)),
+          onConfirm: () => this._batchAction((lemma) => {
+            const entry = this.entries.find((e) => e.lemma === lemma);
+            return AiduDictionaryService.vocabRemove(this.profileId, lemma, entry && entry.lang);
+          }),
         });
       };
       const masterBtn = el('button', 'btn-small', '批量标记已掌握');
@@ -325,12 +328,27 @@
     /** H3: 批量动作顺序执行, 完成后重载 */
     async _batchAction(fn) {
       const lemmas = Array.from(this.selected);
+      let succeeded = 0;
+      let failed = 0;
+      let lastErr = '';
       for (const l of lemmas) {
-        const r = await fn(l);
-        if (!r.ok) { AiduToast.show('批量操作中断: ' + r.error, 'error'); break; }
+        try {
+          const r = await fn(l);
+          if (r && r.ok) succeeded += 1;
+          else { failed += 1; lastErr = (r && r.error) || '未知错误'; }
+        } catch (err) {
+          failed += 1;
+          lastErr = (err && err.message) || String(err);
+        }
       }
       this.selected.clear();
-      AiduToast.show(`已处理 ${lemmas.length} 词`, 'success');
+      if (failed > 0 && succeeded === 0) {
+        AiduToast.show('批量操作失败: ' + lastErr, 'error');
+      } else if (failed > 0) {
+        AiduToast.show(`已处理 ${succeeded} 词，${failed} 词失败 (${lastErr})`, 'error');
+      } else {
+        AiduToast.show(`已处理 ${succeeded} 词`, 'success');
+      }
       this._load();
     }
 
@@ -357,8 +375,12 @@
             title: `删除生词 ${e.word}?`,
             message: '这个词将从生词本移除。',
             confirmText: '删除', danger: true,
-            onConfirm: () => AiduDictionaryService.vocabRemove(this.profileId, e.lemma)
-              .then(() => { this._load(); AiduToast.show('已移出 ' + e.word, 'info'); }),
+            onConfirm: () => AiduDictionaryService.vocabRemove(this.profileId, e.lemma, e.lang || 'en')
+              .then((r) => {
+                if (!r || !r.ok) { AiduToast.show('移出失败: ' + ((r && r.error) || ''), 'error'); return; }
+                this._load();
+                AiduToast.show('已移出 ' + e.word, 'info');
+              }),
           });
         }],
         ['标记已掌握', () => {

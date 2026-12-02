@@ -91,7 +91,7 @@
       const remove = el('button', 'btn-small btn-danger', '从词库移除');
       remove.type = 'button';
       remove.onclick = () => {
-        if (this.onRemove) this.onRemove(word);
+        if (this.onRemove) this.onRemove(word, remove);
       };
       actions.appendChild(remove);
       sheet.appendChild(actions);

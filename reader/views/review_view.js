@@ -69,12 +69,18 @@
     async _load() {
       const res = await AiduDictionaryService.vocabAll(this.profileId);
       if (!res.ok) {
-        // E7: 错误文本不拼进 innerHTML (后端错误里可能带路径/尖括号), 用 textContent
-        this._container.textContent = '';
-        const errBox = document.createElement('div');
-        errBox.className = 'global-error';
-        errBox.textContent = '加载生词失败: ' + res.error;
-        this._container.appendChild(errBox);
+        if (this.stage) {
+          this.stage.textContent = '';
+          const errBox = document.createElement('div');
+          errBox.className = 'global-error';
+          errBox.textContent = '加载生词失败: ' + res.error + ' ';
+          const retry = el('button', 'btn-small', '重试');
+          retry.type = 'button';
+          retry.onclick = () => this._load();
+          errBox.appendChild(retry);
+          this.stage.appendChild(errBox);
+        }
+        this._bindKeys();
         return;
       }
       const entries = res.data || [];
@@ -187,7 +193,8 @@
 
       if (this.stage) {
         this._renderSummary();
-        this.stage.append(card, undoSlot, voiceRow, gradeRow);
+        if (this._summaryEl) this.stage.append(this._summaryEl, card, undoSlot, voiceRow, gradeRow);
+        else this.stage.append(card, undoSlot, voiceRow, gradeRow);
       }
       this._cardEl = card;
 
@@ -409,6 +416,8 @@
       this._onKey = (e) => {
         // H1: Esc 退出专注模式 (进度保留)
         if (e.key === 'Escape') { e.preventDefault(); this._exit(); return; }
+        const t = e.target;
+        if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
         // H2: Ctrl+Z / Backspace 撤销 (不用鼠标的人根本不用看撤销条)
         if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); this._undo(); return; }
         if (e.key === 'Backspace') { e.preventDefault(); this._undo(); return; }
@@ -446,9 +455,12 @@
     }
 
     _grade(grade) {
+      if (this._inFlight) return;
       if (!this.flipLock || !this.flipLock.canGrade(Date.now())) return; // 未翻面/锁内
       const entry = this.queue[this.index];
+      if (!entry) return;
       const before = Object.assign({}, entry); // 撤销快照
+      this._inFlight = true;
       this._gradeBtnsDisabled(true);
       AiduDictionaryService.srsGrade(this.profileId, entry.lemma, grade, entry).then((r) => {
         if (!r.ok) {
@@ -464,6 +476,11 @@
         this._renderCurrent(); // 先渲染下一张 (会清空 stage)
         this._armUndo();       // 再挂撤销条 (3 秒窗口), 否则被 renderCurrent 清掉
         this._renderSummary({ counts: this._lastCounts });
+      }).catch((err) => {
+        AiduToast.show('评分失败: ' + ((err && err.message) || err), 'error');
+        this._gradeBtnsDisabled(false);
+      }).finally(() => {
+        this._inFlight = false;
       });
     }
 

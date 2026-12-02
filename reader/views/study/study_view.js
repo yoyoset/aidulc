@@ -92,7 +92,8 @@
         const panel = new NotesPanel({
           onOpenSource: (h) => this.onOpenSource && this.onOpenSource(h),
         });
-        panel.load(this.lang).then(() => panel.render(this.bodyEl));
+        panel.lang = this.lang;
+        panel.render(this.bodyEl);
       }
     }
   }

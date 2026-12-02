@@ -61,6 +61,18 @@
         this._panel.render(wrap);
       }
 
+      if (global.AiduAndroid && typeof AiduAndroid.changeServer === 'function') {
+        const srv = el('section', 'me-card');
+        srv.appendChild(el('div', 'settings-section-title', '主库连接'));
+        const cur = typeof AiduAndroid.getServerUrl === 'function' ? AiduAndroid.getServerUrl() : '';
+        if (cur) srv.appendChild(el('div', 'settings-hint', '当前主库: ' + cur));
+        const switchBtn = el('button', 'btn-small', '切换主库地址');
+        switchBtn.type = 'button';
+        switchBtn.onclick = () => AiduAndroid.changeServer();
+        srv.appendChild(switchBtn);
+        wrap.appendChild(srv);
+      }
+
       if (global.__TAURI__ === undefined) {
         const actions = el('section', 'me-card');
         actions.appendChild(el('div', 'settings-section-title', '会话'));

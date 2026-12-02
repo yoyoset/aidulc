@@ -121,12 +121,27 @@
       return wrap;
     }
 
+    _buildBrand() {
+      const brand = el('div', 'app-brand');
+      const logo = el('span', 'app-brand-mark');
+      if (global.AiduIcons) {
+        logo.appendChild(global.AiduIcons.svg('logo', { size: 20, className: 'app-brand-svg' }));
+      } else {
+        logo.appendChild(icon('auto_stories'));
+      }
+      const text = el('span', 'app-brand-text');
+      text.appendChild(el('span', 'app-brand-title', 'Aidulc 2.1'));
+      text.appendChild(el('span', 'app-brand-sub', '精读与词库工作站'));
+      brand.append(logo, text);
+      return brand;
+    }
+
     render() {
       this.app.innerHTML = '';
       this.navEl = el('nav', 'app-nav');
-      this.navEl.appendChild(el('span', 'app-brand', 'aidulc 精读工作站'));
-      this._renderUserSlot();
+      this.navEl.appendChild(this._buildBrand());
       this.navEl.append(this._renderNavLeft(), this._renderNavRight());
+      this._renderUserSlot();
       this.errorEl = el('div', 'global-error');
       this.errorEl.style.display = 'none';
       this.viewContainer = el('div', 'app-view');
@@ -145,7 +160,9 @@
       const userSel = el('select', 'app-nav-link nav-user-select');
       userSel.title = '切换用户';
       const NEW_USER_VALUE = '__new__';
-      const delUserBtn = el('button', 'app-nav-link', '🗑');
+      const delUserBtn = el('button', 'app-nav-link nav-user-del');
+      if (global.AiduIcons) delUserBtn.appendChild(global.AiduIcons.svg('trash', { size: 17 }));
+      else delUserBtn.textContent = '🗑';
       delUserBtn.title = '删除当前用户(仅空用户可删)';
       delUserBtn.setAttribute('aria-label', delUserBtn.title);
       const usersRefresh = () => AiduUserService.list().then((res) => {
@@ -226,6 +243,9 @@
         : (this.modules && global.AiduRuntimeModules)
           ? global.AiduRuntimeModules.navItems({ modules: this.modules }).map((x) => [x.route, x.label])
           : [['library', '我的书'], ['vocab', '生词本']];
+      if (this._hasModule('me') && !items.some(([r]) => r === 'me')) {
+        items.push(['me', '我的']);
+      }
       let vocabDueBadge = null;
       items.forEach(([route, label]) => {
         const a = el('button', 'app-nav-link');
@@ -286,15 +306,21 @@
         right.appendChild(settingsBtn);
       }
       const webAccount = !!(global.AiduAuth && AiduAuth.isWeb && AiduAuth.isWeb());
-      if (!webAccount) {
-        const meRoute = this._hasModule('admin') ? 'admin' : (this._hasModule('me') ? 'me' : '');
-        if (meRoute) {
-          const meBtn = iconBtn('person', '我的');
-          meBtn.dataset.route = meRoute;
-          meBtn.setAttribute('aria-label', '我的');
-          meBtn.onclick = () => this.router.navigate(meRoute);
-          right.appendChild(meBtn);
-        }
+      if (this._hasModule('admin') && (!webAccount || (AiduAuth.isAdmin && AiduAuth.isAdmin()))) {
+        const adminBtn = el('button', 'app-nav-link nav-admin-entry');
+        adminBtn.dataset.route = 'admin';
+        adminBtn.title = '管理中枢';
+        adminBtn.setAttribute('aria-label', '管理中枢');
+        adminBtn.appendChild(icon('settings'));
+        adminBtn.appendChild(el('span', 'nav-link-label', '管理中枢'));
+        adminBtn.onclick = () => this.router.navigate('admin');
+        right.appendChild(adminBtn);
+      } else if (!webAccount && this._hasModule('me')) {
+        const meBtn = iconBtn('person', '我的');
+        meBtn.dataset.route = 'me';
+        meBtn.setAttribute('aria-label', '我的');
+        meBtn.onclick = () => this.router.navigate('me');
+        right.appendChild(meBtn);
       }
       return right;
     }

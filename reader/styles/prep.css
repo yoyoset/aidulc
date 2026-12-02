@@ -149,21 +149,72 @@
 
 
 /* ---- 2.1 备料中心 (#/dashboard?tab=prep, docs/04 §3.2) ---- */
-.prep-hub { display: flex; flex-direction: column; gap: var(--md-sys-space-3); }
+.prep-hub { display: flex; flex-direction: column; gap: var(--md-sys-space-4); }
 .prep-channels {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--md-sys-space-3);
 }
-.prep-channel {
+@media (max-width: 900px) {
+  .prep-channels { grid-template-columns: minmax(0, 1fr); }
+}
+.prep-channel,
+.prep-card {
   display: flex;
   flex-direction: column;
   gap: var(--md-sys-space-2);
   align-items: flex-start;
-  padding: var(--md-sys-space-3);
+  padding: var(--md-sys-space-4);
   border: 1px solid var(--md-sys-color-outline-variant);
   border-radius: var(--md-sys-radius-lg);
   background: var(--md-sys-color-surface);
+  box-shadow: var(--md-sys-elevation-1);
+}
+.prep-mid-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--md-sys-space-3);
+}
+@media (max-width: 800px) {
+  .prep-mid-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.prep-mid-grid .prep-card > .prep-nodes,
+.prep-mid-grid .prep-card > .prep-keys { width: 100%; }
+.prep-logs-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--md-sys-color-surface);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-radius-lg);
+  overflow: hidden;
+  font-size: var(--md-sys-font-size-body-s);
+}
+.prep-logs-table th,
+.prep-logs-table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+}
+.prep-logs-table th {
+  color: var(--md-sys-color-on-surface-variant);
+  font-weight: 600;
+  background: var(--md-sys-color-surface-variant);
+}
+.prep-logs-table tr:last-child td { border-bottom: none; }
+.prep-log-badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: var(--md-sys-radius-pill);
+  font-size: var(--md-sys-font-size-label-s);
+  font-weight: 600;
+}
+.prep-log-badge.is-ok {
+  background: var(--md-sys-color-success-container);
+  color: var(--md-sys-color-on-success-container);
+}
+.prep-log-badge.is-failed {
+  background: var(--md-sys-color-error-container);
+  color: var(--md-sys-color-on-error-container);
 }
 .prep-channel-title { font-weight: 600; }
 .prep-quick { display: flex; flex-direction: column; gap: var(--md-sys-space-2); }

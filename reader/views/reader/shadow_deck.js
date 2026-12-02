@@ -120,7 +120,8 @@
       wrap.className = 'rd-follow-rec-group';
       const recBtn = document.createElement('button');
       recBtn.className = 'rd-follow-rec';
-      recBtn.textContent = '🎙 录音';
+      if (global.AiduIcons) global.AiduIcons.setButton(recBtn, 'mic', '录音', { size: 15 });
+      else recBtn.textContent = '🎙 录音';
       recBtn.title = '本机录制当前句跟读（仅存内存，不上传）';
       recBtn.onclick = () => this._toggleRecord();
       this._recBtn = recBtn;
@@ -217,7 +218,11 @@
     _updateRecButton() {
       if (!this._recBtn) return;
       this._recBtn.classList.toggle('recording', this._recording);
-      this._recBtn.textContent = this._recording ? '⏹ 停止' : '🎙 录音';
+      if (global.AiduIcons) {
+        global.AiduIcons.setButton(this._recBtn, this._recording ? 'stop' : 'mic', this._recording ? '停止' : '录音', { size: 15 });
+      } else {
+        this._recBtn.textContent = this._recording ? '⏹ 停止' : '🎙 录音';
+      }
     }
 
     _playCompare() {

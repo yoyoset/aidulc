@@ -12,9 +12,9 @@
   'use strict';
 
   const MODES = [
-    ['read', '精读'],
-    ['shadow', '跟读'],
-    ['listen', '听书'],
+    ['read', '精读', 'read'],
+    ['shadow', '跟读', 'follow'],
+    ['listen', '听书', 'headphones'],
   ];
 
   function el(tag, cls, text) {
@@ -32,8 +32,13 @@
       this.el = el('div', 'rd-mode-bar');
       this.el.setAttribute('role', 'tablist');
       this._buttons = {};
-      MODES.forEach(([key, label]) => {
-        const b = el('button', 'rd-mode-chip', label);
+      MODES.forEach(([key, label, iconName]) => {
+        const b = el('button', 'rd-mode-chip');
+        if (global.AiduIcons) {
+          global.AiduIcons.setButton(b, iconName, label, { size: 15 });
+        } else {
+          b.textContent = label;
+        }
         b.type = 'button';
         b.setAttribute('role', 'tab');
         b.onclick = () => {

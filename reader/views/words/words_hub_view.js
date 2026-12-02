@@ -48,6 +48,8 @@
         total: 0,
         currentBook: '',
         currentBookTitle: '',
+        selectedWord: null,
+        selectedOccurrences: [],
         loading: true,
         error: '',
       };
@@ -89,6 +91,12 @@
             s.total = d.total || s.items.length;
             s.currentBook = d.current_book_key || '';
             s.currentBookTitle = d.current_book_title || '';
+            if (s.items.length && (!s.selectedWord || !s.items.some((x) => x.lemma === s.selectedWord.lemma))) {
+              s.selectedWord = s.items[0];
+              s.selectedOccurrences = [];
+            } else if (!s.items.length) {
+              s.selectedWord = null;
+            }
           } else if (!(await this._loadOfflineMirror(s))) {
             s.error = (list && list.error) || '词库加载失败';
             s.items = [];
@@ -192,11 +200,20 @@
         wrap.appendChild(box);
         return;
       }
-      wrap.appendChild(this._list());
+      const body = el('div', 'words-body');
+      body.appendChild(this._list());
+      body.appendChild(this._detailPane());
+      wrap.appendChild(body);
     }
 
     _header() {
       const head = el('header', 'words-header');
+      const title = el('h1', 'words-title');
+      title.appendChild(document.createTextNode('词库 '));
+      title.appendChild(el('span', 'words-title-sub', 'Word Library'));
+      head.appendChild(title);
+
+      const actions = el('div', 'words-header-actions');
       const tabs = el('div', 'words-tabs');
       [['words', '词库'], ['notes', '语料 · 金句 · 语法']].forEach(([key, label]) => {
         const b = el('button', 'words-tab' + (this._state.tab === key ? ' is-active' : ''), label);
@@ -207,18 +224,53 @@
         };
         tabs.appendChild(b);
       });
-      head.appendChild(tabs);
+      actions.appendChild(tabs);
 
-      const start = el('button', 'words-start', '开始背词 (' + this._state.items.length + ')');
-      start.type = 'button';
-      start.disabled = !this._state.items.length;
-      start.onclick = () => this._startRunner();
-      head.appendChild(start);
+      if (this._state.tab === 'notes') {
+        const quiz = el('button', 'words-start', '开始遮盖自测');
+        quiz.type = 'button';
+        quiz.onclick = () => {
+          if (!global.AiduNotesQuizView) return;
+          new AiduNotesQuizView({ rows: (this._notes && this._notes.rows) || [] }).open();
+        };
+        actions.appendChild(quiz);
+      } else {
+        const start = el('button', 'words-start', '开始背词 (' + this._state.items.length + ' 词)');
+        start.type = 'button';
+        start.disabled = !this._state.items.length;
+        start.onclick = () => this._startRunner();
+        actions.appendChild(start);
+      }
+      head.appendChild(actions);
       return head;
     }
 
     _controls() {
       const bar = el('div', 'words-controls');
+      const search = el('input', 'words-search');
+      search.type = 'search';
+      search.placeholder = '搜索单词或释义…';
+      search.value = this._state.q;
+      let t = null;
+      search.oninput = () => {
+        if (t) clearTimeout(t);
+        t = setTimeout(() => {
+          this._state.q = search.value.trim();
+          this._load();
+        }, 300);
+      };
+      bar.appendChild(search);
+
+      FILTERS.forEach(([v, label]) => {
+        const b = el('button', 'words-chip' + (this._state.filter === v ? ' is-active' : ''), label);
+        b.type = 'button';
+        b.onclick = () => {
+          this._state.filter = v;
+          this._load();
+        };
+        bar.appendChild(b);
+      });
+
       const select = el('select', 'words-sort');
       SORTS.forEach(([v, label]) => {
         const o = el('option', null, label);
@@ -231,30 +283,6 @@
         this._load();
       };
       bar.appendChild(select);
-
-      FILTERS.forEach(([v, label]) => {
-        const b = el('button', 'words-chip' + (this._state.filter === v ? ' is-active' : ''), label);
-        b.type = 'button';
-        b.onclick = () => {
-          this._state.filter = v;
-          this._load();
-        };
-        bar.appendChild(b);
-      });
-
-      const search = el('input', 'words-search');
-      search.type = 'search';
-      search.placeholder = '搜索词或释义';
-      search.value = this._state.q;
-      let t = null;
-      search.oninput = () => {
-        if (t) clearTimeout(t);
-        t = setTimeout(() => {
-          this._state.q = search.value.trim();
-          this._load();
-        }, 300);
-      };
-      bar.appendChild(search);
 
       if (this._state.bookKey) {
         const clear = el('button', 'btn-small', '清除按书筛选');
@@ -315,7 +343,8 @@
     }
 
     _row(w) {
-      const row = el('button', 'words-item');
+      const selected = this._state.selectedWord && this._state.selectedWord.lemma === w.lemma;
+      const row = el('button', 'words-item' + (selected ? ' is-selected' : ''));
       row.type = 'button';
       const main = el('div', 'words-item-main');
       main.appendChild(el('span', 'words-item-lemma', w.lemma));
@@ -332,8 +361,79 @@
       if (w.example_sentence) {
         row.appendChild(el('div', 'words-item-quote', w.example_sentence));
       }
-      row.onclick = () => this._openDetail(w);
+      row.onclick = () => this._selectWord(w);
       return row;
+    }
+
+    _selectWord(w) {
+      this._state.selectedWord = w;
+      const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
+      if (isDesktop) {
+        this._paint();
+        AiduWordsService.occurrences(w.lang || lang(), w.lemma, 5).then((r) => {
+          if (r && r.ok && this._state.selectedWord && this._state.selectedWord.lemma === w.lemma) {
+            this._state.selectedOccurrences = (r.data && r.data.occurrences) || [];
+            this._paint();
+          }
+        });
+      } else {
+        this._openDetail(w);
+      }
+    }
+
+    _detailPane() {
+      const pane = el('aside', 'words-detail-pane');
+      const w = this._state.selectedWord || this._state.items[0];
+      if (!w) {
+        pane.appendChild(el('div', 'settings-hint', '选择左侧单词查看释义、例句与本周点击频次。'));
+        return pane;
+      }
+      const head = el('div', 'words-detail-head');
+      const titleBox = el('div');
+      titleBox.appendChild(el('h2', 'words-detail-lemma', w.lemma));
+      if (w.phonetic) titleBox.appendChild(el('div', 'words-detail-phonetic', w.phonetic));
+      head.appendChild(titleBox);
+      const more = el('button', 'btn-small', '出现位置');
+      more.type = 'button';
+      more.onclick = () => this._openDetail(w);
+      head.appendChild(more);
+      pane.appendChild(head);
+
+      if (w.brief_def) {
+        pane.appendChild(el('div', 'words-detail-label', '释义'));
+        pane.appendChild(el('p', 'words-detail-def', w.brief_def));
+      }
+      if (w.example_sentence) {
+        pane.appendChild(el('div', 'words-detail-label', '例句'));
+        pane.appendChild(el('blockquote', 'words-detail-quote', w.example_sentence));
+      }
+
+      const freqHead = el('div', 'words-detail-freq-head');
+      freqHead.appendChild(el('span', 'words-detail-label', '点击频次'));
+      freqHead.appendChild(el('span', 'words-click-badge', '累计 ' + (w.click_count || 0) + ' 次'));
+      pane.appendChild(freqHead);
+      pane.appendChild(this._weekBars());
+      return pane;
+    }
+
+    _weekBars() {
+      const chart = el('div', 'words-week-chart');
+      const labels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+      const series = (this._stats && Array.isArray(this._stats.daily_series))
+        ? this._stats.daily_series.slice(-7)
+        : [];
+      const max = Math.max(1, ...series.map((d) => (d.clicks || 0) + (d.added || 0)));
+      labels.forEach((lbl, i) => {
+        const col = el('div', 'words-week-col');
+        const bar = el('div', 'words-week-bar' + (i === labels.length - 1 ? ' is-today' : ''));
+        const item = series[i];
+        const val = item ? ((item.clicks || 0) + (item.added || 0)) : 0;
+        bar.style.height = Math.max(14, Math.round((val / max) * 100)) + '%';
+        col.appendChild(bar);
+        col.appendChild(el('span', 'words-week-lbl', lbl));
+        chart.appendChild(col);
+      });
+      return chart;
     }
 
     _openDetail(w) {
@@ -374,8 +474,15 @@
 
     _startRunner() {
       if (!global.AiduWordRunnerView) return;
+      let prefs = {};
+      try { prefs = JSON.parse(localStorage.getItem('aidulc.words.prefs') || '{}') || {}; } catch (_) {}
+      const d = new Date();
+      const today = d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+      const batch = (global.AiduWordSort && AiduWordSort.buildDailyStream)
+        ? AiduWordSort.buildDailyStream(this._state.items, { now: Date.now(), today, prefs, limit: 20 })
+        : this._state.items.slice(0, 20);
       this._runner = new AiduWordRunnerView({
-        items: this._state.items.slice(),
+        items: batch,
         lang: lang(),
         onExit: () => {
           this._runner = null;
@@ -400,16 +507,6 @@
 
     _notesPanel() {
       const box = el('div', 'words-notes');
-      const head = el('div', 'words-notes-head');
-      const quiz = el('button', 'btn-primary', '开始遮盖自测');
-      quiz.type = 'button';
-      quiz.onclick = () => {
-        if (!global.AiduNotesQuizView) return;
-        new AiduNotesQuizView({ rows: (this._notes && this._notes.rows) || [] }).open();
-      };
-      head.appendChild(quiz);
-      box.appendChild(head);
-
       if (!global.NotesPanel) {
         box.appendChild(el('div', 'settings-hint', '学习台组件未加载, 无法展示语料库。'));
         return box;

@@ -29,7 +29,9 @@
 
       const trigger = deps.triggerEl;
       trigger.classList.add('rd-title-btn');
-      trigger.title = '打开章节列表';
+      trigger.title = '点击切换章节';
+      trigger.setAttribute('aria-haspopup', 'listbox');
+      trigger.setAttribute('aria-expanded', 'false');
       trigger.onclick = (e) => {
         e.stopPropagation();
         this.toggle();
@@ -59,6 +61,10 @@
         document.body.appendChild(this.el);
       }
       this._open = true;
+      if (this.deps.triggerEl) {
+        this.deps.triggerEl.classList.add('is-open');
+        this.deps.triggerEl.setAttribute('aria-expanded', 'true');
+      }
       this._onKey = (e) => { if (e.key === 'Escape') this.close(); };
       this._onDocClick = () => { if (this._open) this.close(); };
       document.addEventListener('keydown', this._onKey);
@@ -69,6 +75,10 @@
       if (this._onKey) { document.removeEventListener('keydown', this._onKey); this._onKey = null; }
       if (this._onDocClick) { document.removeEventListener('click', this._onDocClick); this._onDocClick = null; }
       this._open = false;
+      if (this.deps.triggerEl) {
+        this.deps.triggerEl.classList.remove('is-open');
+        this.deps.triggerEl.setAttribute('aria-expanded', 'false');
+      }
     }
 
     close() {

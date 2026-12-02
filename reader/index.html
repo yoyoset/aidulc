@@ -5,27 +5,27 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#b5654a" />
   <link rel="manifest" href="manifest.webmanifest?v=20261129l" />
-  <link rel="icon" href="assets/icon.svg?v=20261129l" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="assets/icon.svg?v=20261129l" />
+  <link rel="icon" href="assets/icon.svg?v=20261202b" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="assets/icon.svg?v=20261202b" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="aidulc" />
   <title>aidulc 精读工作站</title>
-  <link rel="stylesheet" href="styles/tokens.css?v=20261129l" />
-  <link rel="stylesheet" href="styles/app.css?v=20261129l" />
+  <link rel="stylesheet" href="styles/tokens.css?v=20261202b" />
+  <link rel="stylesheet" href="styles/app.css?v=20261202b" />
   <link rel="stylesheet" href="styles/library.css?v=20261129l" />
-  <link rel="stylesheet" href="styles/prep.css?v=20261129l" />
-  <link rel="stylesheet" href="styles/reader.css?v=20261201g" />
-  <link rel="stylesheet" href="styles/reader_overlays.css?v=20261201g" />
+  <link rel="stylesheet" href="styles/prep.css?v=20261201h" />
+  <link rel="stylesheet" href="styles/reader.css?v=20261202b" />
+  <link rel="stylesheet" href="styles/reader_overlays.css?v=20261202b" />
   <link rel="stylesheet" href="styles/reader_follow.css?v=20261201g" />
-  <link rel="stylesheet" href="styles/modes.css?v=20261201f" />
-  <link rel="stylesheet" href="styles/settings.css?v=20261129l" />
-  <link rel="stylesheet" href="styles/words.css?v=20261201g" />
+  <link rel="stylesheet" href="styles/modes.css?v=20261202b" />
+  <link rel="stylesheet" href="styles/settings.css?v=20261201h" />
+  <link rel="stylesheet" href="styles/words.css?v=20261201h" />
   <link rel="stylesheet" href="styles/words_runner.css?v=20261201g" />
   <!-- 移动端覆盖: 断点字面量只在这里 (Rev.2 §3.2-1) -->
-  <link rel="stylesheet" href="styles/mobile.css?v=20261129l" />
+  <link rel="stylesheet" href="styles/mobile.css?v=20261202b" />
   <!-- 2.1: 手机横屏 600–767 与平板 768–1023 (docs/04 四档断点) -->
-  <link rel="stylesheet" href="styles/tablet.css?v=20261201f" />
+  <link rel="stylesheet" href="styles/tablet.css?v=20261201h" />
 </head>
 <body>
   <div id="app"></div>
@@ -106,10 +106,11 @@
   <script src="app/page_toolbar.js?v=20261129l"></script>
 
   <!-- components -->
+  <script src="components/icons.js?v=20261202b"></script>
   <script src="components/atomic_block.js?v=20261129l"></script>
   <script src="components/reader_renderer.js?v=20261129l"></script>
-  <script src="components/dictionary_card_render.js?v=20261201g"></script>
-  <script src="components/dictionary_panel.js?v=20261201g"></script>
+  <script src="components/dictionary_card_render.js?v=20261202b"></script>
+  <script src="components/dictionary_panel.js?v=20261201h"></script>
   <script src="components/toast.js?v=20261129l"></script>
   <script src="components/modal.js?v=20261129l"></script>
   <script src="components/prompt_modal.js?v=20261201c"></script>
@@ -118,7 +119,7 @@
   <script src="components/missing_library_modal.js?v=20261129l"></script>
 
   <!-- views -->
-  <script src="views/shell_view.js?v=20261129l"></script>
+  <script src="views/shell_view.js?v=20261202b"></script>
   <script src="views/me_view.js?v=20261201a"></script>
   <script src="views/auth/login_view.js?v=20261129l"></script>
   <script src="views/study/notes_panel.js?v=20261129l"></script>
@@ -132,9 +133,9 @@
   <!-- 2.1: 纯词库 (#/words) + 全屏背词执行器 -->
   <script src="views/words/word_stats_bar.js?v=20261201e"></script>
   <script src="views/words/word_detail_drawer.js?v=20261201e"></script>
-  <script src="views/words/word_runner_view.js?v=20261201e"></script>
+  <script src="views/words/word_runner_view.js?v=20261202b"></script>
   <script src="views/words/notes_quiz_view.js?v=20261201f"></script>
-  <script src="views/words/words_hub_view.js?v=20261201e"></script>
+  <script src="views/words/words_hub_view.js?v=20261201h"></script>
   <script src="views/library/cover.js?v=20261129l"></script>
   <script src="views/library/book_detail_drawer.js?v=20261201d"></script>
   <script src="views/library/status.js?v=20261129l"></script>
@@ -142,40 +143,43 @@
   <script src="views/library/edition_profile_modal.js?v=20261129l"></script>
   <script src="views/library/book_settings_modal.js?v=20261129l"></script>
   <script src="views/library/import_export.js?v=20261129l"></script>
-  <script src="views/library_view.js?v=20261129l"></script>
+  <script src="views/library_view.js?v=20261202b"></script>
   <!-- 2026-11-29 (Rev.2 §3.2/§3.3): 服务端纯净书架 + 「我的」管理中心 -->
   <script src="views/bookshelf_view.js?v=20261129l"></script>
   <script src="views/admin/users_mgr.js?v=20261129l"></script>
   <script src="views/admin/ingest_mgr.js?v=20261129l"></script>
   <script src="views/admin/ai_lookup_section.js?v=20261129l"></script>
   <script src="views/admin/books_section.js?v=20261129l"></script>
-  <script src="views/admin/prep_hub_mgr.js?v=20261201f"></script>
+  <script src="views/admin/prep_hub_mgr.js?v=20261201h"></script>
   <script src="views/admin/devices_section.js?v=20261129l"></script>
   <script src="views/admin/data_section.js?v=20261129l"></script>
   <script src="views/admin/account_section.js?v=20261129l"></script>
-  <script src="views/admin_view.js?v=20261129l"></script>
+  <script src="views/admin_view.js?v=20261201h"></script>
   <!-- STDIMPORT (2026-08-17): 「重新处理…」对话框从 prep_view 拆出 -->
   <script src="views/prep/retry_dialog.js?v=20261129l"></script>
   <script src="views/prep_view.js?v=20261129l"></script>
-  <script src="views/reader/chapter_ruler.js?v=20261129l"></script>  <script src="views/reader/chapter_menu.js?v=20261129l"></script>
+  <script src="views/reader/chapter_ruler.js?v=20261129l"></script>  <script src="views/reader/chapter_menu.js?v=20261202b"></script>
   <script src="views/reader/support_panel.js?v=20261129l"></script>
   <script src="views/reader/settings_overlay.js?v=20261129l"></script>
   <script src="views/reader/follow_bar.js?v=20261129l"></script>
-  <script src="views/reader/shadow_deck.js?v=20261201g"></script>
+  <script src="views/reader/shadow_deck.js?v=20261202b"></script>
   <script src="views/reader/silent_card.js?v=20261129l"></script>
-  <script src="views/reader/command_palette.js?v=20261129l"></script>
+  <script src="views/reader/command_palette.js?v=20261202b"></script>
   <script src="views/reader/highlight_tags_store.js?v=20261129l"></script>
   <script src="views/reader/highlights_export.js?v=20261129l"></script>
   <script src="views/reader/highlight_ai.js?v=20261129l"></script>
   <script src="views/reader/highlight_popover.js?v=20261201g"></script>
-  <script src="views/reader/highlights.js?v=20261201g"></script>
+  <script src="views/reader/highlights.js?v=20261202b"></script>
   <script src="views/reader/player.js?v=20261129l"></script>
   <script src="views/reader/media_session.js?v=20261129l"></script>
   <script src="views/reader/play_menu.js?v=20261130a"></script>
-  <script src="views/reader/mode_bar.js?v=20261201f"></script>
-  <script src="views/reader/night_listen_view.js?v=20261201f"></script>
-  <script src="views/reader/mobile_toolbar.js?v=20261201b"></script>
-  <script src="views/reader/global_stop.js?v=20261129l"></script>
+  <script src="views/reader/mode_bar.js?v=20261202b"></script>
+  <script src="views/reader/night_listen_view.js?v=20261202b"></script>
+  <script src="views/reader/sentence_action_bar.js?v=20261202b"></script>
+  <script src="views/reader/follow_controller.js?v=20261202a"></script>
+  <script src="views/reader/listen_controller.js?v=20261202a"></script>
+  <script src="views/reader/mobile_toolbar.js?v=20261202b"></script>
+  <script src="views/reader/global_stop.js?v=20261202b"></script>
   <script src="views/reader/timing_controller.js?v=20261129l"></script>
   <script src="views/reader/sync_calibrator.js?v=20261129l"></script>
   <script src="views/reader/chapter_loader.js?v=20261129l"></script>
@@ -185,7 +189,7 @@
   <script src="views/reader/reader_shortcuts.js?v=20261201g"></script>
   <script src="views/reader/reader_stats_popover.js?v=20261201g"></script>
   <script src="views/reader/reader_progress.js?v=20261201g"></script>
-  <script src="views/reader_view.js?v=20261201g"></script>
+  <script src="views/reader_view.js?v=20261202b"></script>
   <script src="views/settings/notify_section.js?v=20261129l"></script>
   <script src="views/settings/system_tab.js?v=20261129l"></script>
   <script src="views/settings/app_mode_section.js?v=20261129l"></script>

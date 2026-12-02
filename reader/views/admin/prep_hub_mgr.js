@@ -41,20 +41,24 @@
         el('div', 'settings-hint', '算力在你自己的电脑/Colab 上跑；这里只负责入口、心跳与入库记录。')
       );
       root.appendChild(this._channels());
-      root.appendChild(this._quickImport());
+      const mid = el('div', 'prep-mid-grid');
+      const nodesCard = el('section', 'prep-card');
+      nodesCard.appendChild(el('div', 'settings-section-title', '在线备料节点'));
       this._nodesEl = el('div', 'prep-nodes');
-      root.appendChild(el('div', 'settings-section-title', '在线备料节点'));
-      root.appendChild(this._nodesEl);
+      nodesCard.appendChild(this._nodesEl);
+      const keysCard = el('section', 'prep-card');
+      keysCard.appendChild(el('div', 'settings-section-title', '制片密钥 (Ingest Keys)'));
       this._keysEl = el('div', 'prep-keys');
-      root.appendChild(el('div', 'settings-section-title', '制片密钥 (Ingest Keys)'));
-      root.appendChild(this._keysEl);
+      keysCard.appendChild(this._keysEl);
+      mid.append(nodesCard, keysCard);
+      root.appendChild(mid);
+
+      root.appendChild(this._quickImport());
       this._logsEl = el('div', 'prep-logs');
       root.appendChild(el('div', 'settings-section-title', '最近入库流水'));
       root.appendChild(this._logsEl);
       pane.appendChild(root);
       this._root = root;
-      // 轮询由 resume() 启动; 不在这里订阅 SSE —— 每次渲染都会新建实例,
-      // 重复订阅会在 Bridge 层累积监听器 (2.0 的 EventSource 没有 per-view 解绑)。
     }
 
     /** 分区可见: 拉一次 + 15s 轮询 */
@@ -291,16 +295,29 @@
         this._logsEl.appendChild(el('div', 'settings-hint', '还没有入库记录。'));
         return;
       }
+      const table = el('table', 'prep-logs-table');
+      const thead = el('thead');
+      const hr = el('tr');
+      ['时间', '来源', '书籍名称', '语言', '状态'].forEach((h) => hr.appendChild(el('th', null, h)));
+      thead.appendChild(hr);
+      const tbody = el('tbody');
       logs.slice(0, 20).forEach((l) => {
-        const row = el('div', 'prep-log prep-log-' + (l.status || 'failed'));
-        const when = l.created_at ? new Date(l.created_at).toLocaleString() : '';
-        const src = l.source === 'web_upload' ? '网页/短文' : l.source === 'colab_push' ? 'Colab' : '本机备料';
-        row.appendChild(el('span', 'prep-log-time', when));
-        row.appendChild(el('span', 'prep-log-src', src));
-        row.appendChild(el('span', 'prep-log-title', l.book_title || l.origin_id || ''));
-        row.appendChild(el('span', 'prep-log-status', l.status === 'failed' ? '失败' : '成功'));
-        this._logsEl.appendChild(row);
+        const tr = el('tr');
+        const when = l.created_at ? new Date(l.created_at).toLocaleString() : '—';
+        const src = l.source === 'web_upload' ? '网页直传' : l.source === 'colab_push' ? 'Colab 云端' : 'Windows 本机';
+        tr.appendChild(el('td', 'prep-log-time', when));
+        tr.appendChild(el('td', 'prep-log-src', src));
+        tr.appendChild(el('td', 'prep-log-title', l.book_title || l.origin_id || '—'));
+        tr.appendChild(el('td', null, String(l.lang || 'EN').toUpperCase()));
+        const stTd = el('td');
+        const badge = el('span', 'prep-log-badge ' + (l.status === 'failed' ? 'is-failed' : 'is-ok'),
+          l.status === 'failed' ? '失败' : '成功');
+        stTd.appendChild(badge);
+        tr.appendChild(stTd);
+        tbody.appendChild(tr);
       });
+      table.append(thead, tbody);
+      this._logsEl.appendChild(table);
     }
 
     _paintKeys(activeCount) {

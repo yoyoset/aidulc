@@ -81,6 +81,12 @@ public class MainActivity extends Activity {
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                CookieManager.getInstance().flush();
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 if (isSameServer(uri)) return false;
@@ -222,6 +228,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        CookieManager.getInstance().flush();
         if (webView != null) webView.onPause();
         super.onPause();
     }

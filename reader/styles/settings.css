@@ -47,10 +47,18 @@
   transition: background var(--md-sys-motion-base) ease, color var(--md-sys-motion-base) ease;
 }
 .settings-tab:hover { background: var(--md-sys-state-hover); color: var(--md-sys-color-on-surface); }
+.admin-hub-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--md-sys-space-3);
+  margin-bottom: var(--md-sys-space-4);
+}
+.admin-hub-head h1 { margin: 0 0 4px; }
 .settings-tab.active {
   border-left-color: var(--md-sys-color-primary);
-  background: var(--md-sys-color-surface-container);
-  color: var(--md-sys-color-on-surface);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
   font-weight: 600;
 }
 .settings-pane { display: none; }

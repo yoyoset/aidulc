@@ -59,7 +59,8 @@
     }
     const speak = document.createElement('button');
     speak.className = 'btn-small dict-speak';
-    speak.textContent = '🔊';
+    if (global.AiduIcons) speak.appendChild(global.AiduIcons.svg('speaker', { size: 16 }));
+    else speak.textContent = '🔊';
     speak.setAttribute('aria-label', '发音');
     speak.title = '发音';
     if (!global.speechSynthesis) {

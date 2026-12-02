@@ -16,13 +16,19 @@
   /* ---- 顶栏: 只留品牌/成员/同步, 导航移到 Tab ---- */
   .app-nav {
     height: 48px;
-    padding: 0 10px;
+    padding: 0 12px;
     gap: var(--md-sys-space-2);
+    flex-wrap: nowrap;
   }
-  .app-brand { font-size: var(--md-sys-font-size-title-s); }
+  .app-brand { width: auto; padding: 0; font-size: var(--md-sys-font-size-title-s); }
+  .app-brand-mark { width: 28px; height: 28px; }
   .app-nav-left { display: none; }
-  .app-nav-right .app-nav-icon:not(.nav-sync) { display: none; }
-  .app-nav-link { padding: 0 10px; }
+  .app-nav-right { width: auto; height: auto; margin-left: auto; overflow: visible; gap: 2px; }
+  .app-nav-right .app-nav-icon:not(.nav-sync),
+  .app-nav-right .nav-admin-entry { display: none; }
+  .nav-account-wrap { margin-left: 0; }
+  .nav-account-name { display: none; }
+  .app-nav-link { padding: 0 8px; height: auto; }
 
   /* P3-2 (2026-12-01): 触控目标 ≥44×44。只覆盖壳层/书架的文本控件,
      不碰阅读器浮层 (body.reader-active 下另有布局)。 */
@@ -101,12 +107,45 @@
     gap: var(--md-sys-space-2);
   }
   .rd-title { font-size: var(--md-sys-font-size-title-s); }
+  .rd-title-btn {
+    min-height: 36px;
+    padding: 5px 10px;
+    border: 1px solid color-mix(in srgb, var(--rd-accent) 34%, transparent);
+    border-left: 3px solid var(--rd-accent);
+    background: color-mix(in srgb, var(--rd-surface-sunken) 88%, transparent);
+  }
+  .rd-title-btn .rd-title-lead,
+  .rd-title-btn .rd-title-caret { color: var(--rd-accent); }
   .rd-today,
   .rd-count,
   .rd-bookmarks-btn,
   .rd-notes-btn,
   .rd-sync-btn { display: none; }
-  .reader-content { padding: 0 14px var(--md-sys-space-4); }
+  .reader-content { padding: 4px 12px var(--md-sys-space-4); }
+  /* 手机无 hover: 给每个章节句子块清晰左竖标落点 + 轻底边, 点按立即高亮反馈 */
+  .atomic-block {
+    padding: 12px 10px 12px 14px;
+    border-left: 2px solid color-mix(in srgb, var(--rd-ink-3) 26%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--rd-ink-3) 10%, transparent);
+    border-radius: 0 var(--md-sys-radius-sm) var(--md-sys-radius-sm) 0;
+    margin-bottom: 2px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .atomic-block:active {
+    background: var(--rd-state-pressed);
+    border-left-color: var(--rd-accent);
+  }
+  .atomic-block.current {
+    border-left: 3px solid var(--rd-accent);
+    box-shadow: none;
+  }
+  .rd-chapter-menu-item {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    border-left: 3px solid color-mix(in srgb, var(--rd-ink-3) 22%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--rd-ink-3) 10%, transparent);
+  }
   .rd-progress { left: 0; }
   .rd-follow {
     left: 0;
@@ -155,8 +194,24 @@
   }
   .settings-tab { flex: 0 0 auto; }
 
-  /* ---- 书架/书库卡片: 单列, 封面不被压扁 ---- */
-  .book-list { grid-template-columns: 1fr; }
+  /* ---- 书架/书库卡片: UI-03 横向紧凑卡, 一屏可扫 3-4 本 ---- */
+  .book-list { grid-template-columns: 1fr; gap: 10px; }
+  .book-card {
+    display: grid;
+    grid-template-columns: 58px minmax(0, 1fr);
+    column-gap: 12px;
+    row-gap: 4px;
+    padding: 12px;
+    align-items: start;
+  }
+  .book-card > * { grid-column: 2; }
+  .book-card > .book-cover {
+    grid-column: 1;
+    grid-row: 1 / span 6;
+    width: 58px;
+    height: 87px;
+  }
+  .book-card .book-card-actions { padding-top: 4px; }
   .bookshelf-head { gap: var(--md-sys-space-2); }
   .bookshelf-search { min-width: 0; flex: 1; }
 }

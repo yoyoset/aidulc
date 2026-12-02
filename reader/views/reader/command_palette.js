@@ -39,21 +39,18 @@
 
       const actions = document.createElement('div');
       actions.className = 'rd-cmd-actions';
-      const bm = document.createElement('button');
-      bm.className = 'rd-cmd-btn';
-      bm.textContent = '📋 书签面板';
-      bm.onclick = () => { this.close(); this.deps.onShowBookmarks(); };
-      actions.appendChild(bm);
-      const hl = document.createElement('button');
-      hl.className = 'rd-cmd-btn';
-      hl.textContent = '📕 摘录';
-      hl.onclick = () => { this.close(); this.deps.onShowHighlights && this.deps.onShowHighlights(); };
-      actions.appendChild(hl);
-      const stats = document.createElement('button');
-      stats.className = 'rd-cmd-btn';
-      stats.textContent = '📊 本周阅读';
-      stats.onclick = () => { this.close(); this.deps.onShowReadingStats && this.deps.onShowReadingStats(); };
-      actions.appendChild(stats);
+      const mkAction = (iconName, label, fn) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'rd-cmd-btn';
+        if (global.AiduIcons) global.AiduIcons.setButton(b, iconName, label, { size: 15 });
+        else b.textContent = label;
+        b.onclick = () => { this.close(); fn(); };
+        actions.appendChild(b);
+      };
+      mkAction('bookmark', '书签面板', () => this.deps.onShowBookmarks());
+      mkAction('notes', '摘录', () => this.deps.onShowHighlights && this.deps.onShowHighlights());
+      mkAction('stats', '本周阅读', () => this.deps.onShowReadingStats && this.deps.onShowReadingStats());
       box.appendChild(actions);
 
       const hint = document.createElement('div');

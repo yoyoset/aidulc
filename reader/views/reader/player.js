@@ -200,7 +200,6 @@
       audio.playbackRate = this._speed; // 新建的 audio 元素默认 1.0, 补回当前语速
       audio.load();
       audio.addEventListener('loadedmetadata', finishReady, { once: true });
-      audio.addEventListener('error', finishReady, { once: true });
       // 修复: audio 挂到 reader-page; 替换旧实例 (否则 DOM 残留空 src 旧 audio)
       audio.id = 'reader-audio';
       audio.style.display = 'none';
@@ -208,11 +207,19 @@
       const old = document.getElementById('reader-audio');
       if (old) { old.onerror = null; old.remove(); }
       if (page) page.appendChild(audio);
-      audio.addEventListener('error', () => {
-        // UX7 #1: 切章/重开时 prevAudio.src='' (L85) 会让旧一代这个监听器异步触发,
+      let authFallbackTried = false;
+      audio.addEventListener('error', async () => {
+        // UX7 #1: 切章/重开时 prevAudio.src='' 会让旧一代这个监听器异步触发,
         // 此时新章节已经在播——不判 gen 就是"音频正常但报错一闪而过"的假阳性。
         if (gen !== this._generation) return;
-        this._onStatus('音频播放错误: ' + (audio.error ? audio.error.message : '未知'));
+        // APK WebView / 跨域场景下 <audio> 可能丢 Cookie，尝试带 Bearer 的 fetch -> Blob URL 兜底
+        if (mediaUrl && !usedOffline && !authFallbackTried) {
+          authFallbackTried = true;
+          const ok = await this._fallbackAuthBlob(audio, mediaUrl, gen);
+          if (ok) return;
+        }
+        finishReady();
+        this._onStatus('音频播放错误: ' + this._describeMediaError(audio.error));
       });
 
       // 跟读状态机动作: 重复本句 / 播下一句
@@ -376,6 +383,40 @@
     _reportPlayError(e) {
       if (e && e.name === 'AbortError') return;
       this._onStatus('播放失败: ' + ((e && e.message) || e));
+    }
+
+    /** Android WebView 等环境下 <audio src> 可能拿不到 Cookie，改用带 Bearer 的 fetch 转 Blob 播放 */
+    async _fallbackAuthBlob(audio, mediaUrl, gen) {
+      try {
+        const token = global.AiduAuth && global.AiduAuth.token ? global.AiduAuth.token() : '';
+        const headers = token ? { Authorization: 'Bearer ' + token } : {};
+        const res = await fetch(mediaUrl, { headers });
+        if (gen !== this._generation || !res.ok) return false;
+        const blob = await res.blob();
+        if (gen !== this._generation || !blob || blob.size === 0) return false;
+        if (this._blobUrl) URL.revokeObjectURL(this._blobUrl);
+        this._blobUrl = URL.createObjectURL(blob);
+        const wasPlaying = this.playing;
+        audio.src = this._blobUrl;
+        audio.playbackRate = this._speed;
+        audio.load();
+        if (wasPlaying) audio.play().catch((e) => this._reportPlayError(e));
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    _describeMediaError(err) {
+      if (!err) return '未知错误';
+      const codeMap = {
+        1: '播放被中止',
+        2: '网络请求失败',
+        3: '音频解码失败',
+        4: '格式不支持或权限不足',
+      };
+      const label = codeMap[err.code] || ('错误码 ' + err.code);
+      return err.message ? `${label} (${err.message})` : label;
     }
 
     /** 停止播放 (暂停; 锚点留在当前句, 下次开始从锚点句播) */

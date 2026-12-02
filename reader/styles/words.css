@@ -79,8 +79,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--md-sys-space-3);
-  padding: var(--md-sys-space-3) var(--md-sys-space-4) var(--md-sys-space-8);
-  max-width: 900px;
+  padding: var(--md-sys-space-4) var(--md-sys-space-6) var(--md-sys-space-8);
+  max-width: 1120px;
   margin: 0 auto;
 }
 
@@ -89,6 +89,23 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--md-sys-space-3);
+  flex-wrap: wrap;
+}
+.words-title {
+  margin: 0;
+  font-size: var(--md-sys-font-size-headline-m);
+  font-weight: 700;
+  color: var(--md-sys-color-on-surface);
+}
+.words-title-sub {
+  font-size: var(--md-sys-font-size-title-s);
+  font-weight: 400;
+  color: var(--md-sys-color-on-surface-variant);
+}
+.words-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--md-sys-space-2);
   flex-wrap: wrap;
 }
 .words-tabs {
@@ -245,7 +262,11 @@
 }
 .words-search {
   flex: 1;
-  min-width: 160px;
+  min-width: 180px;
+  max-width: 280px;
+}
+.words-sort {
+  margin-left: auto;
 }
 .words-chip {
   border: 1px solid var(--md-sys-color-outline-variant);
@@ -261,6 +282,111 @@
   background: var(--md-sys-color-primary-container);
   color: var(--md-sys-color-on-primary-container);
   border-color: var(--md-sys-color-primary);
+}
+
+.words-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: var(--md-sys-space-4);
+  align-items: start;
+}
+.words-item.is-selected {
+  border-color: var(--md-sys-color-primary);
+  background: color-mix(in srgb, var(--md-sys-color-primary-container) 35%, var(--md-sys-color-surface));
+}
+.words-detail-pane {
+  position: sticky;
+  top: var(--md-sys-space-3);
+  background: var(--md-sys-color-surface);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-radius-lg);
+  padding: var(--md-sys-space-4);
+  box-shadow: var(--md-sys-elevation-1);
+  display: flex;
+  flex-direction: column;
+  gap: var(--md-sys-space-3);
+}
+.words-detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--md-sys-space-2);
+}
+.words-detail-lemma {
+  margin: 0;
+  font-family: var(--md-sys-font-serif);
+  font-size: var(--md-sys-font-size-headline-m);
+}
+.words-detail-phonetic {
+  font-size: var(--md-sys-font-size-body-s);
+  color: var(--md-sys-color-on-surface-variant);
+  margin-top: 2px;
+}
+.words-detail-label {
+  font-size: var(--md-sys-font-size-label-m);
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface-variant);
+}
+.words-detail-def {
+  margin: 0;
+  font-size: var(--md-sys-font-size-body-m);
+  line-height: 1.6;
+}
+.words-detail-quote {
+  margin: 0;
+  border-left: 2px solid var(--md-sys-color-primary);
+  padding-left: var(--md-sys-space-2);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-font-size-body-s);
+  line-height: 1.55;
+}
+.words-detail-freq-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--md-sys-space-2);
+}
+.words-week-chart {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  height: 76px;
+  align-items: end;
+  padding-top: var(--md-sys-space-1);
+}
+.words-week-col {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+}
+.words-week-bar {
+  width: 100%;
+  max-width: 18px;
+  border-radius: var(--md-sys-radius-xs) var(--md-sys-radius-xs) 0 0;
+  background: var(--md-sys-color-surface-variant);
+  min-height: 8px;
+}
+.words-week-bar.is-today {
+  background: var(--md-sys-color-primary);
+}
+.words-week-lbl {
+  font-size: var(--md-sys-font-size-label-s);
+  color: var(--md-sys-color-on-surface-variant);
+}
+.words-notes .notes-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--md-sys-space-3);
+}
+@media (max-width: 1023.98px) {
+  .words-body { grid-template-columns: minmax(0, 1fr); }
+  .words-detail-pane { display: none; }
+}
+@media (max-width: 767.98px) {
+  .words-notes .notes-list { grid-template-columns: minmax(0, 1fr); }
 }
 
 .words-list {

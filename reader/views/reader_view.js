@@ -101,10 +101,9 @@
       this.continuous = null;
       this._pendingPlay = null;
       this.playMenu = null;
-      // 2.1 三模式 (docs/04 §4): read | shadow | listen; 夜间听书浮层与 TTS 兜底
-      this.readerMode = 'read';
-      this.modeBar = null;
-      this.nightView = null;
+      this.actionBar = null;
+      this.followCtrl = global.AiduFollowController ? new AiduFollowController(this) : null;
+      this.listenCtrl = global.AiduListenController ? new AiduListenController(this) : null;
       this._ttsOn = false;
       this._prefetchedFor = -1;
 
@@ -394,7 +393,7 @@
      * 也不会显示), 且由 tracker 的 10s 防抖保证同一句连读不会刷爆计数。
      */
     _trackShadow(index) {
-      if (this.readerMode !== 'shadow') return;
+      if (this.rd.pace !== 'sentence') return;
       const s = this.sentences && this.sentences[index];
       if (!s || !Array.isArray(s.segments)) return;
       const api = global.AiduWordTracker;
@@ -528,38 +527,53 @@
       const top = document.createElement('header');
       top.className = 'rd-top';
       this.topEl = top;
-      if (global.AiduReaderModeBar) {
-        this.modeBar = new AiduReaderModeBar({
-          mode: this.readerMode || 'read',
-          onSelect: (m) => this._setReaderMode(m),
-        });
-        top.appendChild(this.modeBar.el);
-      }
-      const mkBtn = (cls, text, titleText, onClick) => {
+      const mkBtn = (cls, iconName, fallbackText, titleText, onClick) => {
         const b = document.createElement('button');
+        b.type = 'button';
         b.className = cls;
-        b.textContent = text;
+        if (global.AiduIcons && iconName) {
+          b.appendChild(global.AiduIcons.svg(iconName, { size: 19 }));
+        } else {
+          b.textContent = fallbackText;
+        }
         b.title = titleText;
         b.setAttribute('aria-label', titleText);
         b.onclick = onClick;
         return b;
       };
-      const back = mkBtn('rd-back', '←', '返回', () => this.onBack && this.onBack());
-      const title = document.createElement('span');
+      const back = mkBtn('rd-back', 'back', '←', '返回', () => this.onBack && this.onBack());
+      const title = document.createElement('button');
+      title.type = 'button';
       title.className = 'rd-title';
+      if (global.AiduIcons) {
+        const lead = document.createElement('span');
+        lead.className = 'rd-title-lead';
+        lead.appendChild(global.AiduIcons.svg('chapters', { size: 15 }));
+        title.appendChild(lead);
+      }
+      const titleText = document.createElement('span');
+      titleText.className = 'rd-title-text';
+      title.appendChild(titleText);
+      if (global.AiduIcons) {
+        const caret = document.createElement('span');
+        caret.className = 'rd-title-caret';
+        caret.appendChild(global.AiduIcons.svg('chevron-down', { size: 15 }));
+        title.appendChild(caret);
+      }
       this.titleEl = title;
+      this.titleTextEl = titleText;
       const count = document.createElement('span');
       count.className = 'rd-count';
       this.countEl = count;
       const today = document.createElement('span');
       today.className = 'rd-today';
       this.todayEl = today;
-      const bookmarksBtn = mkBtn('rd-gear rd-bookmarks-btn', '🔖', '书签', () => this.bookmarks.showPanel());
-      const notesBtn = mkBtn('rd-gear rd-notes-btn', '📕', '笔记(摘录)', () => this.highlights.togglePanel());
-      const syncBtn = mkBtn('rd-gear rd-sync-btn', '⏱', '跟读校准 (高亮和声音对不上时用)', () => this.calibrator.toggle());
+      const bookmarksBtn = mkBtn('rd-gear rd-bookmarks-btn', 'bookmark', '🔖', '书签', () => this.bookmarks.showPanel());
+      const notesBtn = mkBtn('rd-gear rd-notes-btn', 'notes', '📕', '笔记(摘录)', () => this.highlights.togglePanel());
+      const syncBtn = mkBtn('rd-gear rd-sync-btn', 'sync', '⏱', '跟读校准 (高亮和声音对不上时用)', () => this.calibrator.toggle());
       syncBtn.hidden = true;
       this.syncBtn = syncBtn;
-      const gear = mkBtn('rd-gear', '⚙', '页面设置', () => {
+      const gear = mkBtn('rd-gear', 'settings', '⚙', '页面设置', () => {
         if (this._settings) {
           this._settings.pace = this.rd.pace;
           this._settings.preset = this._presetKey;
@@ -567,7 +581,7 @@
         this.settingsOverlay.setSettings(this._settings);
         this.settingsOverlay.toggle();
       });
-      const playBtn = mkBtn('rd-gear rd-playmenu-btn', '🌙', '连播与睡眠定时', (e) => {
+      const playBtn = mkBtn('rd-gear rd-playmenu-btn', 'moon', '🌙', '连播与睡眠定时', (e) => {
         e.stopPropagation();
         if (this.playMenu) this.playMenu.toggle();
       });
@@ -649,8 +663,21 @@
       });
       this.highlights.attach();
 
-      this.globalStop = new GlobalStopButton({ onToggle: () => this._togglePlayback() });
-      document.body.appendChild(this.globalStop.el);
+      this.globalStop = new GlobalStopButton({
+        onToggle: () => this._togglePlayback(),
+        onListen: () => this._openNightListen(),
+      });
+      document.body.appendChild(this.globalStop.wrap || this.globalStop.el);
+
+      if (global.AiduSentenceActionBar) {
+        this.actionBar = new AiduSentenceActionBar({
+          onPlay: (i) => this._toggleSentencePlay(i),
+          onFollow: (i) => this._toggleFollow(i),
+          onReveal: (i) => this._toggleReveal(i),
+          onBookmark: (i) => { this._toggleBookmark(i); this._syncActionBar(i); },
+        });
+      }
+      this._bindContentTapDelegation();
 
       this.mobileBar = new ReaderMobileToolbar({
         onMode: () => this._cycleMode(),
@@ -695,7 +722,7 @@
       window.addEventListener('scroll', this._onScroll, { passive: true });
       this._onPageHide = () => {
         this._saveProgress();
-        if (this.readerMode === 'listen') this._playbackTick(Date.now());
+        if (this.listenCtrl && this.listenCtrl.listening) this._playbackTick(Date.now());
       };
       window.addEventListener('pagehide', this._onPageHide);
       document.addEventListener('visibilitychange', this._onPageHide);
@@ -721,23 +748,8 @@
       this.supportPanel.el.classList.toggle('visible', this.rd.displayMode === 'bench');
     }
 
-    _updatePaceUI() {
-      if (!this.followBar) return;
-      this.followBar.el.classList.toggle('visible', this.rd.pace === 'sentence');
-    }
-
-    _updateFollowDataAttrs() {
-      const content = document.getElementById('reader-content');
-      if (!content) return;
-      content.dataset.pace = this.rd.pace;
-      content.dataset.blind = (this._blind && this._granularity === 'word') ? '1' : '0';
-      // S5: 句前按钮提示反映通篇/逐句语义 (不新增设置项, 复用 pace)
-      if (this.renderer && this.renderer._blockCache) {
-        this.renderer._blockCache.forEach((c) => {
-          if (c && c.ab && c.ab.setPace) c.ab.setPace(this.rd.pace);
-        });
-      }
-    }
+    _updatePaceUI() { if (this.followCtrl) this.followCtrl.updatePaceUI(); }
+    _updateFollowDataAttrs() { if (this.followCtrl) this.followCtrl.updateFollowDataAttrs(); }
 
     _updateTopCount() {
       if (this.countEl) {
@@ -750,6 +762,7 @@
     async _loadChapter() {
       const chMeta = this.bookpack.chapters[this.chapterIndex];
       if (!chMeta) return;
+      if (this.actionBar) this.actionBar.hide();
 
       this._chapterGen++;
       const gen = this._chapterGen;
@@ -793,7 +806,8 @@
       if (gen !== this._chapterGen) return;
 
       this.topbarTitle = `${this.bookpack.title} · ${chMeta.title || ('第' + (this.chapterIndex + 1) + '章')}`;
-      if (this.titleEl) this.titleEl.textContent = this.topbarTitle;
+      if (this.titleTextEl) this.titleTextEl.textContent = this.topbarTitle;
+      else if (this.titleEl) this.titleEl.textContent = this.topbarTitle;
       if (this.ruler) {
         this.ruler.setChapters(this.bookpack.chapters);
         this.ruler.setCurrent(this.chapterIndex);
@@ -879,89 +893,14 @@
       }
     }
 
-    // ---------------- 连续播放 / 睡眠定时 (P1-1 / P1-2) ----------------
+    // ---------------- 连续播放 / 睡眠定时 (委托 listenCtrl) ----------------
 
-    _setAutoNext(on) {
-      if (!this.continuous) return;
-      this.continuous.setEnabled(on);
-      if (global.AiduPlaybackPrefs) AiduPlaybackPrefs.write({ autoNext: !!on });
-      this._setStatus(on ? '已开启连续播放: 本章播完自动接下一章' : '已关闭连续播放: 本章播完停下');
-      if (this.playMenu) this.playMenu.refresh();
-    }
-
-    _setSleepTimer(value) {
-      if (!this.continuous) return;
-      this.continuous.setSleep(value, Date.now());
-      if (global.AiduPlaybackPrefs) AiduPlaybackPrefs.write({ lastSleep: value });
-      const text = value === 'off' ? '已关闭睡眠定时'
-        : value === 'chapter-end' ? '本章播完后自动暂停'
-          : '约 ' + value + ' 分钟后自动暂停';
-      this._setStatus(text);
-      if (this.playMenu) this.playMenu.refresh();
-    }
-
-    _playbackTick(now) {
-      if (!this.continuous) return null;
-      const d = this.continuous.tick(now);
-      if (d) {
-        this._setStatus('睡眠定时到 —— 已暂停');
-        if (this.playMenu) this.playMenu.refresh();
-      }
-      // docs/04 §4: 播到 80% 预取下一章 (锁屏跨章不现拉音频, iOS 会掐异步请求)
-      const audio = this.player && this.player.audio;
-      const ch = this.bookpack && this.bookpack.chapters
-        ? this.bookpack.chapters[this.chapterIndex] : null;
-      if (audio && audio.duration > 0 && ch
-        && audio.currentTime / audio.duration >= 0.8
-        && this._prefetchedFor !== this.chapterIndex) {
-        this._prefetchedFor = this.chapterIndex;
-        this._prefetchNextAudio(ch);
-      }
-      return d;
-    }
-
-    /** 章末: 连播下一章 / 定时停 / 全书完, 每种都有明确文案 (不静默停)。 */
-    _handleChapterEnded() {
-      if (!this.continuous) return;
-      const d = this.continuous.onChapterEnded(this.chapterIndex, Date.now());
-      if (d.action === 'next') {
-        this._setStatus('本章播完, 自动接第 ' + (d.nextIndex + 1) + ' 章');
-        this._jumpChapter(d.nextIndex, 'first');
-        return;
-      }
-      const msg = d.reason === 'end-of-book' ? '已是最后一章, 播放结束'
-        : d.reason === 'sleep-timer' ? '睡眠定时到 —— 已暂停'
-          : d.reason === 'sleep-chapter-end' ? '本章播完, 睡眠定时已到 —— 已暂停'
-            : '已停止连续播放';
-      this._setStatus(msg);
-      if (this.playMenu) this.playMenu.refresh();
-    }
-
-    /** 锁屏/耳机在章边界按上一句/下一句 → 切章并继续播 (与章节尺同语义)。 */
-    _handleChapterEdge(dir) {
-      if (!this.bookpack) return;
-      if (dir === 'next') {
-        if (this.chapterIndex + 1 >= this.bookpack.chapters.length) { this._setStatus('已是最后一章'); return; }
-        this._jumpChapter(this.chapterIndex + 1, 'first');
-      } else {
-        if (this.chapterIndex <= 0) { this._setStatus('已是第一章'); return; }
-        this._jumpChapter(this.chapterIndex - 1, 'last');
-      }
-    }
-
-    /** P1-3: 预取下一章音频 (仅 Opus 直出; 失败静默, 不阻断当前播放)。 */
-    _prefetchNextAudio(ch) {
-      if (!global.AiduOffline || !AiduOffline.prefetchMedia || !this.bookId || !ch || !ch.audioFile) return;
-      if (!(global.AiduAuth && AiduAuth.isWeb && AiduAuth.isWeb())) return; // 桌面走本地分块, 没有 web 媒体 URL
-      const plan = global.AiduAudioFormat ? AiduAudioFormat.plan(ch.audioFile, this._audioOpts()) : { kind: 'opus' };
-      if (!plan || plan.kind !== 'opus') return;
-      const next = this.bookpack && this.bookpack.chapters[this.chapterIndex + 1];
-      if (!next || !next.audioFile) return;
-      if (!AiduLibraryService.audioUrl) return;
-      const url = AiduLibraryService.audioUrl(this.bookId, next.audioFile, null);
-      if (!url) return;
-      AiduOffline.prefetchMedia(this.bookId, next.audioFile, url).catch(() => {});
-    }
+    _setAutoNext(on) { if (this.listenCtrl) this.listenCtrl.setAutoNext(on); }
+    _setSleepTimer(value) { if (this.listenCtrl) this.listenCtrl.setSleepTimer(value); }
+    _playbackTick(now) { return this.listenCtrl ? this.listenCtrl.playbackTick(now) : null; }
+    _handleChapterEnded() { if (this.listenCtrl) this.listenCtrl.handleChapterEnded(); }
+    _handleChapterEdge(dir) { if (this.listenCtrl) this.listenCtrl.handleChapterEdge(dir); }
+    _prefetchNextAudio(ch) { if (this.listenCtrl) this.listenCtrl.prefetchNextAudio(ch); }
 
     _jumpChapter(idx, play) {
       if (idx < 0 || idx >= this.bookpack.chapters.length || idx === this.chapterIndex) return;
@@ -1112,105 +1051,62 @@
       });
     }
 
-    _toggleFollow(index) {
-      if (this.rd.pace === 'sentence' && this._followTarget === index) {
-        this._exitSentencePace();
-        return;
-      }
-      this._enterSentencePace({ index, play: true });
+    _toggleFollow(index) { if (this.followCtrl) this.followCtrl.toggleFollow(index); }
+    _enterSentencePace(opts = {}) { if (this.followCtrl) this.followCtrl.enterSentencePace(opts); }
+    _exitSentencePace() { if (this.followCtrl) this.followCtrl.exitSentencePace(); }
+    _togglePace() { if (this.followCtrl) this.followCtrl.togglePace(); }
+    _selectPreset(key) { if (this.followCtrl) this.followCtrl.selectPreset(key); }
+    _onFineTune(patch) { if (this.followCtrl) this.followCtrl.onFineTune(patch); }
+    _setSpeed(v) { if (this.followCtrl) this.followCtrl.setSpeed(v); }
+    _onShadowAction(action) { if (this.followCtrl) this.followCtrl.onShadowAction(action); }
+
+    _bindContentTapDelegation() {
+      const content = document.getElementById('reader-content');
+      if (!content) return;
+      let startX = 0, startY = 0;
+      content.addEventListener('pointerdown', (e) => {
+        startX = e.clientX;
+        startY = e.clientY;
+      }, { passive: true });
+      content.addEventListener('click', (e) => {
+        if (Math.hypot(e.clientX - startX, e.clientY - startY) > 8) return;
+        if (e.target.closest('.tok.interactive, .atool, .rd-sent-bar, button, a')) return;
+        const block = e.target.closest('.atomic-block');
+        if (!block) return;
+        const idx = parseInt(block.dataset.index, 10);
+        if (!Number.isFinite(idx)) return;
+        if (this.actionBar && this.actionBar.index === idx) {
+          this.actionBar.hide();
+          return;
+        }
+        this._setAnchor(idx, { scroll: false });
+        this._mountActionBar(block, idx);
+      });
     }
 
-    _enterSentencePace(opts = {}) {
-      const target = opts.index != null ? opts.index : this._anchorIndex;
-      this.rd.setPace('sentence');
-      // 旧跟读目标的 ↻ 按钮态复位 (可能正跟着别的句)
-      if (this._followTarget >= 0 && this._followTarget !== target && this.renderer) {
-        this.renderer.setBlockFollow(this._followTarget, false);
-      }
-      this._followTarget = target;
-      this._updatePaceUI();
-      this._updateFollowDataAttrs();
-      this._persistSettings();
-      if (this.renderer) {
-        this.renderer.setBlockFollow(target, true);
-      }
-      this._setAnchor(target, { scroll: true, center: 0.42 });
-      const preset = AiduFollowPresets.presetByKey(this._presetKey);
-      if (this.followBar) this.followBar.setBeats(1, preset ? preset.repeat : 1);
-      // S5: 逐句模式 = 只播这一句 (句末停, 跟读 repeat 走 shadow), 不复用通篇的 playFrom
-      if (opts.play) this._playOne(target);
+    _mountActionBar(block, idx) {
+      if (!this.actionBar) return;
+      this.actionBar.mountTo(block, idx, this._actionBarState(idx));
     }
 
-    _exitSentencePace() {
-      this.rd.setPace('flow');
-      this._updatePaceUI();
-      this._updateFollowDataAttrs();
-      this._persistSettings();
-      if (this.renderer && this._followTarget >= 0) {
-        this.renderer.setBlockFollow(this._followTarget, false);
-      }
-      this._followTarget = -1;
+    _syncActionBar(idx) {
+      if (!this.actionBar || this.actionBar.index !== idx) return;
+      this.actionBar.updateState(this._actionBarState(idx));
     }
 
-    _togglePace() {
-      if (this.rd.pace === 'flow') this._enterSentencePace({ index: this._anchorIndex, play: false });
-      else this._exitSentencePace();
-    }
-
-    _selectPreset(key) {
-      const p = AiduFollowPresets.presetByKey(key);
-      if (!p) return;
-      this._presetKey = key;
-      // B (2026-08-11): 同步 _settings —— _onSettingsPatch 随后会调 _applySettings,
-      // 它用 _settings.speed 重算 _speed, 不同步的话预设速度会被旧值盖掉。
-      if (this._settings) {
-        this._settings.preset = key;
-        this._settings.speed = p.speed;
-      }
-      this.shadow.setRepeat(p.repeat);
-      this.shadow.setGap(p.gapMs);
-      this.shadow.setSpeed(p.speed);
-      this._speed = p.speed;
-      this.player.speed = p.speed;
-      if (this.player.audio) this.player.audio.playbackRate = p.speed;
-      this._blind = p.blind;
-      if (this.followBar) {
-        this.followBar.setPreset(p);
-        this.followBar.setBeats(1, p.repeat);
-      }
-      this._updateFollowDataAttrs();
-      this._persistSettings();
-    }
-
-    _onFineTune(patch) {
-      if ('repeat' in patch) this.shadow.setRepeat(patch.repeat);
-      if ('gapMs' in patch) this.shadow.setGap(patch.gapMs);
-      if ('speed' in patch) this._setSpeed(patch.speed);
-    }
-
-    _setSpeed(v) {
-      this._speed = Math.min(2, Math.max(0.5, v));
-      this.shadow.setSpeed(this._speed);
-      this.player.speed = this._speed;
-      if (this.player.audio) this.player.audio.playbackRate = this._speed;
-      this._persistSettings();
-    }
-
-    _onShadowAction(action) {
-      if (!this.followBar) return;
-      const preset = AiduFollowPresets.presetByKey(this._presetKey);
-      const total = preset ? preset.repeat : 1;
-      if (action.type === 'next') {
-        this.followBar.setBeats(1, total);
-      } else if (action.type === 'repeat') {
-        const pass = Math.max(1, total - this.shadow.repeatLeft + 1);
-        this.followBar.setBeats(pass, total);
-      }
+    _actionBarState(idx) {
+      return {
+        playing: this.player && this.player.isPlayingSentence(idx),
+        following: this.rd.pace === 'sentence' && this._followTarget === idx,
+        revealed: this.rd.isRevealed(idx),
+        bookmarked: this.bookmarks && this.bookmarks.has ? this.bookmarks.has(idx) : false,
+      };
     }
 
     /** 音频暂停 → 复位所有句内 ▶/❙❙ 按钮 (自然播完/手动暂停都走到这) */
     _onPlayingChange(playing) {
       if (this.globalStop) this.globalStop.setPlaying(playing); // UX7 #2
+      if (this.actionBar && this.actionBar.index >= 0) this._syncActionBar(this.actionBar.index);
       if (playing || !this.renderer) return;
       this.renderer._blockCache.forEach((c) => {
         if (c && c.ab) c.ab.setPlaying(false);
@@ -1245,7 +1141,17 @@
     }
 
     _toggleReveal(index) {
-      if (this.rd.displayMode !== 'guess' || index < 0) return;
+      if (index < 0) return;
+      if (this.rd.displayMode === 'silent') {
+        this._setAnchor(index, { scroll: false });
+        if (this.silentCard) this.silentCard.toggle();
+        return;
+      }
+      if (this.rd.displayMode === 'bench') {
+        this._setAnchor(index, { scroll: false });
+        if (this.supportPanel) this.supportPanel.openTranslation();
+        return;
+      }
       if (!this.renderer) return;
       const c = this.renderer._blockCache.get(index);
       if (!c || !c.ab) return;
@@ -1259,6 +1165,7 @@
         c.ab.setHint('');
         if (newlyVerified) this._markVerified(index);
       }
+      this._syncActionBar(index);
     }
 
     _markVerified(index) {
@@ -1405,63 +1312,8 @@
       return !!(ch && ch.audioFile);
     }
 
-    /**
-     * 显式三模式 (docs/04 §4): 精读 / 跟读 / 听书。
-     * - 精读: 验证式正文, 不改用户当前的 display_mode;
-     * - 跟读: 进入逐句节奏 (跟读条出现), 不自动播放;
-     * - 听书: 打开夜间浮层, 音频继续由 player 播放 (锁屏/连播都在那边)。
-     * 三种模式共享章节与播放位置 —— 切模式不重新加载章节。
-     */
-    _setReaderMode(mode) {
-      const next = ['read', 'shadow', 'listen'].indexOf(mode) >= 0 ? mode : 'read';
-      this.readerMode = next;
-      try { window.localStorage.setItem('aidulc.reader.mode', next); } catch (_) { /* 忽略 */ }
-      document.body.classList.toggle('reader-mode-listen', next === 'listen');
-      if (this.modeBar) this.modeBar.set(next, true);
-
-      if (next === 'listen') {
-        this._openNightListen();
-        return;
-      }
-      this._closeNightListen();
-      if (next === 'shadow') {
-        if (this.rd.pace !== 'sentence') this._enterSentencePace({ index: this._anchorIndex, play: false });
-      } else if (!this._ttsOn) {
-        if (this.rd.pace === 'sentence') this._exitSentencePace();
-      }
-      this._updatePaceUI();
-    }
-
-    _openNightListen() {
-      if (!global.AiduNightListenView) return;
-      if (this.nightView) this.nightView.close();
-      this.nightView = new global.AiduNightListenView({
-        getAudio: () => (this.player ? this.player.audio : null),
-        hasAudio: () => this._chapterHasAudio(),
-        getBook: () => this.bookpack,
-        getChapterIndex: () => this.chapterIndex,
-        getSentences: () => this.sentences,
-        getLang: () => (this.bookpack && this.bookpack.sourceLanguage) || 'en',
-        coverUrl: () => {
-          const cover = this.bookpack && this.bookpack.cover;
-          if (!cover || !global.AiduLibraryService || !AiduLibraryService.mediaUrl) return null;
-          return AiduLibraryService.mediaUrl(this.bookId, cover);
-        },
-        onPrevChapter: () => this._handleChapterEdge('prev'),
-        onNextChapter: () => this._handleChapterEdge('next'),
-        onSleep: (value) => this._setSleepTimer(value),
-        getSleepState: () => (this.continuous ? this.continuous.snapshot(Date.now()) : null),
-        onExit: () => this._setReaderMode('read'),
-      });
-      this.nightView.open();
-    }
-
-    _closeNightListen() {
-      if (this.nightView) {
-        this.nightView.close();
-        this.nightView = null;
-      }
-    }
+    _openNightListen() { if (this.listenCtrl) this.listenCtrl.openNightListen(); }
+    _closeNightListen() { if (this.listenCtrl) this.listenCtrl.closeNightListen(); }
 
     /** 播放键统一入口: 有音频走播放器, 无音频走系统 TTS (B1), 绝不静默无事发生。 */
     _togglePlayback() {
@@ -1504,6 +1356,7 @@
       this._chapterGen++;
       // 2.1 三模式: 关夜间浮层 + 停系统朗读 + 清掉模式类 (路由切走不留黑屏)
       this._closeNightListen();
+      if (this.actionBar) this.actionBar.destroy();
       this._ttsOn = false;
       if (global.speechSynthesis) {
         try { global.speechSynthesis.cancel(); } catch (_) { /* 忽略 */ }

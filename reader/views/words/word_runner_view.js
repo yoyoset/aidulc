@@ -180,11 +180,40 @@
       });
       this._stage.appendChild(actions);
 
-      const say = el('button', 'btn-small words-say', '朗读');
+      const prefsRow = el('div', 'words-grade-row');
+      const pinBtn = el('button', 'btn-small');
+      if (global.AiduIcons) global.AiduIcons.setButton(pinBtn, 'heart', '重点记', { size: 15 });
+      else pinBtn.textContent = '❤️ 重点记';
+      pinBtn.type = 'button';
+      pinBtn.onclick = () => this._setPref(w, 'pin');
+      const muteBtn = el('button', 'btn-small');
+      if (global.AiduIcons) global.AiduIcons.setButton(muteBtn, 'thumb-down', '太熟了', { size: 15 });
+      else muteBtn.textContent = '👎 太熟了';
+      muteBtn.type = 'button';
+      muteBtn.onclick = () => this._setPref(w, 'mute');
+      const say = el('button', 'btn-small words-say');
+      if (global.AiduIcons) global.AiduIcons.setButton(say, 'speaker', '朗读', { size: 15 });
+      else say.textContent = '朗读';
       say.type = 'button';
       say.onclick = () => this._speak(w.lemma);
-      this._stage.appendChild(say);
+      prefsRow.append(pinBtn, muteBtn, say);
+      this._stage.appendChild(prefsRow);
       this._syncMediaSession(w);
+    }
+
+    _setPref(w, mode) {
+      if (!w || !w.lemma) return;
+      try {
+        const key = 'aidulc.words.prefs';
+        const map = JSON.parse(localStorage.getItem(key) || '{}') || {};
+        map[String(w.lemma).toLowerCase()] = mode;
+        localStorage.setItem(key, JSON.stringify(map));
+      } catch (_) {}
+      if (mode === 'mute') {
+        this._grade({ key: 'easy', label: '简单', event: 'review_easy', stage: 'mastered' });
+      } else {
+        if (global.AiduToast) AiduToast.show('已设为重点词，优先推荐', 'success');
+      }
     }
 
     /** 锁屏标题/播放态跟随当前词; 不支持就静默跳过 */

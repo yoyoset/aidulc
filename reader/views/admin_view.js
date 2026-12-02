@@ -37,16 +37,24 @@
       const scope = scopeOf(this.store);
       const admin = scope !== 'reader';
 
-      const wrap = el('div', 'settings-view');
-      wrap.appendChild(el('h1', null, admin ? '管理面板' : '我的'));
-      wrap.appendChild(el('div', 'settings-hint',
+      const wrap = el('div', 'settings-view admin-hub-view');
+      const head = el('div', 'admin-hub-head');
+      const titleWrap = el('div');
+      titleWrap.appendChild(el('h1', null, admin ? '管理中枢' : '我的'));
+      titleWrap.appendChild(el('div', 'settings-hint',
         admin
-          ? '这台服务器归你管: 阅读数据、书包和 AI 配置都在这里。'
+          ? '管理本地及云端备料任务、书库资源、成员权限与存储备份。'
           : '阅读数据保存在家里的服务器上, 换设备登录后仍是同一份进度。'));
-      const capsForAuth = global.AiduRuntimeModules ? AiduRuntimeModules.getCapabilities() : null;
-      // 2.0: 账户鉴权是默认路径; `auth_required=false` 只表示没设引导口令 AIDULC_AUTH_TOKEN,
-      // 不再意味着"谁都能进"。旧提示会吓到用户, 已删除。
-      void capsForAuth;
+      head.appendChild(titleWrap);
+      if (admin) {
+        const refresh = el('button', 'btn-small', '↻ 刷新');
+        refresh.type = 'button';
+        refresh.onclick = () => {
+          if (this._prepHub && prepPane && prepPane.classList.contains('active')) this._prepHub.resume();
+        };
+        head.appendChild(refresh);
+      }
+      wrap.appendChild(head);
 
       const tabbar = el('div', 'settings-tabs');
       const panes = el('div', 'settings-panes');
@@ -64,16 +72,13 @@
         return pane;
       };
 
-      const readingPane = addTab('reading', '阅读偏好');
-      // 2.1: 备料中心是管理中枢的第 2 个分区 (docs/04 §3.1), 入口不再"失踪"
+      const booksPane = admin ? addTab('books', '书库管理') : null;
       const prepPane = admin ? addTab('prep', '备料中心') : null;
+      const usersPane = admin ? addTab('users', '成员与权限') : null;
+      const readingPane = !admin ? addTab('reading', '阅读偏好') : null;
       const aiPane = addTab('ai', 'AI 与词典');
-      const booksPane = admin ? addTab('books', '书库与标签') : null;
-      const usersPane = admin ? addTab('users', '用户与权限') : null;
-      const keysPane = admin ? addTab('keys', '制片密钥') : null;
-      const devicesPane = admin ? addTab('devices', '设备与令牌') : null;
-      const syncPane = addTab('sync', '热备与迁移');
-      const accountPane = addTab('account', '账户');
+      const syncPane = addTab('sync', admin ? '存储与热备' : '同步状态');
+      const accountPane = !admin ? addTab('account', '账户') : null;
 
       let wanted = this.store && this.store.state && this.store.state.adminTab;
       // 深链接: #/dashboard?tab=users 可直接落到某个管理分区
@@ -81,11 +86,13 @@
         const qs = new URLSearchParams((window.location.hash.split('?')[1] || ''));
         if (qs.get('tab')) wanted = qs.get('tab');
       } catch (_) { /* 老浏览器无 URLSearchParams 时忽略 */ }
+      if (wanted === 'keys') wanted = 'prep';
+      if (wanted === 'devices') wanted = 'users';
       if (wanted && paneMap[wanted]) {
         if (this.store.set) this.store.set({ adminTab: null });
         this._activate(tabbar, panes, wanted);
       } else {
-        this._activate(tabbar, panes, 'reading');
+        this._activate(tabbar, panes, admin ? 'prep' : 'reading');
       }
 
       const layout = el('div', 'settings-layout');
@@ -93,22 +100,20 @@
       wrap.appendChild(layout);
       container.appendChild(wrap);
 
-      // 分区渲染: 阅读偏好复用桌面端同一套控件 (主题/主题色/儿童模式)
-      if (global.SettingsReadingTab) new SettingsReadingTab().render(readingPane);
+      // 分区渲染
+      if (readingPane && global.SettingsReadingTab) new SettingsReadingTab().render(readingPane);
       if (prepPane && global.AdminPrepHubMgr) {
         this._prepHub = new AdminPrepHubMgr();
         this._prepHub.render(prepPane);
-        // render 里的 _activate 发生在实例创建之前, 这里补一次"当前就在备料分区"
         if (prepPane.classList.contains('active')) this._prepHub.resume();
       }
       if (global.AdminAiSection) new AdminAiSection().render(aiPane, { scope });
       if (booksPane && global.AdminBooksSection) new AdminBooksSection().render(booksPane);
       if (usersPane && global.AdminUsersMgr) new AdminUsersMgr().render(usersPane);
-      if (keysPane && global.AdminIngestMgr) new AdminIngestMgr().render(keysPane);
-      if (devicesPane && global.AdminDevicesSection) new AdminDevicesSection().render(devicesPane);
+      if (usersPane && global.AdminDevicesSection) new AdminDevicesSection().render(usersPane);
       if (admin && global.AiduConnectionPanel) new AiduConnectionPanel().render(syncPane);
       if (global.AdminDataSection) new AdminDataSection().render(syncPane, { scope });
-      if (global.AdminAccountSection) new AdminAccountSection().render(accountPane, { scope });
+      if (accountPane && global.AdminAccountSection) new AdminAccountSection().render(accountPane, { scope });
     }
 
     _activate(tabbar, panes, id) {

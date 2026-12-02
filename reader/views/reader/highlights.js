@@ -151,7 +151,8 @@
       make('记语法', 'grammar');
       make('写批注', 'note');
       if (global.AiduAuth && AiduAuth.isWeb && AiduAuth.isWeb()) {
-        const ai = make('✨ AI 精析', null, 'hl-capture-ai');
+        const ai = make('AI 精析', null, 'hl-capture-ai');
+        if (global.AiduIcons) global.AiduIcons.setButton(ai, 'sparkle', 'AI 精析', { size: 14 });
         ai.onclick = (e) => {
           e.stopPropagation();
           this._aiAnalyze(ai, block, text, rect);
@@ -219,7 +220,8 @@
       const lang = this._lang();
       const card = await global.AiduHighlightAI.analyze(this.deps, lang, block, text);
       btn.disabled = false;
-      btn.textContent = '✨ AI 精析';
+      if (global.AiduIcons) global.AiduIcons.setButton(btn, 'sparkle', 'AI 精析', { size: 14 });
+      else btn.textContent = '✨ AI 精析';
       if (!card) return;
       const h = global.AiduHighlightAI.buildCard(this.deps, lang, block, text, card, currentUser());
       const save = await this.saveHighlight(h);

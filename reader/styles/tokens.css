@@ -83,10 +83,12 @@
   --md-sys-elevation-2: 0 1px 2px rgba(74, 47, 28, 0.10), 0 2px 6px rgba(74, 47, 28, 0.07);
   --md-sys-elevation-3: 0 2px 4px rgba(74, 47, 28, 0.12), 0 6px 14px rgba(74, 47, 28, 0.10);
 
-  /* ---- state layers (与陶土强调色同源的低透明度) ---- */
-  --md-sys-state-hover: rgba(156, 106, 74, 0.08);
-  --md-sys-state-focus: rgba(156, 106, 74, 0.12);
-  --md-sys-state-pressed: rgba(156, 106, 74, 0.14);
+  /* ---- state layers (与陶土强调色同源的清晰交互落差) ---- */
+  --md-sys-state-hover: rgba(156, 106, 74, 0.13);
+  --md-sys-state-focus: rgba(156, 106, 74, 0.18);
+  --md-sys-state-pressed: rgba(156, 106, 74, 0.22);
+  --rd-state-hover: color-mix(in srgb, var(--rd-accent) 14%, transparent);
+  --rd-state-pressed: color-mix(in srgb, var(--rd-accent) 22%, transparent);
 
   /* ---- typography ---- */
   --md-sys-font-sans: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
@@ -243,6 +245,13 @@ body[data-theme="dark"] {
   --rd-hl: #6fc9a8;
   --rd-select: #b3a0d8;
   --rd-dim: 0.30;
+
+  /* 深色态交互层: 提亮混合比例, 避免深底叠暗色几乎不可见 */
+  --md-sys-state-hover: color-mix(in srgb, var(--md-sys-color-primary) 18%, transparent);
+  --md-sys-state-focus: color-mix(in srgb, var(--md-sys-color-primary) 24%, transparent);
+  --md-sys-state-pressed: color-mix(in srgb, var(--md-sys-color-primary) 28%, transparent);
+  --rd-state-hover: color-mix(in srgb, var(--rd-accent) 20%, transparent);
+  --rd-state-pressed: color-mix(in srgb, var(--rd-accent) 30%, transparent);
 
   /* 深色纸纹: 换成更淡的暖灰, 深色下不刺眼 (完整设计交付确认 §09) */
   --rd-grain-1: rgba(232, 226, 214, 0.010);

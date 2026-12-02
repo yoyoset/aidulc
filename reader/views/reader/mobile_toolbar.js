@@ -16,17 +16,21 @@
       this.el.setAttribute('role', 'toolbar');
       this.el.setAttribute('aria-label', '阅读工具');
       const items = [
-        ['模式', '切换显示模式', () => this.opts.onMode && this.opts.onMode()],
-        ['🔖', '书签', () => this.opts.onBookmarks && this.opts.onBookmarks()],
-        ['📕', '笔记', () => this.opts.onNotes && this.opts.onNotes()],
-        ['🔍', '搜索', () => this.opts.onSearch && this.opts.onSearch()],
-        ['📊', '统计', () => this.opts.onStats && this.opts.onStats()],
+        ['mode-guess', '先答后核', '切换显示模式', () => this.opts.onMode && this.opts.onMode()],
+        ['bookmark', '书签', '书签', () => this.opts.onBookmarks && this.opts.onBookmarks()],
+        ['notes', '笔记', '笔记', () => this.opts.onNotes && this.opts.onNotes()],
+        ['search', '搜索', '搜索', () => this.opts.onSearch && this.opts.onSearch()],
+        ['stats', '统计', '统计', () => this.opts.onStats && this.opts.onStats()],
       ];
-      this.buttons = items.map(([label, aria, fn]) => {
+      this.buttons = items.map(([iconName, label, aria, fn]) => {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'rd-mobile-bar-btn';
-        b.textContent = label;
+        if (global.AiduIcons) {
+          global.AiduIcons.setButton(b, iconName, label, { size: 19, labelClass: 'rd-mobile-bar-label' });
+        } else {
+          b.textContent = label;
+        }
         b.setAttribute('aria-label', aria);
         b.onclick = (e) => { e.stopPropagation(); fn(); };
         this.el.appendChild(b);
@@ -42,8 +46,17 @@
     }
 
     setModeLabel(mode) {
-      const map = { guess: '先答后核', silent: '静默正文', bench: '对照台' };
-      this.buttons[0].textContent = map[mode] || '模式';
+      const map = {
+        guess: ['mode-guess', '先答后核'],
+        silent: ['mode-silent', '静默正文'],
+        bench: ['mode-bench', '对照台'],
+      };
+      const [iconName, label] = map[mode] || ['mode-guess', '模式'];
+      if (global.AiduIcons) {
+        global.AiduIcons.setButton(this.buttons[0], iconName, label, { size: 19, labelClass: 'rd-mobile-bar-label' });
+      } else {
+        this.buttons[0].textContent = label;
+      }
     }
   }
 

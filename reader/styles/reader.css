@@ -44,12 +44,23 @@ body.reader-active ::selection {
 .rd-title {
   flex: 1;
   min-width: 0;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
   font-weight: 600;
   font-size: var(--md-sys-font-size-title-m);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: var(--rd-ink);
+  text-align: left;
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 5px 10px;
+  border-radius: var(--md-sys-radius-sm);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
 }
+.rd-title-text { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rd-title-lead, .rd-title-caret { display: inline-flex; align-items: center; color: var(--rd-ink-3); flex-shrink: 0; transition: color 0.15s ease, transform 0.18s ease; }
 .rd-count {
   color: var(--rd-ink-3);
   font-family: Consolas, monospace;
@@ -68,94 +79,34 @@ body.reader-active ::selection {
   color: var(--rd-ink-2);
   font-size: 1rem;
   cursor: pointer;
-  padding: 4px 8px;
+  padding: 6px 8px;
   border-radius: var(--md-sys-radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
 }
-.rd-back:hover, .rd-gear:hover { background: var(--md-sys-state-hover); color: var(--rd-ink); }
+.rd-back:hover, .rd-gear:hover { background: var(--rd-state-hover); color: var(--rd-ink); }
+.rd-back:active, .rd-gear:active { background: var(--rd-state-pressed); transform: scale(0.95); }
 
-/* UX6 #5 (2026-08-13): 章节下拉菜单 —— 顶栏章名可点, 章多时精确选章 */
-.rd-title-btn { cursor: pointer; }
-.rd-title-btn::after { content: ' ▾'; color: var(--rd-ink-3); font-size: 0.8em; }
-.rd-title-btn:hover::after { color: var(--rd-accent); }
-.rd-chapter-menu {
-  position: fixed;
-  top: 48px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(360px, 92vw);
-  max-height: 60vh;
-  background: var(--rd-surface);
-  border: 1px solid var(--rd-surface-sunken);
-  border-radius: var(--md-sys-radius-md);
-  box-shadow: var(--md-sys-elevation-3);
-  z-index: var(--z-drawer);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-.rd-chapter-menu-list { overflow-y: auto; padding: 6px; }
-.rd-chapter-menu-item {
-  display: block;
-  width: 100%;
-  text-align: left;
-  border: 0;
-  background: transparent;
-  color: var(--rd-ink);
-  font-size: var(--md-sys-font-size-body-s);
-  padding: 7px 10px;
-  border-radius: var(--md-sys-radius-sm);
+/* UX6 #5: 章节下拉触发器 —— 顶栏章名明确可点, 悬停/展开/按压均有高辨识反馈 */
+.rd-title-btn {
   cursor: pointer;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  background: color-mix(in srgb, var(--rd-surface-sunken) 75%, transparent);
+  border-color: color-mix(in srgb, var(--rd-ink-3) 26%, transparent);
 }
-.rd-chapter-menu-item:hover { background: var(--rd-state-hover); }
-.rd-chapter-menu-item.current { background: var(--rd-accent); color: var(--rd-surface-raised); font-weight: 650; }
+.rd-title-btn:hover, .rd-title-btn.is-open {
+  background: var(--rd-state-hover);
+  border-color: var(--rd-accent);
+}
+.rd-title-btn:hover .rd-title-lead,
+.rd-title-btn:hover .rd-title-caret,
+.rd-title-btn.is-open .rd-title-lead,
+.rd-title-btn.is-open .rd-title-caret { color: var(--rd-accent); }
+.rd-title-btn.is-open .rd-title-caret { transform: rotate(180deg); }
+.rd-title-btn:active { background: var(--rd-state-pressed); transform: scale(0.985); }
 
-/* P1-1/P1-2: 顶栏「🌙」连播 + 睡眠定时面板 */
-.rd-playmenu {
-  position: fixed;
-  top: 48px;
-  right: 12px;
-  width: min(280px, 92vw);
-  background: var(--rd-surface);
-  border: 1px solid var(--rd-surface-sunken);
-  border-radius: var(--md-sys-radius-md);
-  box-shadow: var(--md-sys-elevation-3);
-  z-index: var(--z-popover);
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.rd-playmenu-title { font-weight: 650; color: var(--rd-ink); font-size: var(--md-sys-font-size-title-s); }
-.rd-playmenu-label { color: var(--rd-ink-3); font-size: var(--md-sys-font-size-label-l); }
-.rd-playmenu-row {
-  border: 0;
-  background: var(--rd-surface-sunken);
-  color: var(--rd-ink);
-  border-radius: var(--md-sys-radius-sm);
-  padding: 8px 10px;
-  text-align: left;
-  cursor: pointer;
-  font-size: var(--md-sys-font-size-body-s);
-}
-.rd-playmenu-row[aria-pressed="true"] { background: var(--rd-accent); color: var(--rd-surface-raised); }
-.rd-playmenu-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.rd-playmenu-chip {
-  border: 1px solid var(--rd-surface-sunken);
-  background: transparent;
-  color: var(--rd-ink-2);
-  border-radius: 999px;
-  padding: 5px 10px;
-  font-size: var(--md-sys-font-size-label-l);
-  cursor: pointer;
-  min-height: 32px;
-}
-.rd-playmenu-chip.active { background: var(--rd-accent); border-color: var(--rd-accent); color: var(--rd-surface-raised); }
-.rd-playmenu-remaining { color: var(--rd-ink-3); font-size: var(--md-sys-font-size-label-l); min-height: 1em; }
-/* hidden 属性必须压过 .rd-playmenu 的 display:flex, 否则面板打开状态失效 */
-.rd-playmenu[hidden] { display: none; }
+/* 章节下拉菜单 (.rd-chapter-menu*) 与睡眠定时面板 (.rd-playmenu*) 见 reader_overlays.css */
 
 /* P3-2b: 窄屏阅读器底部工具条 (桌面不出现; 与底栏/进度轨避让) */
 .rd-mobile-bar { display: none; }
@@ -179,20 +130,28 @@ body.reader-active ::selection {
     border: 0;
     background: transparent;
     color: var(--rd-ink-2);
-    font-size: var(--md-sys-font-size-label-l);
+    font-size: var(--md-sys-font-size-label-s);
     cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+    -webkit-tap-highlight-color: transparent;
   }
-  .rd-mobile-bar-btn:active { background: var(--rd-state-hover); }
+  .rd-mobile-bar-btn:active { background: var(--rd-state-pressed); color: var(--rd-accent); transform: scale(0.95); }
   body.has-mobile-bar .rd-progress { bottom: calc(52px + env(safe-area-inset-bottom)); height: 44px; background: transparent; }
   body.has-mobile-bar .rd-progress-rail { height: 44px; }
   body.has-mobile-bar .rd-progress-rail::-webkit-slider-runnable-track { height: 3px; margin-top: 20px; }
   body.has-mobile-bar .rd-global-stop { bottom: calc(68px + env(safe-area-inset-bottom)); }
   body.has-mobile-bar .reader-content { padding-bottom: calc(45vh + 56px); }
-  /* P3-4: 阅读器触控目标 ≥44×44 (顶栏图标/句内工具), 视觉仍围绕字体大小 */
+  /* P3-4: 阅读器触控目标 ≥44×44; 窄屏隐藏左侧悬浮 .tools，统一由句下 .rd-sent-bar 承接 */
   .rd-back, .rd-gear { min-width: 44px; min-height: 44px; }
-  .atool { min-width: 44px; min-height: 44px; padding: 0 8px; }
+  .tools { display: none; }
   .rd-playmenu-row { min-height: 44px; }
   .rd-playmenu-chip { min-height: 44px; min-width: 44px; }
+  body.has-mobile-bar .rd-global-fab { left: 16px; right: auto; bottom: calc(68px + env(safe-area-inset-bottom)); }
 }
 
 /* ---- 章节尺: 最左 26px 一列刻度, 整本书压成一列 ---- */
@@ -244,25 +203,80 @@ body.reader-active ::selection {
   background: var(--rd-surface-sunken);
 }
 
-/* ---- UX7 #2: 浮动全局播放/停止按钮 (右下角常驻, 无音频章节隐藏) ---- */
-.rd-global-stop {
+/* ---- 浮动全局播放 + 息屏听书胶囊 ---- */
+.rd-global-fab {
   position: fixed;
   right: 24px;
   bottom: 32px;
   z-index: var(--z-mini-player);
-  width: 52px;
-  height: 52px;
-  border: none;
-  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--md-sys-radius-pill);
   background: var(--md-sys-color-primary);
   color: var(--md-sys-color-on-primary);
+  box-shadow: var(--md-sys-elevation-2);
+  overflow: hidden;
+}
+.rd-global-stop,
+.rd-global-listen {
+  min-width: 46px;
+  height: 46px;
+  padding: 0 12px;
+  border: none;
+  background: transparent;
+  color: inherit;
   font-size: var(--md-sys-font-size-title-m);
   cursor: pointer;
-  box-shadow: var(--md-sys-elevation-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
-.rd-global-stop:hover { filter: brightness(1.08); }
-.rd-global-stop.playing { background: var(--md-sys-color-neutral); }
-.rd-global-stop[hidden] { display: none; }
+.rd-global-listen {
+  border-left: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+}
+.rd-global-stop:hover, .rd-global-listen:hover { filter: brightness(1.08); }
+.rd-global-fab.playing { background: var(--md-sys-color-neutral); }
+.rd-global-fab[hidden], .rd-global-stop[hidden] { display: none; }
+
+/* ---- 单实例句下操作微条 (点句出现) ---- */
+.rd-sent-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 4px 6px;
+  border-radius: var(--md-sys-radius-md, 10px);
+  background: var(--rd-surface-raised);
+  border: 1px solid var(--rd-surface-sunken);
+  box-shadow: var(--md-sys-elevation-1);
+}
+.rd-sent-bar[hidden] { display: none; }
+.rd-sent-btn {
+  flex: 1;
+  min-height: 38px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--md-sys-radius-sm, 6px);
+  background: transparent;
+  color: var(--rd-ink-2);
+  font: inherit;
+  font-size: var(--md-sys-font-size-label-l);
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+}
+.rd-sent-btn.rd-sent-bm { flex: 0 0 auto; min-width: 40px; }
+.rd-sent-btn:hover { background: var(--rd-state-hover); color: var(--rd-ink); }
+.rd-sent-btn:active { background: var(--rd-state-pressed); transform: scale(0.96); }
+.rd-sent-btn.active {
+  background: var(--rd-accent);
+  color: var(--rd-surface-raised);
+  font-weight: 600;
+}
 
 /* ---- 底部 3px 进度轨 ---- */
 .rd-progress {
@@ -306,12 +320,19 @@ body.reader-active ::selection {
   content-visibility: auto;
   contain-intrinsic-size: auto 120px;
   position: relative;
-  padding: 14px 8px 14px 52px;   /* 左侧 52px 让位给句内三开关 */
+  padding: 14px 10px 14px 52px;   /* 左侧 52px 让位给句内三开关 */
   border-radius: var(--md-sys-radius-md);
-  transition: background-color 0.15s ease, opacity 0.15s ease;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
   opacity: 1;
 }
-.atomic-block:hover { background: var(--md-sys-state-hover); }
+.atomic-block:hover {
+  background: var(--rd-state-hover);
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--rd-accent) 60%, transparent);
+}
+.atomic-block.current {
+  background: color-mix(in srgb, var(--rd-accent) 9%, transparent);
+  box-shadow: inset 3px 0 0 var(--rd-accent);
+}
 /* 摘录句标记 (S6: 独立通道 --rd-hl, 不再用 warning 琥珀 —— 与短语线 rd-mark 撞色) */
 .atomic-block.highlighted {
   box-shadow: inset 3px 0 0 color-mix(in srgb, var(--rd-hl) 70%, transparent);

@@ -36,6 +36,27 @@
       if (submitted && typeof submitted.then === 'function') {
         submitted.then((r) => this._maybeNudge(r)).catch(() => {});
       }
+      this._autoBoostWord(word);
+    }
+
+    /** 听歌式无感提权：查词自动纳入待背词池并提升今日优先级 */
+    _autoBoostWord(word) {
+      try {
+        if (global.localStorage && localStorage.getItem('aidulc.words.auto_enqueue') === '0') return;
+      } catch (_) {}
+      if (!word || !global.AiduWordsService || !AiduWordsService.add) return;
+      const lemma = String(word).trim().toLowerCase();
+      if (!lemma) return;
+      const lang = (global.AiduAuth && AiduAuth.primaryLang && AiduAuth.primaryLang()) || 'en';
+      AiduWordsService.add({
+        lang,
+        lemma,
+        word,
+        example_sentence: typeof this._context === 'string' ? this._context : '',
+        source_book_key: (this._source && this._source.editionId) || '',
+      }).then((r) => {
+        if (r && r.ok && this.onVocabAdded) this.onVocabAdded(word);
+      }).catch(() => {});
     }
 
     _maybeNudge(resp) {
@@ -72,6 +93,7 @@
     }
 
     _mount() {
+      if (typeof document !== 'undefined' && document.body) document.body.classList.add('dict-open');
       if (global.AiduOverlayHost) {
         global.AiduOverlayHost.manager().open({
           id: 'drawer-dict',
@@ -88,6 +110,7 @@
     }
 
     _notifyClosed() {
+      if (typeof document !== 'undefined' && document.body) document.body.classList.remove('dict-open');
       if (this._closedNotified) return;
       this._closedNotified = true;
       this._unbindDocClick();

@@ -304,10 +304,16 @@
           stats.appendChild(el('span', 'book-stat', `已读 ${Math.round(book.time_spent_ms / 60000)} 分钟`));
         }
         if (book.notes_count) {
-          stats.appendChild(el('span', 'book-stat', `📝 ${book.notes_count} 条笔记`));
+          const s = el('span', 'book-stat');
+          if (global.AiduIcons) global.AiduIcons.setButton(s, 'notes', `${book.notes_count} 条笔记`, { size: 14 });
+          else s.textContent = `📝 ${book.notes_count} 条笔记`;
+          stats.appendChild(s);
         }
         if (book.bookmarks_count) {
-          stats.appendChild(el('span', 'book-stat', `🔖 ${book.bookmarks_count} 个书签`));
+          const s = el('span', 'book-stat');
+          if (global.AiduIcons) global.AiduIcons.setButton(s, 'bookmark', `${book.bookmarks_count} 个书签`, { size: 14 });
+          else s.textContent = `🔖 ${book.bookmarks_count} 个书签`;
+          stats.appendChild(s);
         }
         if (stats.childElementCount) card.appendChild(stats);
         // R6 改进: 处理中的书显示实时进度 (来自 job_list 匹配)

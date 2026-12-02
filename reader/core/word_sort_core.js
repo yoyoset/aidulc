@@ -244,12 +244,53 @@
     return out;
   }
 
+  /** 听歌式推荐分数: 原 priorityScore + 今日查过(+2000) + 用户喜好置顶/降权(±5000) */
+  function isClickedToday(item, opts) {
+    const o = opts || {};
+    const now = num(o.now, 0);
+    const lastAt = num(field(item, 'lastClickedAt', 'last_clicked_at'), 0);
+    if (now > 0 && lastAt > 0 && (now - lastAt) <= DAY_MS && lastAt <= now) return true;
+    const today = num(o.today, 0);
+    const lastDay = num(field(item, 'lastClickedDay', 'last_clicked_day'), 0);
+    if (today > 0 && lastDay > 0 && lastDay === today) return true;
+    return false;
+  }
+
+  function recommendScore(word, opts) {
+    const o = opts || {};
+    const base = priorityScore(word);
+    const todayBonus = isClickedToday(word, o) ? 2000 : 0;
+    const prefs = o.prefs || {};
+    const pref = prefs[lemmaOf(word).toLowerCase()];
+    const prefBonus = pref === 'pin' ? 5000 : (pref === 'mute' ? -5000 : 0);
+    return base + todayBonus + prefBonus;
+  }
+
+  /**
+   * 听歌式每日流式小批队列 (默认 20 词):
+   * 今日刚查过 > 近 7 天反复查 > 当前书到期复习; 长期冷词/降权词自动沉底。
+   */
+  function buildDailyStream(items, opts) {
+    const o = opts || {};
+    const limit = Math.max(1, Math.floor(num(o.limit, 20)));
+    const list = (items || []).slice();
+    list.sort((a, b) => {
+      const r = byNum(recommendScore(a, o), recommendScore(b, o), 'desc');
+      if (r) return r;
+      return compare(a, b, 'reading_priority');
+    });
+    return list.slice(0, limit);
+  }
+
   global.AiduWordSort = {
     SORTS,
     FILTERS,
     RECENT_CLICKS_CAP,
     CLICK_COUNT_CAP,
     priorityScore,
+    isClickedToday,
+    recommendScore,
+    buildDailyStream,
     isDue,
     isStubborn,
     compare,

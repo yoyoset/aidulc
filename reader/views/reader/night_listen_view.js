@@ -57,15 +57,41 @@
       // 封面 + 书名 + 章节
       const art = el('div', 'nl-art');
       const cover = el('div', 'nl-cover');
+      this._coverEl = cover;
+      this._coverBlobUrl = null;
+      const setPlaceholder = () => {
+        cover.innerHTML = '';
+        const ch = (d.getBook && d.getBook() && d.getBook().title) || 'a';
+        cover.textContent = String(ch).trim().charAt(0).toUpperCase();
+      };
       const url = d.coverUrl && d.coverUrl();
       if (url) {
         const img = document.createElement('img');
         img.src = url;
         img.alt = '';
+        let retried = false;
+        img.onerror = async () => {
+          if (!retried) {
+            retried = true;
+            try {
+              const token = global.AiduAuth && global.AiduAuth.token ? global.AiduAuth.token() : '';
+              const headers = token ? { Authorization: 'Bearer ' + token } : {};
+              const res = await fetch(url, { headers });
+              if (res.ok) {
+                const blob = await res.blob();
+                if (blob && blob.size > 0 && this.el) {
+                  this._coverBlobUrl = URL.createObjectURL(blob);
+                  img.src = this._coverBlobUrl;
+                  return;
+                }
+              }
+            } catch (_) { /* 回退占位 */ }
+          }
+          setPlaceholder();
+        };
         cover.appendChild(img);
       } else {
-        const ch = (d.getBook && d.getBook() && d.getBook().title) || 'a';
-        cover.textContent = String(ch).trim().charAt(0).toUpperCase();
+        setPlaceholder();
       }
       art.appendChild(cover);
       const title = el('h2', 'nl-title', (d.getBook && d.getBook() && d.getBook().title) || '');
@@ -87,17 +113,23 @@
 
       // 主控制
       const controls = el('div', 'nl-controls');
-      const prevCh = el('button', 'nl-side', '⏮');
+      const prevCh = el('button', 'nl-side');
+      if (global.AiduIcons) prevCh.appendChild(global.AiduIcons.svg('prev-track', { size: 22 }));
+      else prevCh.textContent = '⏮';
       prevCh.title = '上一章';
       prevCh.onclick = () => d.onPrevChapter && d.onPrevChapter();
       const back15 = el('button', 'nl-side', '-15s');
       back15.onclick = () => this._seek(-15);
-      this._playBtn = el('button', 'nl-play', '▶');
+      this._playBtn = el('button', 'nl-play');
+      if (global.AiduIcons) this._playBtn.appendChild(global.AiduIcons.svg('play', { size: 26 }));
+      else this._playBtn.textContent = '▶';
       this._playBtn.setAttribute('aria-label', '播放/暂停');
       this._playBtn.onclick = () => this._toggle();
       const fwd15 = el('button', 'nl-side', '+15s');
       fwd15.onclick = () => this._seek(15);
-      const nextCh = el('button', 'nl-side', '⏭');
+      const nextCh = el('button', 'nl-side');
+      if (global.AiduIcons) nextCh.appendChild(global.AiduIcons.svg('next-track', { size: 22 }));
+      else nextCh.textContent = '⏭';
       nextCh.title = '下一章';
       nextCh.onclick = () => d.onNextChapter && d.onNextChapter();
       controls.append(prevCh, back15, this._playBtn, fwd15, nextCh);
@@ -166,7 +198,12 @@
       if (!this._playBtn) return;
       const audio = this._audio();
       const playing = audio ? !audio.paused : this._ttsOn;
-      this._playBtn.textContent = playing ? '⏸' : '▶';
+      if (global.AiduIcons) {
+        global.AiduIcons.setButton(this._playBtn, playing ? 'pause' : 'play', '', { size: 26 });
+      } else {
+        this._playBtn.textContent = playing ? '⏸' : '▶';
+      }
+      if (this._coverEl) this._coverEl.classList.toggle('is-playing', playing);
     }
 
     _paintProgress() {
@@ -261,6 +298,10 @@
           audio.removeEventListener('play', this._onPlay);
           audio.removeEventListener('pause', this._onPause);
         } catch (_) { /* 忽略 */ }
+      }
+      if (this._coverBlobUrl) {
+        try { URL.revokeObjectURL(this._coverBlobUrl); } catch (_) { /* 忽略 */ }
+        this._coverBlobUrl = null;
       }
       if (this.el) {
         if (global.AiduOverlayHost) {

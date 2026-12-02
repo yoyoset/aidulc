@@ -145,3 +145,21 @@ describe('word_sort_core · groupByDay (今天 / 昨天 / M月D日)', () => {
     expect(janFirst[0].label).toBe('昨天');
   });
 });
+
+describe('word_sort_core · 听歌式今日提权与流式小批', () => {
+  it('今日查过的词排在未查过的同书词之前，且置顶 > 今日 > 降权', () => {
+    const now = 1764600000000;
+    const items = [
+      { lemma: 'cold', in_current_book: 1, recent_clicks_7d: 0, click_count: 1, last_clicked_at: now - 5 * 86400000 },
+      { lemma: 'today_hit', in_current_book: 0, recent_clicks_7d: 1, click_count: 1, last_clicked_at: now - 3600000 },
+      { lemma: 'pinned', in_current_book: 0, recent_clicks_7d: 0, click_count: 1, last_clicked_at: now - 10 * 86400000 },
+      { lemma: 'muted', in_current_book: 1, recent_clicks_7d: 10, click_count: 10, last_clicked_at: now - 1000 },
+    ];
+    const stream = S.buildDailyStream(items, {
+      now,
+      limit: 3,
+      prefs: { pinned: 'pin', muted: 'mute' },
+    });
+    expect(lemmas(stream)).toEqual(['pinned', 'today_hit', 'cold']);
+  });
+});

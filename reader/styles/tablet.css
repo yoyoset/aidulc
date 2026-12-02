@@ -127,14 +127,10 @@
     top: 0;
   }
   body:not(.reader-active) .app-brand {
-    writing-mode: vertical-rl;
-    height: auto;
-    white-space: normal;
-    align-self: center;
-    font-size: var(--md-sys-font-size-label-m);
-    letter-spacing: 0.12em;
+    justify-content: center;
     padding: 4px 0;
   }
+  body:not(.reader-active) .app-brand-text { display: none; }
   body:not(.reader-active) .app-nav-left,
   body:not(.reader-active) .app-nav-right {
     flex-direction: column;
@@ -143,16 +139,24 @@
     gap: 4px;
     overflow: visible;
   }
-  body:not(.reader-active) .app-nav-right { margin-top: auto; }
+  body:not(.reader-active) .app-nav-right { margin-top: auto; align-items: center; }
   body:not(.reader-active) .app-nav-link {
     width: 100%;
-    padding: 0 2px;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 2px;
+    border-radius: var(--md-sys-radius-md);
     justify-content: center;
     text-align: center;
     white-space: normal;
     line-height: 1.15;
     font-size: var(--md-sys-font-size-label-s);
   }
+  body:not(.reader-active) .app-nav-link.active {
+    background: var(--md-sys-color-primary-container);
+    color: var(--md-sys-color-on-primary-container);
+  }
+  body:not(.reader-active) .app-nav-link.active::after { display: none; }
   body:not(.reader-active) .app-view {
     grid-column: 2;
     grid-row: 1;
@@ -215,41 +219,73 @@
     width: 220px;
     height: 100vh;
     height: 100dvh;
-    padding: 14px 10px;
-    gap: 10px;
+    padding: 18px 12px;
+    gap: 14px;
+    background: var(--md-sys-color-surface-variant);
     border-right: 1px solid var(--md-sys-color-outline-variant);
     border-bottom: none;
     position: sticky;
     top: 0;
   }
   body:not(.reader-active) .app-brand {
-    writing-mode: horizontal-tb;
     align-self: flex-start;
-    padding: 0 8px 6px;
-    font-size: var(--md-sys-font-size-title-s);
+    padding: 2px 8px 10px;
   }
+  body:not(.reader-active) .app-brand-sub { display: block; }
   body:not(.reader-active) .app-nav-left,
   body:not(.reader-active) .app-nav-right {
     flex-direction: column;
     width: 100%;
+    height: auto;
     margin: 0;
-    gap: 2px;
+    gap: 4px;
     overflow: visible;
   }
-  body:not(.reader-active) .app-nav-right { margin-top: auto; }
+  body:not(.reader-active) .app-nav-right {
+    margin-top: auto;
+    align-items: stretch;
+    border-top: 1px solid var(--md-sys-color-outline-variant);
+    padding-top: 10px;
+  }
   body:not(.reader-active) .app-nav-link {
     width: 100%;
+    height: 44px;
     justify-content: flex-start;
     text-align: left;
     padding: 0 var(--md-sys-space-3);
+    border-radius: var(--md-sys-radius-md);
     font-size: var(--md-sys-font-size-body-m);
+    gap: 10px;
+  }
+  body:not(.reader-active) .app-nav-link:hover {
+    background: var(--md-sys-state-hover);
+  }
+  body:not(.reader-active) .app-nav-link.active {
+    background: var(--md-sys-color-primary-container);
+    color: var(--md-sys-color-on-primary-container);
+  }
+  body:not(.reader-active) .app-nav-link.active::after { display: none; }
+  body:not(.reader-active) .app-nav-right .app-nav-icon {
+    width: auto;
+    justify-content: flex-start;
+    padding: 0 var(--md-sys-space-3);
+    border-radius: var(--md-sys-radius-md);
+  }
+  body:not(.reader-active) .nav-account-wrap {
+    width: 100%;
+    margin-left: 0;
+  }
+  body:not(.reader-active) .nav-account {
+    width: 100%;
+    justify-content: flex-start;
   }
   body:not(.reader-active) .app-view {
     grid-column: 2;
     grid-row: 1;
     height: 100%;
     overflow-y: auto;
-    max-width: 1080px;
+    max-width: 1240px;
+    width: 100%;
     margin-inline: auto;
   }
   body:not(.reader-active) .global-error { grid-column: 2; grid-row: 1; }
@@ -269,5 +305,10 @@
   select,
   textarea { min-height: var(--touch-min, 44px); }
   .app-nav-icon { min-width: var(--touch-min, 44px); }
+  /* UI-01: 大屏阅读器打开右侧查词栏时, 正文平滑让位不遮挡 */
+  body.reader-active.dict-open .reader-page {
+    padding-right: 360px;
+    transition: padding-right 0.2s ease;
+  }
 }
 

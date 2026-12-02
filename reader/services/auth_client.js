@@ -84,24 +84,26 @@
     try {
       res = await fetch(path, opts);
     } catch (e) {
-      return { ok: false, error: '无法连接服务器: ' + (e && e.message ? e.message : e), status: 0 };
+      return { ok: false, error: '无法连接服务器，请检查网络或主库状态', status: 0 };
     }
     let payload = null;
     try {
-      payload = await res.json();
+      const text = await res.text();
+      payload = text ? JSON.parse(text) : null;
     } catch (_) {
       payload = null;
     }
-    if (res.status === 401 && isWeb()) {
-      // 会话失效: 清掉本地登录态, 交给登录页处理 (不在这里弹窗)
+    if (res.status === 401 && isWeb() && !String(path || '').startsWith('/api/v1/auth/login')) {
+      // 会话失效: 清掉本地登录态, 交给登录页处理 (登录接口本身 401 只返回表单错误)
       save(null);
     }
     const data = payload && payload.data !== undefined ? payload.data : payload;
+    const fallbackErr = !res.ok && !payload ? ('服务器响应异常 (HTTP ' + res.status + ')') : null;
     return {
       ok: res.ok && (!payload || payload.ok !== false),
       status: res.status,
       data,
-      error: (payload && (payload.error && (payload.error.message || payload.error) || payload.error)) || null,
+      error: (payload && (payload.error && (payload.error.message || payload.error) || payload.error)) || fallbackErr,
       error_code: payload && payload.error && payload.error.code,
     };
   }
@@ -173,10 +175,15 @@
     }
   }
 
+  function clear() {
+    save(null);
+  }
+
   global.AiduAuth = {
     STORAGE_KEY,
     user,
     token,
+    clear,
     isLoggedIn,
     isAdmin,
     isWeb,

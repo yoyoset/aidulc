@@ -20,7 +20,8 @@
     }
 
     navigate(route) {
-      if (!ROUTES.includes(route)) route = this.defaultRoute;
+      const base = String(route || '').split('?')[0];
+      if (!ROUTES.includes(base)) route = this.defaultRoute;
       if (this.current === route) {
         // 同路由: 强制刷新一次 (当前视图可能需重新拉数据)
         this._dispatch(route);

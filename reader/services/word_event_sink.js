@@ -9,7 +9,11 @@
 (function (global) {
   'use strict';
 
-  const KEY = 'aidulc.word_events.pending';
+  function queueKey() {
+    const u = global.AiduAuth && AiduAuth.user && AiduAuth.user();
+    const uid = (u && u.id) || (global.AiduUserService && AiduUserService.currentId && AiduUserService.currentId()) || '';
+    return uid ? ('aidulc.word_events.pending.' + uid) : 'aidulc.word_events.pending';
+  }
   const MAX_PENDING = 200;
 
   function syncEnabled() {
@@ -19,7 +23,7 @@
 
   function readQueue() {
     try {
-      const raw = global.localStorage && global.localStorage.getItem(KEY);
+      const raw = global.localStorage && global.localStorage.getItem(queueKey());
       const arr = raw ? JSON.parse(raw) : [];
       return Array.isArray(arr) ? arr : [];
     } catch (_) {
@@ -30,8 +34,8 @@
   function writeQueue(arr) {
     try {
       if (!global.localStorage) return;
-      if (!arr.length) global.localStorage.removeItem(KEY);
-      else global.localStorage.setItem(KEY, JSON.stringify(arr.slice(-MAX_PENDING)));
+      if (!arr.length) global.localStorage.removeItem(queueKey());
+      else global.localStorage.setItem(queueKey(), JSON.stringify(arr.slice(-MAX_PENDING)));
     } catch (_) { /* 忽略 */ }
   }
 
@@ -74,15 +78,15 @@
       }
       const queued = readQueue();
       if (!queued.length) return Promise.resolve(0);
-      writeQueue([]);
+      const sentIds = new Set(queued.map((e) => e.event_id));
       return send(queued).then((r) => {
-        if (r && r.ok) return queued.length;
-        writeQueue(queued);
+        if (r && r.ok) {
+          const rest = readQueue().filter((e) => !sentIds.has(e.event_id));
+          writeQueue(rest);
+          return queued.length;
+        }
         return 0;
-      }).catch(() => {
-        writeQueue(queued);
-        return 0;
-      });
+      }).catch(() => 0);
     },
 
     pendingCount() {

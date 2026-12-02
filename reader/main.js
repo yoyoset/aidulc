@@ -93,6 +93,9 @@
     const lv = new LoginView(app);
     lv.onDone = () => {
       document.body.classList.remove('auth-mode');
+      if ((window.location.hash || '').startsWith('#/login')) {
+        window.location.hash = '#/';
+      }
       window.location.reload();
     };
     lv.render();
@@ -177,6 +180,10 @@
 
   /** 离开当前页时清掉其它视图的常驻资源 (轮询/键盘监听/DOM 订阅)。 */
   function cleanupOthers(ctx, keep) {
+    if (keep !== 'vocab' && ctx.shell && ctx.shell.getNavEl) {
+      const nav = ctx.shell.getNavEl();
+      if (nav) nav.classList.remove('focus-hidden');
+    }
     Object.keys(ctx.views).forEach((name) => {
       if (name === keep) return;
       const v = ctx.views[name];
@@ -195,7 +202,7 @@
         ctx.store.set({ books: ctx.store.state.books.map((b) => (b.id === book.id ? updated : b)) });
       }
     });
-    ctx.router.navigate('reader');
+    ctx.router.navigate('reader?book=' + encodeURIComponent(book.id));
   }
 
   // ---- 3. 路由安装 (所有 handler 都过模块守卫; 未启用 → 静默回默认落点) ----
@@ -511,16 +518,54 @@
     if (!isDesktop() && window.AiduSyncEngine) AiduSyncEngine.start();
   }
 
+  let _needLoginBound = false;
+  function installNeedLoginListener() {
+    if (_needLoginBound || isDesktop()) return;
+    _needLoginBound = true;
+    window.addEventListener('aidulc:need-login', () => {
+      if (document.body.classList.contains('auth-mode')) return;
+      if ((window.location.hash || '').startsWith('#/login')) return;
+      if (window.AiduSyncEngine && AiduSyncEngine.stop) AiduSyncEngine.stop();
+      if (window.AiduToast) AiduToast.error('登录已过期，请重新登录');
+      showLogin();
+    });
+  }
+
+  async function tryOfflineBoot() {
+    const savedUser = window.AiduAuth && AiduAuth.user && AiduAuth.user();
+    if (!savedUser || !window.AiduOffline || !AiduOffline.listBooks) return false;
+    try {
+      const books = await AiduOffline.listBooks();
+      if (!books || !books.length) return false;
+      app.innerHTML = '';
+      const banner = document.createElement('div');
+      banner.className = 'offline-boot-banner';
+      banner.textContent = '当前处于离线模式，仅可阅读已缓存书籍 ';
+      const retry = document.createElement('button');
+      retry.className = 'btn-small';
+      retry.textContent = '重试连接';
+      retry.onclick = () => window.location.reload();
+      banner.appendChild(retry);
+      mount({ features: {}, mode: 'offline', modules: ['bookshelf', 'reader', 'words', 'me'] }, null);
+      app.prepend(banner);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   async function boot() {
     // 2.1: 全局外观 (明暗/五色系/儿童/纸纹) 进站即生效, 不等打开阅读器
     if (window.AiduAppearance) AiduAppearance.apply();
+    installNeedLoginListener();
     showStartupLoading();
     try {
       if (!isDesktop() && window.AiduAuth) {
         AiduAuth.watchSession();
         const bootRes = await AiduAuth.bootstrap();
         if (!bootRes.ok || !bootRes.data) {
-          showFatal('连接服务器失败：' + (bootRes.error || '未知错误'));
+          if (await tryOfflineBoot()) return;
+          showFatal('连接服务器失败：' + (bootRes.error || '无法连接服务器，请检查网络或主库状态'));
           return;
         }
         if (!bootRes.data.initialized || !AiduAuth.isLoggedIn()) {
@@ -544,7 +589,12 @@
         mount(desktopFallback(), null);
         return;
       }
-      showFatal('连接服务器失败：' + String(e && e.message || e) +
+      if (await tryOfflineBoot()) return;
+      const msg = String(e && e.message || e || '');
+      const human = /failed to fetch|networkerror|load failed/i.test(msg)
+        ? '无法连接服务器，请检查网络或主库状态'
+        : msg;
+      showFatal('连接服务器失败：' + human +
         '\n请确认服务器已启动、地址正确; 手机与服务器需在同一网络或已配置公网入口。');
     }
   }

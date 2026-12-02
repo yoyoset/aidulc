@@ -475,7 +475,12 @@
     _startRunner() {
       if (!global.AiduWordRunnerView) return;
       let prefs = {};
-      try { prefs = JSON.parse(localStorage.getItem('aidulc.words.prefs') || '{}') || {}; } catch (_) {}
+      try {
+        const u = global.AiduAuth && AiduAuth.user && AiduAuth.user();
+        const uid = (u && u.id) || (global.AiduUserService && AiduUserService.currentId && AiduUserService.currentId()) || '';
+        const key = uid ? ('aidulc.words.prefs.' + uid) : 'aidulc.words.prefs';
+        prefs = JSON.parse(localStorage.getItem(key) || '{}') || {};
+      } catch (_) {}
       const d = new Date();
       const today = d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
       const batch = (global.AiduWordSort && AiduWordSort.buildDailyStream)

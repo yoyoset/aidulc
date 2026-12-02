@@ -21,4 +21,10 @@ describe('Router startup', () => {
     router.start();
     expect(calls).toBe(1);
   });
+
+  it('preserves query parameters in navigate()', () => {
+    const router = new Router({});
+    router.navigate('reader?book=b123');
+    expect(window.location.hash).toBe('#/reader?book=b123');
+  });
 });

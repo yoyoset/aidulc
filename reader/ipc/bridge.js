@@ -40,6 +40,25 @@
     };
   }
 
+  function currentUser() {
+    const u = global.AiduAuth && global.AiduAuth.user && global.AiduAuth.user();
+    return u ? u.id : null;
+  }
+
+  function humanFetchError(e) {
+    const msg = String(e && e.message ? e.message : e || '');
+    if (/failed to fetch|networkerror|load failed/i.test(msg)) {
+      return '无法连接服务器，请检查网络或主库状态';
+    }
+    return msg || '网络请求失败';
+  }
+
+  function humanHttpError(status) {
+    if (status === 413) return '上传文件过大 (HTTP 413)';
+    if (status === 502 || status === 504) return '服务器响应异常 (HTTP ' + status + ')';
+    return '请求失败 (HTTP ' + status + ')';
+  }
+
   // ---- Web 模式: 浏览器选择 .zip 上传导入书包 ----
   function pickZipAndUpload() {
     return new Promise((resolve) => {
@@ -54,12 +73,24 @@
         try {
           const fd = new FormData();
           fd.append('file', file);
-          const resp = await fetch('/api/books/import-zip', { method: 'POST', body: fd });
-          const body = await resp.json();
-          if (!resp.ok || !body.ok) resolve({ ok: false, error: body.error || '上传失败' });
-          else resolve({ ok: true, data: body.data });
+          const headers = {};
+          const t = window.AiduAuth && AiduAuth.token && AiduAuth.token();
+          if (t) headers.Authorization = 'Bearer ' + t;
+          const resp = await fetch('/api/books/import-zip', { method: 'POST', headers, body: fd });
+          if (resp.status === 401) {
+            if (window.AiduAuth && AiduAuth.clear) AiduAuth.clear();
+            return resolve({ ok: false, error: '登录已过期，请重新登录', error_code: 'AUTH_REQUIRED' });
+          }
+          const text = await resp.text();
+          let body = null;
+          try { body = text ? JSON.parse(text) : null; } catch (_) { body = null; }
+          if (!resp.ok || !body || body.ok === false) {
+            resolve({ ok: false, error: (body && body.error) || humanHttpError(resp.status) });
+          } else {
+            resolve({ ok: true, data: body.data });
+          }
         } catch (e) {
-          resolve({ ok: false, error: String(e) });
+          resolve({ ok: false, error: humanFetchError(e) });
         }
       };
       window.addEventListener('focus', () => {
@@ -103,17 +134,22 @@
       let resp = await doFetch();
       if (resp.status === 401) {
         // 2.0: 登录页由 main.js 统一接管 —— 清会话即可, 不再用旧的 promptWebLogin 弹框
-        if (window.AiduAuth) AiduAuth.clear();
+        if (window.AiduAuth && AiduAuth.clear) AiduAuth.clear();
         return { ok: false, error: '需要重新登录', error_code: 'AUTH_REQUIRED' };
       }
-      const body = await resp.json();
+      const text = await resp.text();
+      let body = null;
+      try { body = text ? JSON.parse(text) : null; } catch (_) { body = null; }
+      if (!resp.ok && !body) {
+        return { ok: false, error: humanHttpError(resp.status), status: resp.status };
+      }
       if (body && typeof body.ok === 'boolean') return body;
       return { ok: resp.ok, data: body };
     } catch (e) {
       // 2.0: 断网时读书包里已有的离线内容 (G11) —— 只有在本地确实下过这本书才兜底
       const offline = await offlineFallback(cmd, args);
       if (offline) return offline;
-      return { ok: false, error: String(e) };
+      return { ok: false, error: humanFetchError(e) };
     }
   }
 

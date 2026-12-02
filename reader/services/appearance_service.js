@@ -12,12 +12,16 @@
 (function (global) {
   'use strict';
 
-  const KEY = 'aidulc.appearance';
+  function storageKey() {
+    const u = global.AiduAuth && AiduAuth.user && AiduAuth.user();
+    const uid = (u && u.id) || (global.AiduUserService && AiduUserService.currentId && AiduUserService.currentId()) || '';
+    return uid ? ('aidulc.appearance.' + uid) : 'aidulc.appearance';
+  }
   const listeners = [];
 
   function raw() {
     try {
-      const s = global.localStorage && global.localStorage.getItem(KEY);
+      const s = global.localStorage && global.localStorage.getItem(storageKey());
       return s ? JSON.parse(s) : null;
     } catch (_) {
       return null;
@@ -52,7 +56,7 @@
       ? global.AiduTheme.normalize(Object.assign({}, base, patch || {}))
       : Object.assign({}, base, patch || {});
     try {
-      if (global.localStorage) global.localStorage.setItem(KEY, JSON.stringify(next));
+      if (global.localStorage) global.localStorage.setItem(storageKey(), JSON.stringify(next));
     } catch (_) { /* 隐私模式写不进去: 本次会话仍生效 */ }
     return apply(next);
   }

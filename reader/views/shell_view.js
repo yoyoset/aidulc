@@ -194,8 +194,10 @@
     async _onUserSelectChange(userSel, newVal, usersRefresh) {
       if (userSel.value !== newVal) {
         AiduUserService.setCurrent(userSel.value);
+        if (this.store) this.store.set({ books: [], currentBook: null });
         usersRefresh();
-        if (this.router) this.router.navigate((window.location.hash || '#/library').replace('#/', ''));
+        const curRoute = (window.location.hash || '#/library').replace('#/', '').split('?')[0];
+        if (this.router) this.router.navigate(curRoute || 'library');
         return;
       }
       const name = global.AiduPromptModal

@@ -4,9 +4,15 @@
 (function (global) {
   'use strict';
 
+  function posKey(bookId) {
+    const u = global.AiduAuth && AiduAuth.user && AiduAuth.user();
+    const uid = (u && u.id) || (global.AiduUserService && AiduUserService.currentId && AiduUserService.currentId()) || 'default';
+    return 'aidulc.reader.pos.' + uid + '.' + bookId;
+  }
+
   function localSeenPosition(bookId) {
     try {
-      const raw = global.localStorage.getItem('aidulc.reader.pos.' + bookId);
+      const raw = global.localStorage.getItem(posKey(bookId));
       return raw ? JSON.parse(raw) : null;
     } catch (_) {
       return null;
@@ -103,7 +109,7 @@
     });
     try {
       global.localStorage.setItem(
-        'aidulc.reader.pos.' + view.bookId,
+        posKey(view.bookId),
         JSON.stringify({ chapter: view.chapterIndex, position_ms: view.player.currentTimeMs, at: Date.now() })
       );
     } catch (_) { /* 忽略 */ }

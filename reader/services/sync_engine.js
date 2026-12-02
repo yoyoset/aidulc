@@ -13,7 +13,6 @@
   const CURSOR_KEY = 'sync:cursor';
   // 事件游标单独存: 它带 30 天窗口语义, 与四个实体游标的推进规则不同 (见 sync_outbox_core)。
   const EVENT_CURSOR_KEY = 'sync:events_cursor';
-  const LAST_KEY = 'sync:last';
   const state = {
     pending: 0,
     online: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
@@ -23,8 +22,14 @@
     running: false,
   };
 
-  let _timer = null;
+  let _debounceTimer = null;
+  let _pollTimer = null;
   let _started = false;
+  let _networkWatched = false;
+
+  function lastKey(uid) {
+    return 'sync:last:' + uid;
+  }
 
   function userId() {
     const u = global.AiduAuth && AiduAuth.user && AiduAuth.user();
@@ -43,23 +48,27 @@
 
   async function refreshPending() {
     if (!global.AiduOffline) return;
-    state.pending = await AiduOffline.outboxCount();
+    const uid = userId();
+    state.pending = uid ? await AiduOffline.outboxCount(uid) : 0;
     emit();
   }
 
   async function loadLast() {
     if (!global.AiduOffline) return;
+    const uid = userId();
+    if (!uid) return;
     try {
-      const v = await AiduOffline.kvGet(LAST_KEY);
-      if (v) state.lastSync = Number(v) || 0;
+      const v = await AiduOffline.kvGet(lastKey(uid));
+      state.lastSync = v ? (Number(v) || 0) : 0;
       emit();
     } catch (_) { /* 持久化失败不影响当前状态 */ }
   }
 
   async function markSynced() {
     state.lastSync = Date.now();
-    if (global.AiduOffline) {
-      try { await AiduOffline.kvSet(LAST_KEY, state.lastSync); } catch (_) { /* 忽略 */ }
+    const uid = userId();
+    if (global.AiduOffline && uid) {
+      try { await AiduOffline.kvSet(lastKey(uid), state.lastSync); } catch (_) { /* 忽略 */ }
     }
   }
 
@@ -115,11 +124,12 @@
 
   /** 界面侧的唯一入口: 把一次改动放进 Outbox, 并尽快回传。 */
   async function enqueue(op) {
-    if (!enabled()) return;
+    const uid = userId();
+    if (!enabled() || !uid) return;
     const data = Object.assign({}, op && op.data ? op.data : {});
     const clientId = (op && op.client_id) || data.client_id || newClientId();
     if (!data.client_id) data.client_id = clientId;
-    const withId = Object.assign({}, op, { client_id: clientId, data });
+    const withId = Object.assign({}, op, { user_id: uid, client_id: clientId, data });
     await AiduOffline.outboxAdd(withId);
     await applyLocal(withId);
     await refreshPending();
@@ -132,9 +142,10 @@
    * 这样刷新页面、切标签页都不会丢掉这个约束。返回 true = 真的入队了。
    */
   async function enqueueWordEvent(ev) {
-    if (!enabled() || !ev || !ev.event_id) return false;
+    const uid = userId();
+    if (!enabled() || !uid || !ev || !ev.event_id) return false;
     const c = core();
-    const pending = await AiduOffline.outboxAll().catch(() => []);
+    const pending = await AiduOffline.outboxAll(uid).catch(() => []);
     const mine = (pending || []).filter((op) => op.kind === 'word_event' && op.data);
     if (c && c.coalesceEvents && mine.length) {
       const kept = c.coalesceEvents(mine.map((op) => op.data).concat([ev]), c.CLICK_DEDUPE_MS);
@@ -145,9 +156,9 @@
   }
 
   function schedule(delay) {
-    if (_timer) return;
-    _timer = setTimeout(() => {
-      _timer = null;
+    if (_debounceTimer) return;
+    _debounceTimer = setTimeout(() => {
+      _debounceTimer = null;
       flush().catch(() => {});
     }, Math.max(0, delay || 0));
   }
@@ -182,10 +193,11 @@
 
   /** 把 Outbox 批量推上去; 成功后删除已确认项。 */
   async function flush() {
-    if (!enabled() || state.running) return null;
+    const uid = userId();
+    if (!enabled() || !uid || state.running) return null;
     state.running = true;
     try {
-      const rawOps = await AiduOffline.outboxAll();
+      const rawOps = await AiduOffline.outboxAll(uid);
       if (!rawOps.length) { state.pending = 0; emit(); return null; }
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         state.online = false;
@@ -222,8 +234,8 @@
         state.lastError = '服务端未返回逐项结果，已保留 Outbox 待升级';
       }
       state.online = true;
-      await markSynced();
-      state.pending = await AiduOffline.outboxCount();
+      if (!state.lastError && state.rejected === 0) await markSynced();
+      state.pending = await AiduOffline.outboxCount(uid);
       emit();
       return res;
     } finally {
@@ -281,34 +293,42 @@
 
   /** 拉取增量并合并进本地镜像 + 墓碑清理 + 词事件镜像。 */
   async function pull() {
-    if (!enabled()) return null;
     const uid = userId();
-    const cursors = await loadCursor(uid);
-    const res = await api().request('/api/v1/sync?' + query(cursors));
-    if (!res.ok) return res;
-    const d = res.data || {};
-    const vocab = mergeById(await AiduOffline.loadMirror(uid, 'vocab'), d.vocab, (v) => (v.lang || 'en') + ':' + String(v.lemma || '').toLowerCase());
-    const highlights = mergeById(await AiduOffline.loadMirror(uid, 'highlights'), d.highlights, (h) => h.id);
-    const reading = mergeById(await AiduOffline.loadMirror(uid, 'reading'), d.reading, (r) => r.book_key);
+    if (!enabled() || !uid) return null;
+    let lastRes = null;
+    for (let page = 0; page < 20; page++) {
+      const cursors = await loadCursor(uid);
+      const res = await api().request('/api/v1/sync?' + query(cursors));
+      if (!res.ok) {
+        state.lastError = res.error || '拉取失败';
+        if (res.status === 0) state.online = false;
+        emit();
+        return res;
+      }
+      const d = res.data || {};
+      const vocab = mergeById(await AiduOffline.loadMirror(uid, 'vocab'), d.vocab, (v) => (v.lang || 'en') + ':' + String(v.lemma || '').toLowerCase());
+      const highlights = mergeById(await AiduOffline.loadMirror(uid, 'highlights'), d.highlights, (h) => h.id);
+      const reading = mergeById(await AiduOffline.loadMirror(uid, 'reading'), d.reading, (r) => r.book_key);
 
-    const tombstones = d.tombstones || [];
-    const c = core();
-    const vocabRows = c ? c.applyTombstones(vocab, tombstones, 'vocab') : vocab;
-    const noteRows = c ? c.applyTombstones(highlights, tombstones, 'highlight') : highlights;
-    await AiduOffline.saveMirror(uid, 'vocab', vocabRows);
-    await AiduOffline.saveMirror(uid, 'highlights', noteRows);
-    await AiduOffline.saveMirror(uid, 'reading', reading);
+      const tombstones = d.tombstones || [];
+      const c = core();
+      const vocabRows = c ? c.applyTombstones(vocab, tombstones, 'vocab') : vocab;
+      const noteRows = c ? c.applyTombstones(highlights, tombstones, 'highlight') : highlights;
+      await AiduOffline.saveMirror(uid, 'vocab', vocabRows);
+      await AiduOffline.saveMirror(uid, 'highlights', noteRows);
+      await AiduOffline.saveMirror(uid, 'reading', reading);
 
-    const now = Date.now();
-    await saveEvents(uid, cursors, d, now, c);
+      const now = Date.now();
+      await saveEvents(uid, cursors, d, now, c);
 
-    const next = c && c.nextCursor ? c.nextCursor(cursors, d) : cursors;
-    await AiduOffline.kvSet(CURSOR_KEY + ':' + uid, next);
-    await markSynced();
+      const next = c && c.nextCursor ? c.nextCursor(cursors, d) : cursors;
+      await AiduOffline.kvSet(CURSOR_KEY + ':' + uid, next);
+      lastRes = res;
+      if (!d.has_more) break;
+    }
     state.online = true;
-    state.lastError = '';
     emit();
-    return res;
+    return lastRes;
   }
 
   /** 事件镜像落库 (按 event_id 幂等) + 推进事件游标。缺接口时静默跳过。 */
@@ -330,8 +350,19 @@
 
   /** 一次完整往返: 先回传 (以防本地有离线改动), 再拉取。 */
   async function syncNow() {
-    await flush();
-    return pull();
+    const fRes = await flush();
+    const pRes = await pull();
+    const flushErr = fRes && !fRes.ok;
+    const pullErr = pRes && !pRes.ok;
+    if (!flushErr && !pullErr && state.rejected === 0) {
+      state.lastError = '';
+      await markSynced();
+      emit();
+    } else if (flushErr && !pullErr) {
+      state.lastError = fRes.error || '回传失败';
+      emit();
+    }
+    return pullErr ? pRes : (flushErr ? fRes : (pRes || fRes));
   }
 
   function start() {
@@ -341,18 +372,30 @@
     loadLast();
     refreshPending();
     syncNow().catch(() => {});
-    _timer = setInterval(() => {
-      if (state.pending > 0) flush().catch(() => {});
+    _pollTimer = setInterval(() => {
+      syncNow().catch(() => {});
     }, 60 * 1000);
-    if (_timer && _timer.unref) _timer.unref();
+    if (_pollTimer && _pollTimer.unref) _pollTimer.unref();
+  }
+
+  function stop() {
+    if (_debounceTimer) { clearTimeout(_debounceTimer); _debounceTimer = null; }
+    if (_pollTimer) { clearInterval(_pollTimer); _pollTimer = null; }
+    _started = false;
+    state.pending = 0;
+    state.lastSync = 0;
+    state.lastError = '';
+    state.rejected = 0;
+    emit();
   }
 
   function watchNetwork() {
-    if (typeof global.addEventListener !== 'function') return;
+    if (_networkWatched || typeof global.addEventListener !== 'function') return;
+    _networkWatched = true;
     global.addEventListener('online', () => {
       state.online = true;
       emit();
-      flush().catch(() => {});
+      syncNow().catch(() => {});
     });
     global.addEventListener('offline', () => {
       state.online = false;
@@ -361,7 +404,7 @@
     if (typeof document !== 'undefined' && document.addEventListener) {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
-          flush().catch(() => {});
+          syncNow().catch(() => {});
         }
       });
     }
@@ -378,6 +421,7 @@
     pull,
     syncNow,
     start,
+    stop,
     refreshPending,
     summary,
     enabled,

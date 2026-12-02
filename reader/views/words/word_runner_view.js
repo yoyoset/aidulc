@@ -204,7 +204,9 @@
     _setPref(w, mode) {
       if (!w || !w.lemma) return;
       try {
-        const key = 'aidulc.words.prefs';
+        const u = global.AiduAuth && AiduAuth.user && AiduAuth.user();
+        const uid = (u && u.id) || (global.AiduUserService && AiduUserService.currentId && AiduUserService.currentId()) || '';
+        const key = uid ? ('aidulc.words.prefs.' + uid) : 'aidulc.words.prefs';
         const map = JSON.parse(localStorage.getItem(key) || '{}') || {};
         map[String(w.lemma).toLowerCase()] = mode;
         localStorage.setItem(key, JSON.stringify(map));

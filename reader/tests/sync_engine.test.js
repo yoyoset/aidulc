@@ -78,4 +78,75 @@ describe('sync_engine flush', () => {
     await Engine.flush();
     expect(removed).toEqual([]);
   });
+
+  it('enqueue 附带 user_id 且 outboxAll 按 user_id 隔离', async () => {
+    const added = [];
+    globalThis.AiduOffline.outboxAdd = async (op) => { added.push(op); };
+    globalThis.AiduOffline.outboxAll = async (uid) => added.filter((o) => o.user_id === uid);
+    globalThis.AiduOffline.outboxCount = async (uid) => added.filter((o) => o.user_id === uid).length;
+    globalThis.AiduOffline.loadMirror = async () => [];
+    globalThis.AiduOffline.saveMirror = async () => {};
+
+    await Engine.enqueue({ kind: 'vocab', data: { lemma: 'apple' } });
+    expect(added[0].user_id).toBe('u1');
+
+    // 切到 u2 时，outboxAll('u2') 为空，不会推送 u1 数据
+    let pushed = 0;
+    globalThis.AiduAuth.user = () => ({ id: 'u2' });
+    globalThis.AiduAuth.request = async () => { pushed++; return { ok: true, data: { results: [] } }; };
+    await Engine.flush();
+    expect(pushed).toBe(0);
+    Engine.stop();
+  });
+
+  it('pull 失败时更新 lastError/online 且 has_more 时循环续拉', async () => {
+    const kv = new Map();
+    globalThis.AiduOffline.kvGet = async (k) => kv.get(k);
+    globalThis.AiduOffline.kvSet = async (k, v) => { kv.set(k, v); };
+    globalThis.AiduOffline.loadMirror = async () => [];
+    globalThis.AiduOffline.saveMirror = async () => {};
+
+    globalThis.AiduAuth.request = async () => ({ ok: false, status: 0, error: '无法连接服务器' });
+    const failRes = await Engine.pull();
+    expect(failRes.ok).toBe(false);
+    expect(Engine.summary().online).toBe(false);
+    expect(Engine.summary().lastError).toBe('无法连接服务器');
+
+    let page = 0;
+    globalThis.AiduAuth.request = async () => {
+      page++;
+      return {
+        ok: true,
+        data: { vocab: [], highlights: [], reading: [], tombstones: [], has_more: page < 2 },
+      };
+    };
+    const okRes = await Engine.syncNow();
+    expect(okRes.ok).toBe(true);
+    expect(page).toBe(2);
+    expect(Engine.summary().online).toBe(true);
+    expect(Engine.summary().lastError).toBe('');
+    Engine.stop();
+  });
+
+  it('start 的 60s 轮询与 schedule(800) 互不阻塞', async () => {
+    let postCalls = 0;
+    const ops = [{ id: 1, user_id: 'u1', kind: 'vocab', client_id: 'c1', data: { client_id: 'c1' } }];
+    globalThis.AiduOffline.outboxAdd = async () => {};
+    globalThis.AiduOffline.outboxAll = async () => ops;
+    globalThis.AiduOffline.outboxCount = async () => ops.length;
+    globalThis.AiduOffline.kvGet = async () => 0;
+    globalThis.AiduOffline.kvSet = async () => {};
+    globalThis.AiduOffline.loadMirror = async () => [];
+    globalThis.AiduOffline.saveMirror = async () => {};
+    globalThis.AiduAuth.request = async (_url, opt) => {
+      if (opt && opt.method === 'POST') postCalls++;
+      return { ok: true, data: { results: [], vocab: [], highlights: [], reading: [], tombstones: [] } };
+    };
+
+    Engine.start();
+    await Engine.enqueue({ kind: 'vocab', data: { lemma: 'hi' } });
+    await new Promise((r) => setTimeout(r, 900));
+    expect(postCalls).toBeGreaterThanOrEqual(2);
+    Engine.stop();
+  });
 });

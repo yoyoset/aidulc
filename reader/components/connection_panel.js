@@ -54,11 +54,25 @@
         main.dataset.state = d.state || '';
       };
 
-      sync.onclick = () => {
+      sync.onclick = async () => {
         sync.disabled = true;
+        sync.textContent = '同步中…';
         const engine = global.AiduSyncEngine;
-        const p = engine && engine.syncNow ? engine.syncNow() : Promise.resolve();
-        p.catch(() => {}).finally(() => { sync.disabled = false; paint(); });
+        try {
+          const res = engine && engine.syncNow ? await engine.syncNow() : null;
+          const err = (res && !res.ok && (res.error || '同步失败'))
+            || (engine && engine.summary && engine.summary().lastError) || '';
+          if (global.AiduToast) {
+            if (err) AiduToast.error(err);
+            else AiduToast.success('同步完成');
+          }
+        } catch (e) {
+          if (global.AiduToast) AiduToast.error('同步失败: ' + (e && e.message || e));
+        } finally {
+          sync.disabled = false;
+          sync.textContent = '立即同步';
+          paint();
+        }
       };
       refresh.onclick = () => {
         const engine = global.AiduSyncEngine;

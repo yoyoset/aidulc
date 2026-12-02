@@ -117,11 +117,21 @@
     return tx('outbox', 'readwrite').then((s) => wrap(s.add(Object.assign({ at: Date.now() }, op))));
   }
 
-  function outboxAll() {
-    return tx('outbox').then((s) => wrap(s.getAll())).then((rows) => rows || []);
+  function outboxAll(userId) {
+    return tx('outbox').then((s) => wrap(s.getAll())).then((rows) => {
+      const list = rows || [];
+      if (!userId) return list;
+      return list.filter((op) => {
+        if (op && op.user_id) return op.user_id === userId;
+        return false;
+      });
+    });
   }
 
-  function outboxCount() {
+  function outboxCount(userId) {
+    if (userId) {
+      return outboxAll(userId).then((rows) => rows.length).catch(() => 0);
+    }
     return tx('outbox').then((s) => wrap(s.count())).catch(() => 0);
   }
 
@@ -289,6 +299,10 @@
     });
     try {
       const res = await fetch('/api/v1/books/' + encodeURIComponent(id) + '/bundle' + q, { headers });
+      if (res.status === 401) {
+        if (global.AiduAuth && AiduAuth.clear) AiduAuth.clear();
+        throw new Error('登录已过期，请重新登录');
+      }
       if (!res.ok) throw new Error('下载离线包失败 (' + res.status + ')');
       const payload = await res.json();
       if (!payload || !payload.ok) throw new Error((payload && payload.error && payload.error.message) || '离线包格式不对');

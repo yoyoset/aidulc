@@ -189,10 +189,20 @@
       panel.appendChild(head);
 
       if (user.pin_less) {
+        const err = el('div', 'auth-error');
         const go = el('button', 'auth-submit', '直接进入');
         go.type = 'button';
-        go.onclick = () => this._submit(user, '');
-        panel.appendChild(go);
+        go.onclick = () => {
+          err.textContent = '';
+          go.disabled = true;
+          go.textContent = '进入中…';
+          this._submit(user, '', (msg) => {
+            err.textContent = msg;
+            go.disabled = false;
+            go.textContent = '直接进入';
+          });
+        };
+        panel.append(err, go);
         return;
       }
       const form = el('form', 'auth-form auth-form-compact');

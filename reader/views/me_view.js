@@ -55,6 +55,7 @@
       wrap.appendChild(this._appearanceCard());
 
       // 连接/同步状态 (P0-3): 复用同一个面板, 不另写一份状态文案
+      this._wrap = wrap;
       if (global.AiduConnectionPanel && user) {
         this._panel = new AiduConnectionPanel();
         this._panel.render(wrap);
@@ -66,7 +67,25 @@
         actions.appendChild(el('div', 'settings-hint', '退出后回到登录页; 本机离线数据仍保留。'));
         const logout = el('button', 'btn-small btn-danger', '退出登录');
         logout.onclick = async () => {
+          let pending = 0;
+          if (user && global.AiduOffline && AiduOffline.outboxCount) {
+            pending = await AiduOffline.outboxCount(user.id).catch(() => 0);
+          }
+          if (pending > 0 && global.AiduModal && AiduModal.confirm) {
+            let ok = false;
+            await new Promise((resolve) => {
+              AiduModal.confirm({
+                title: '还有未同步记录',
+                message: '还有 ' + pending + ' 条离线学习记录未同步，退出后将保留在本机待下次该账号登录时同步。确定退出？',
+                confirmText: '仍然退出',
+                onConfirm: () => { ok = true; resolve(); },
+                onCancel: () => { ok = false; resolve(); },
+              });
+            });
+            if (!ok) return;
+          }
           logout.disabled = true;
+          try { if (global.AiduSyncEngine && AiduSyncEngine.stop) AiduSyncEngine.stop(); } catch (_) {}
           try { if (auth && auth.logout) await auth.logout(); } catch (_) { /* 失败也回登录页 */ }
           window.location.hash = '#/login';
           window.location.reload();
@@ -153,10 +172,12 @@
     }
 
     cleanup() {
-      if (this._container && this._container.__connectionCleanup) {
-        try { this._container.__connectionCleanup(); } catch (_) { /* 忽略 */ }
-        this._container.__connectionCleanup = null;
+      const host = this._wrap || this._container;
+      if (host && host.__connectionCleanup) {
+        try { host.__connectionCleanup(); } catch (_) { /* 忽略 */ }
+        host.__connectionCleanup = null;
       }
+      this._wrap = null;
       this._panel = null;
     }
   }

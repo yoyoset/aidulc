@@ -44,14 +44,34 @@
         const nameRow = this._input(form, '显示昵称', u.name || '');
         const pwRow = this._input(form, '新口令/PIN (留空不改)', '');
         pwRow.type = 'password';
+        const pwConfirm = this._input(form, '确认新口令/PIN', '');
+        pwConfirm.type = 'password';
         const save = el('button', 'btn-small btn-primary', '保存我的资料');
         save.onclick = async () => {
+          if (save.disabled) return;
           const patch = { name: nameRow.value.trim() };
-          if (pwRow.value) patch.password = pwRow.value;
-          const res = await AiduAuth.updateMe(patch);
-          if (!res.ok) { AiduToast.show('保存失败: ' + (res.error || ''), 'error'); return; }
-          AiduToast.show('已保存', 'success');
-          this.render(pane, opts);
+          if (pwRow.value) {
+            if (pwRow.value.length < 6) {
+              AiduToast.show('新口令至少 6 位', 'error');
+              pwRow.focus();
+              return;
+            }
+            if (pwRow.value !== pwConfirm.value) {
+              AiduToast.show('两次输入的口令不一致', 'error');
+              pwConfirm.focus();
+              return;
+            }
+            patch.password = pwRow.value;
+          }
+          save.disabled = true;
+          try {
+            const res = await AiduAuth.updateMe(patch);
+            if (!res.ok) { AiduToast.show('保存失败: ' + (res.error || ''), 'error'); return; }
+            AiduToast.show('已保存', 'success');
+            this.render(pane, opts);
+          } finally {
+            save.disabled = false;
+          }
         };
         form.appendChild(save);
       }
@@ -60,7 +80,21 @@
       if (!global.__TAURI__) {
         const logout = el('button', 'btn-small btn-danger', '退出登录');
         logout.onclick = async () => {
+          if (global.AiduModal && AiduModal.confirm) {
+            let ok = false;
+            await new Promise((resolve) => {
+              AiduModal.confirm({
+                title: '退出登录',
+                message: '确定退出当前账户？本机离线数据仍保留。',
+                confirmText: '退出',
+                onConfirm: () => { ok = true; resolve(); },
+                onCancel: () => { ok = false; resolve(); },
+              });
+            });
+            if (!ok) return;
+          }
           logout.disabled = true;
+          if (global.AiduSyncEngine && AiduSyncEngine.stop) AiduSyncEngine.stop();
           if (global.AiduAuth) await AiduAuth.logout();
           window.location.hash = '#/login';
           window.location.reload();

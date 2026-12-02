@@ -78,6 +78,8 @@
               aboutSec.appendChild(updRow);
               updBtn.onclick = () => {
                 updBtn.disabled = true;
+                const oldCopy = updRow.querySelector('.upd-copy-btn');
+                if (oldCopy) oldCopy.remove();
                 updInfo.textContent = '检查中…';
                 AiduMiscService.appCheckUpdate().then((r) => {
                   updBtn.disabled = false;
@@ -86,7 +88,7 @@
                   if (!d.latest) { updInfo.textContent = '还没有发布过正式版本, 当前 v' + d.current + '。'; return; }
                   if (!d.newer) { updInfo.textContent = '已是最新版本 (当前 v' + d.current + ', 最新发布 ' + d.latest + ')。'; return; }
                   updInfo.textContent = '有新版本 ' + d.latest + ' (当前 v' + d.current + '), 下载页: ' + d.url;
-                  const copyBtn = el('button', 'btn-small', '复制下载链接');
+                  const copyBtn = el('button', 'btn-small upd-copy-btn', '复制下载链接');
                   copyBtn.onclick = () => {
                     const done = () => AiduToast.show('已复制下载链接', 'success');
                     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -205,18 +207,25 @@
                   consolidateBtn.style.marginLeft = '8px';
                   consolidateBtn.title = '把书库成品收拢到数据根下的 jobs_out/: 先自动备份到 backups/, 复制并逐文件校验 (大小+sha256), 通过后重启时才清理旧位置。';
                   consolidateBtn.onclick = () => {
-                    consolidateBtn.disabled = true;
-                    consolidateBtn.textContent = '收拢中…';
-                    AiduMiscService.libraryOutConsolidate().then((r2) => {
-                      consolidateBtn.disabled = false;
-                      if (!r2.ok) {
-                        libOutWarn.appendChild(el('div', null, '收拢失败: ' + r2.error));
-                        return;
-                      }
-                      const d2 = r2.data || {};
-                      libOutWarn.innerHTML = '';
-                      libOutWarn.appendChild(el('div', null,
-                        `已把书库收拢到数据根: ${d2.new_out} (备份: ${d2.backup_path || ''})。重启应用后从数据根读取。`));
+                    AiduModal.confirm({
+                      title: '收拢书库到数据根?',
+                      message: '将把旧位置的书库成品复制到数据根下的 jobs_out/，自动备份并逐文件校验。确定继续？',
+                      confirmText: '开始收拢',
+                      onConfirm: () => {
+                        consolidateBtn.disabled = true;
+                        consolidateBtn.textContent = '收拢中…';
+                        return AiduMiscService.libraryOutConsolidate().then((r2) => {
+                          if (!r2.ok) throw new Error(r2.error || '收拢失败');
+                          const d2 = r2.data || {};
+                          libOutWarn.innerHTML = '';
+                          libOutWarn.appendChild(el('div', null,
+                            `已把书库收拢到数据根: ${d2.new_out} (备份: ${d2.backup_path || ''})。重启应用后从数据根读取。`));
+                        }).catch((e) => {
+                          consolidateBtn.disabled = false;
+                          consolidateBtn.textContent = '收拢到数据根';
+                          throw e;
+                        });
+                      },
                     });
                   };
                   libOutWarn.appendChild(consolidateBtn);
@@ -258,13 +267,25 @@
                       message: msg,
                       confirmText: '开始迁移',
                       danger: true,
+                      onCancel: () => {
+                        migrateBtn.disabled = false;
+                        migrateBtn.textContent = '迁移到数据根';
+                      },
                       onConfirm: () => AiduMiscService.dataMigrationRun().then((r3) => {
                         if (!r3.ok) { throw new Error(r3.error); }
                         libMsg.textContent = '迁移完成。备份: ' + r3.data.backup_path + '。请重启应用。';
                         libMsg.title = r3.data.backup_path;
                         return;
+                      }).catch((e) => {
+                        migrateBtn.disabled = false;
+                        migrateBtn.textContent = '迁移到数据根';
+                        throw e;
                       }),
                     });
+                  }).catch((e) => {
+                    migrateBtn.disabled = false;
+                    migrateBtn.textContent = '迁移到数据根';
+                    libMsg.textContent = '读取失败: ' + ((e && e.message) || e);
                   });
                 };
                 libMsg.appendChild(migrateBtn);
@@ -316,11 +337,15 @@
                     '流程: 先自动备份到 backups/ → 复制并逐文件校验 (大小+sha256) → 校验通过后, 重启时才会删除旧位置文件。原位置文件一个都不会少。\n\n完成后需要重启应用。',
                   confirmText: '开始整根迁移',
                   danger: true,
+                  onCancel: () => {
+                    libChangeBtn.disabled = false;
+                    libMsg.textContent = '已取消, 书库位置未更改。';
+                  },
                   onConfirm: () => AiduMiscService.libraryDirPickAndSet(newRoot).then((r) => {
                     if (!r.ok) { throw new Error(r.error); }
                     const d = r.data || {};
+                    libChangeBtn.disabled = false;
                     if (d.cancelled) {
-                      libChangeBtn.disabled = false;
                       libMsg.textContent = '已取消, 书库位置未更改。';
                       return;
                     }
@@ -331,8 +356,13 @@
                     libMsg.title = d.backup_path || '';
                     refreshLibPath();
                     return;
+                  }).catch((e) => {
+                    libChangeBtn.disabled = false;
+                    throw e;
                   }),
                 });
+              }).catch(() => {
+                libChangeBtn.disabled = false;
               });
             };
       
@@ -485,6 +515,8 @@
               }
             });
             onlineSave.onclick = () => {
+              if (onlineSave.disabled) return;
+              onlineSave.disabled = true;
               onlineStatus.textContent = '保存中…';
               AiduMiscService.onlineConfigSet(onlineEndpoint.value.trim(), onlineModel.value.trim(), onlineKey.value.trim(),
                 lookupSwitch.cb.checked, wholeBookSwitch.cb.checked)
@@ -492,41 +524,57 @@
                   if (!r.ok) { onlineStatus.textContent = '保存失败: ' + r.error; return; }
                   onlineKey.value = '';
                   const d = r.data || {};
+                  onlineClearKey.disabled = !d.key_configured;
                   onlineStatus.textContent = '已保存 · key: ' + (d.key_configured ? '已配置' : '未配置') +
                     ' · ①' + (d.lookup_enabled ? '开' : '关') + ' · ②' + (d.whole_book_enabled ? '开' : '关');
                   // 保存后 key/endpoint 齐了才允许开开关
                   lookupSwitch.cb.disabled = !(onlineEndpoint.value.trim() && d.key_configured);
                   wholeBookSwitch.cb.disabled = !(onlineEndpoint.value.trim() && d.key_configured);
+                }).catch((e) => {
+                  onlineStatus.textContent = '保存失败: ' + ((e && e.message) || e);
+                }).finally(() => {
+                  onlineSave.disabled = false;
                 });
             };
             onlineTest.onclick = () => {
+              if (onlineTest.disabled) return;
+              onlineTest.disabled = true;
               onlineStatus.textContent = '测试中…';
               AiduMiscService.onlineConfigTest(onlineEndpoint.value.trim() || null, onlineModel.value.trim() || null, onlineKey.value.trim() || null)
                 .then((r) => {
                   if (!r.ok) { onlineStatus.textContent = '测试失败: ' + r.error; return; }
                   onlineStatus.textContent = '连通 ✓ 模型回复: ' + (r.data && r.data.reply ? r.data.reply : 'ok');
+                }).catch((e) => {
+                  onlineStatus.textContent = '测试失败: ' + ((e && e.message) || e);
+                }).finally(() => {
+                  onlineTest.disabled = false;
                 });
             };
             // UX5 #6 (2026-08-13): 清除在线引擎 key —— 确认后删, 开关置灰、状态显示未配置
-            onlineClearKey.onclick = () => {
-              AiduModal.confirm({
-                title: '清除在线引擎的 API key?',
-                message: '将删除本机凭据管理器里保存的在线引擎 API key。清除后两档授权开关会置灰, 需重新填入 key 才能再次外发。',
-                confirmText: '清除',
-                danger: true,
-                onConfirm: () => AiduMiscService.onlineConfigClearKey().then((r) => {
-                  if (!r.ok) throw new Error(r.error);
-                  onlineKey.value = '';
-                  onlineClearKey.disabled = true;
-                  lookupSwitch.cb.checked = false;
-                  wholeBookSwitch.cb.checked = false;
-                  lookupSwitch.cb.disabled = true;
-                  wholeBookSwitch.cb.disabled = true;
-                  onlineStatus.textContent = '已清除在线引擎 key · 状态: 未配置';
-                  return;
-                }),
-              });
-            };
+            onlineClearKey.onclick = () => this._clearOnlineKey({
+              onlineKey, onlineClearKey, onlineStatus, lookupSwitch, wholeBookSwitch,
+            });
+    }
+
+    _clearOnlineKey(ctx) {
+      const { onlineKey, onlineClearKey, onlineStatus, lookupSwitch, wholeBookSwitch } = ctx;
+      AiduModal.confirm({
+        title: '清除在线引擎的 API key?',
+        message: '将删除本机凭据管理器里保存的在线引擎 API key。清除后两档授权开关会置灰, 需重新填入 key 才能再次外发。',
+        confirmText: '清除',
+        danger: true,
+        onConfirm: () => AiduMiscService.onlineConfigClearKey().then((r) => {
+          if (!r.ok) throw new Error(r.error);
+          onlineKey.value = '';
+          onlineClearKey.disabled = true;
+          lookupSwitch.cb.checked = false;
+          wholeBookSwitch.cb.checked = false;
+          lookupSwitch.cb.disabled = true;
+          wholeBookSwitch.cb.disabled = true;
+          onlineStatus.textContent = '已清除在线引擎 key · 状态: 未配置';
+          return;
+        }),
+      });
     }
   }
 

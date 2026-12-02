@@ -90,11 +90,20 @@
         }).catch((e) => list.appendChild(el('div', 'global-error', '读取书包失败: ' + String(e))));
       };
       upBtn.onclick = () => {
+        if (upBtn.disabled) return;
+        upBtn.disabled = true;
+        const orig = upBtn.textContent;
+        upBtn.textContent = '上传中…';
         AiduLibraryService.importBook().then((res) => {
           if (!res.ok) { if (global.AiduToast) AiduToast.show('导入失败: ' + res.error, 'error'); return; }
           if (res.data && res.data.cancelled) return;
           if (global.AiduToast) AiduToast.show('书包已导入', 'success');
           load();
+        }).catch((e) => {
+          if (global.AiduToast) AiduToast.show('导入失败: ' + ((e && e.message) || e), 'error');
+        }).finally(() => {
+          upBtn.disabled = false;
+          upBtn.textContent = orig;
         });
       };
       reloadBtn.onclick = load;

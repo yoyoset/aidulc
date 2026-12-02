@@ -101,21 +101,26 @@
           AiduToast.show('已重置, 该账户旧设备需重新登录', 'success');
           this._load();
         };
-        const del = el('button', 'btn-small danger', '删除');
-        del.onclick = () => {
-          AiduModal.confirm({
-            title: '删除账户「' + (u.name || u.username) + '」?',
-            message: '只有名下没有任何阅读/生词/笔记数据的账户能删。',
-            confirmText: '删除', danger: true,
-            onConfirm: async () => {
-              const res = await AiduAuth.request('/api/v1/admin/users/' + encodeURIComponent(u.id), { method: 'DELETE' });
-              if (!res.ok) { AiduToast.show('删除失败: ' + (res.error || ''), 'error'); return; }
-              AiduToast.show('已删除', 'info');
-              this._load();
-            },
-          });
-        };
-        actions.append(edit, reset, del);
+        const me = global.AiduAuth && AiduAuth.user && AiduAuth.user();
+        const isSelf = !!(me && me.id === u.id);
+        actions.append(edit, reset);
+        if (!isSelf) {
+          const del = el('button', 'btn-small danger', '删除');
+          del.onclick = () => {
+            AiduModal.confirm({
+              title: '删除账户「' + (u.name || u.username) + '」?',
+              message: '只有名下没有任何阅读/生词/笔记数据的账户能删。',
+              confirmText: '删除', danger: true,
+              onConfirm: async () => {
+                const res = await AiduAuth.request('/api/v1/admin/users/' + encodeURIComponent(u.id), { method: 'DELETE' });
+                if (!res.ok) { AiduToast.show('删除失败: ' + (res.error || ''), 'error'); return; }
+                AiduToast.show('已删除', 'info');
+                this._load();
+              },
+            });
+          };
+          actions.appendChild(del);
+        }
         row.appendChild(actions);
         this.listEl.appendChild(row);
       });
@@ -168,42 +173,67 @@
         o.value = v;
         roleSel.appendChild(o);
       });
+      const me = global.AiduAuth && AiduAuth.user && AiduAuth.user();
+      const isSelf = !!(user && me && me.id === user.id);
       roleSel.value = draft.role || 'user';
+      if (isSelf) roleSel.disabled = true;
       roleRow.appendChild(roleSel);
       box.appendChild(roleRow);
 
       let pw = null;
-      if (isNew) pw = this._input(box, '初始口令/PIN (至少 6 位)', '', '');
+      if (isNew) {
+        pw = this._input(box, '初始口令/PIN (至少 6 位)', '', '', 'password');
+      }
+
+      const formErr = el('div', 'settings-hint prompt-modal-error');
+      formErr.style.display = 'none';
+      box.appendChild(formErr);
 
       AiduModal.confirm({
         title: isNew ? '新建账户' : '编辑「' + (draft.name || draft.username) + '」',
         message: '',
         body: box,
         confirmText: '保存',
-        onConfirm: async () => {
+        onConfirm: () => {
+          formErr.style.display = 'none';
+          const uname = username.value.trim();
+          if (!uname) {
+            formErr.textContent = '登录名不能为空';
+            formErr.style.display = '';
+            username.focus();
+            return false;
+          }
+          const pwd = pw ? pw.value : '';
+          if (isNew && !cb.checked && pwd.length < 6) {
+            formErr.textContent = '初始口令至少 6 位（免 PIN 账户可不填）';
+            formErr.style.display = '';
+            if (pw) pw.focus();
+            return false;
+          }
           const body = {
-            username: username.value.trim(),
+            username: uname,
             name: name.value.trim(),
-            role: roleSel.value,
+            role: isSelf ? draft.role : roleSel.value,
             languages: draft.languages,
             allowed_tags: tags.value.split(',').map((s) => s.trim()).filter(Boolean),
             pin_less: cb.checked,
           };
-          if (pw && pw.value) body.password = pw.value;
+          if (pwd) body.password = pwd;
           const url = isNew ? '/api/v1/admin/users' : '/api/v1/admin/users/' + encodeURIComponent(user.id);
-          const res = await AiduAuth.request(url, { method: isNew ? 'POST' : 'PATCH', body: body });
-          if (!res.ok) throw new Error(res.error || '保存失败');
-          AiduToast.show('已保存', 'success');
-          this._load();
+          return AiduAuth.request(url, { method: isNew ? 'POST' : 'PATCH', body: body }).then((res) => {
+            if (!res.ok) throw new Error(res.error || '保存失败');
+            AiduToast.show('已保存', 'success');
+            this._load();
+          });
         },
       });
     }
 
-    _input(parent, label, value, hint) {
+    _input(parent, label, value, hint, type) {
       const wrap = el('label', 'auth-field');
       wrap.appendChild(el('span', 'auth-field-label', label));
       const input = el('input', 'auth-input');
-      input.type = 'text';
+      input.type = type || 'text';
       input.value = value || '';
       if (hint) input.placeholder = hint;
       wrap.appendChild(input);

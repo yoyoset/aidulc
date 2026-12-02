@@ -193,8 +193,15 @@
       document.addEventListener('keydown', onKey);
 
       saveBtn.onclick = () => {
+        if (saveBtn.disabled) return;
         const name = nameInput.value.trim();
-        if (!name) { nameInput.focus(); return; }
+        if (!name) {
+          if (global.AiduToast) AiduToast.show('请输入档案名称', 'error');
+          nameInput.focus();
+          return;
+        }
+        saveBtn.disabled = true;
+        saveBtn.textContent = '保存中…';
         const id = profile ? profile.id : ('p_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
         const speed = parseFloat(speedInput.value);
         AiduBridge.profiles.upsert({
@@ -207,10 +214,19 @@
           explain_max_chars: parseInt(maxCharsSel.value, 10),
           explain_min_sentence_chars: parseInt(minCharsSel.value, 10),
         }).then((r) => {
-          if (!r.ok) { AiduToast.show('保存失败: ' + r.error, 'error'); return; }
+          if (!r.ok) {
+            saveBtn.disabled = false;
+            saveBtn.textContent = '保存';
+            AiduToast.show('保存失败: ' + r.error, 'error');
+            return;
+          }
           close();
           AiduToast.show('已保存档案「' + name + '」', 'success');
           onDone && onDone();
+        }).catch((e) => {
+          saveBtn.disabled = false;
+          saveBtn.textContent = '保存';
+          AiduToast.show('保存失败: ' + ((e && e.message) || e), 'error');
         });
       };
       nameInput.focus();

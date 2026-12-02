@@ -55,6 +55,7 @@
     const stage = (snap) => {
       const vocab = snap.vocab_count == null ? '' : ` (${snap.vocab_count} 个生词)`;
       global.AiduModal.confirm({
+        standalone: !!o.standaloneConfirm,
         title: '从 ' + fmtDate(snap.date) + ' 的快照恢复?',
         message: '下次启动时, 当前数据库会被这份快照' + vocab + '替换。\n' +
           '替换前会把当前数据库另存到快照目录 (data-before-restore-*), 恢复错了还能找回。\n\n' +

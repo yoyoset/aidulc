@@ -374,9 +374,7 @@
             `还需要 ${missing.join('、')}。可以先继续, 之后在"设置"里补齐：模型在"模型中心"配置/下载, 文档解析器可一键安装。`));
         }
         const next = el('button', 'btn-primary', '完成设置');
-        next.onclick = () => {
-          AiduModelService.wizardFinish().then(() => this.onDone && this.onDone());
-        };
+        next.onclick = () => this._advance();
         content.appendChild(next);
       });
     }

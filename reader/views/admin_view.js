@@ -47,12 +47,15 @@
           : '阅读数据保存在家里的服务器上, 换设备登录后仍是同一份进度。'));
       head.appendChild(titleWrap);
       if (admin) {
+        const meBtn = el('button', 'btn-small', '我的 / 退出');
+        meBtn.type = 'button';
+        meBtn.onclick = () => { window.location.hash = '#/me'; };
         const refresh = el('button', 'btn-small', '↻ 刷新');
         refresh.type = 'button';
-        refresh.onclick = () => {
-          if (this._prepHub && prepPane && prepPane.classList.contains('active')) this._prepHub.resume();
-        };
-        head.appendChild(refresh);
+        refresh.onclick = () => this._refreshActive(panes);
+        const actions = el('div', 'admin-head-actions');
+        actions.append(meBtn, refresh);
+        head.appendChild(actions);
       }
       wrap.appendChild(head);
 
@@ -100,6 +103,7 @@
       wrap.appendChild(layout);
       container.appendChild(wrap);
 
+      this._slots = { booksPane, prepPane, aiPane, syncPane, usersSlot: null, devicesSlot: null, connSlot: null, dataSlot: null, scope };
       // 分区渲染
       if (readingPane && global.SettingsReadingTab) new SettingsReadingTab().render(readingPane);
       if (prepPane && global.AdminPrepHubMgr) {
@@ -109,11 +113,44 @@
       }
       if (global.AdminAiSection) new AdminAiSection().render(aiPane, { scope });
       if (booksPane && global.AdminBooksSection) new AdminBooksSection().render(booksPane);
-      if (usersPane && global.AdminUsersMgr) new AdminUsersMgr().render(usersPane);
-      if (usersPane && global.AdminDevicesSection) new AdminDevicesSection().render(usersPane);
-      if (admin && global.AiduConnectionPanel) new AiduConnectionPanel().render(syncPane);
-      if (global.AdminDataSection) new AdminDataSection().render(syncPane, { scope });
+      if (usersPane) {
+        const usersSlot = el('div', 'admin-users-slot');
+        const devicesSlot = el('div', 'admin-devices-slot');
+        usersPane.append(usersSlot, devicesSlot);
+        this._slots.usersSlot = usersSlot;
+        this._slots.devicesSlot = devicesSlot;
+        if (global.AdminUsersMgr) new AdminUsersMgr().render(usersSlot);
+        if (global.AdminDevicesSection) new AdminDevicesSection().render(devicesSlot);
+      }
+      if (syncPane) {
+        const connSlot = el('div', 'admin-conn-slot');
+        const dataSlot = el('div', 'admin-data-slot');
+        syncPane.append(connSlot, dataSlot);
+        this._slots.connSlot = connSlot;
+        this._slots.dataSlot = dataSlot;
+        if (admin && global.AiduConnectionPanel) new AiduConnectionPanel().render(connSlot);
+        if (global.AdminDataSection) new AdminDataSection().render(dataSlot, { scope });
+      }
       if (accountPane && global.AdminAccountSection) new AdminAccountSection().render(accountPane, { scope });
+    }
+
+    _refreshActive(panes) {
+      const active = panes.querySelector('.settings-pane.active');
+      const tab = active && active.dataset ? active.dataset.tab : '';
+      const s = this._slots || {};
+      if (tab === 'prep' && this._prepHub) { this._prepHub.resume(); return; }
+      if (tab === 'books' && s.booksPane && global.AdminBooksSection) new AdminBooksSection().render(s.booksPane);
+      else if (tab === 'ai' && s.aiPane && global.AdminAiSection) new AdminAiSection().render(s.aiPane, { scope: s.scope });
+      else if (tab === 'users') {
+        if (s.usersSlot && global.AdminUsersMgr) new AdminUsersMgr().render(s.usersSlot);
+        if (s.devicesSlot && global.AdminDevicesSection) new AdminDevicesSection().render(s.devicesSlot);
+      } else if (tab === 'sync') {
+        if (s.connSlot && global.AiduConnectionPanel) {
+          s.connSlot.innerHTML = '';
+          new AiduConnectionPanel().render(s.connSlot);
+        }
+        if (s.dataSlot && global.AdminDataSection) new AdminDataSection().render(s.dataSlot, { scope: s.scope });
+      }
     }
 
     _activate(tabbar, panes, id) {

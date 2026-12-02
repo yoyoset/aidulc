@@ -97,19 +97,31 @@
       this._loadList(list);
     }
 
-    _copy(text, btn) {
-      const done = () => { btn.textContent = '已复制'; setTimeout(() => { btn.textContent = btn.getAttribute('data-orig') || '复制'; }, 1500); };
+    async _copy(text, btn) {
       btn.setAttribute('data-orig', btn.textContent);
+      let copied = false;
       if (global.navigator && navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(done).catch(() => {});
-      } else if (global.document && document.createElement) {
+        try {
+          await navigator.clipboard.writeText(text);
+          copied = true;
+        } catch (_) { copied = false; }
+      }
+      if (!copied && global.document && document.createElement) {
         const ta = document.createElement('textarea');
         ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
         document.body.appendChild(ta);
+        ta.focus && ta.focus();
         ta.select && ta.select();
-        try { document.execCommand && document.execCommand('copy'); } catch (_) {}
+        try { copied = !!(document.execCommand && document.execCommand('copy')); } catch (_) { copied = false; }
         ta.remove();
-        done();
+      }
+      if (copied) {
+        btn.textContent = '已复制';
+        setTimeout(() => { btn.textContent = btn.getAttribute('data-orig') || '复制'; }, 1500);
+      } else if (global.AiduToast) {
+        AiduToast.show('自动复制受限，请手动复制', 'info');
       }
     }
 

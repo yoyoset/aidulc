@@ -19,9 +19,9 @@
       pane.innerHTML = '';
       const form = el('div', 'settings-form');
       form.appendChild(el('div', 'settings-hint',
-        '把备料好的译本推到 13 服务器: 手机/平板打开服务器地址就能读同一本书。只传阅读产物 (约占 45 MB), 不传 audio_raw/checkpoints。'));
+        '把备料好的译本推到主库服务器: 手机/平板打开服务器地址就能读同一本书。只传阅读产物 (约占 45 MB), 不传 audio_raw/checkpoints。'));
       form.appendChild(el('div', 'settings-hint',
-        '第一次用: 在服务端「我的 → 设备与令牌」生成一个 **push 令牌** (明文只显示一次), 填到下面。'));
+        '第一次用: 在服务端「我的 → 设备与令牌」生成一个推送令牌 (明文只显示一次), 填到下面。'));
 
       const url = el('input', 'prep-input');
       url.type = 'url';

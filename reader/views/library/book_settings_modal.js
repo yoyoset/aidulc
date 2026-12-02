@@ -132,6 +132,15 @@
 
     cancelBtn.onclick = close;
     saveBtn.onclick = () => {
+      let errSlot = null;
+      const showErr = (msg) => {
+        if (!errSlot) {
+          errSlot = el('div', 'global-error', msg);
+          body.appendChild(errSlot);
+        } else {
+          errSlot.textContent = msg;
+        }
+      };
       saveBtn.disabled = true;
       saveBtn.textContent = '保存中…';
       // L10: 档案持久化 (影响下次生成) + 模型绑定, 两步都成功才算保存
@@ -144,17 +153,20 @@
       Promise.all([profileSave, modelSave]).then(([pr, mr]) => {
         if (!pr.ok) {
           saveBtn.disabled = false; saveBtn.textContent = '保存';
-          body.appendChild(el('div', 'global-error', '保存档案失败: ' + pr.error));
+          showErr('保存档案失败: ' + pr.error);
           return;
         }
         if (!mr.ok) {
           saveBtn.disabled = false; saveBtn.textContent = '保存';
-          body.appendChild(el('div', 'global-error', '保存模型配置失败: ' + mr.error));
+          showErr('保存模型配置失败: ' + mr.error);
           return;
         }
         close();
         AiduToast.show('已保存《' + (book.title || '') + '》的设置', 'success');
         if (deps.onSaved) deps.onSaved();
+      }).catch((e) => {
+        saveBtn.disabled = false; saveBtn.textContent = '保存';
+        showErr('保存失败: ' + ((e && e.message) || e));
       });
     };
     cancelBtn.focus();

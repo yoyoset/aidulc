@@ -26,7 +26,7 @@
         const form = el('div', 'settings-form');
 
         form.appendChild(el('div', 'settings-hint',
-          '这里只影响**显示外观** (怎么读), 不影响已生成的内容。字号/行距/栏宽/高亮在阅读器内调整。'));
+          '这里只影响显示外观 (怎么读), 不影响已生成的内容。字号/行距/栏宽/高亮在阅读器内调整。'));
         form.appendChild(el('div', 'settings-hint settings-warn',
           '与「学习档案」不同: 档案 (成人自读/陪小孩读) 是处理参数, 决定讲解深度/音色/语速, 影响下次生成的内容; 这里只改显示, 不碰生成。'));
 
@@ -53,10 +53,10 @@
           themeSel.appendChild(opt);
         });
         themeSel.value = ['light', 'dark', 'system'].includes(s.theme) ? s.theme : 'light';
-        themeSel.onchange = () => this._saveReadingSettings(Object.assign({}, s, { theme: themeSel.value, updated_at: Date.now() }), themeSel);
+        themeSel.onchange = () => this._saveReadingSettings(s, { theme: themeSel.value, updated_at: Date.now() }, themeSel);
         themeRow.append(themeSel, resetBtn(() => {
           themeSel.value = DEFAULTS.theme;
-          this._saveReadingSettings(Object.assign({}, s, { theme: DEFAULTS.theme, updated_at: Date.now() }));
+          this._saveReadingSettings(s, { theme: DEFAULTS.theme, updated_at: Date.now() });
         }));
         form.appendChild(themeLabel);
         form.appendChild(themeRow);
@@ -74,13 +74,13 @@
           c.onclick = () => {
             chipsRow.querySelectorAll('.rd-theme-chip').forEach((b) => b.classList.remove('active'));
             c.classList.add('active');
-            this._saveReadingSettings(Object.assign({}, s, { palette: key, updated_at: Date.now() }));
+            this._saveReadingSettings(s, { palette: key, updated_at: Date.now() });
           };
           chipsRow.appendChild(c);
         });
         chipsRow.appendChild(resetBtn(() => {
           chipsRow.querySelectorAll('.rd-theme-chip').forEach((b) => b.classList.toggle('active', b.dataset.palette === DEFAULTS.palette));
-          this._saveReadingSettings(Object.assign({}, s, { palette: DEFAULTS.palette, updated_at: Date.now() }));
+          this._saveReadingSettings(s, { palette: DEFAULTS.palette, updated_at: Date.now() });
         }));
         form.appendChild(chipsRow);
         // 儿童模式: 勾选框 + 必须说明它到底改了什么 (L9 要求写明)
@@ -88,13 +88,13 @@
         const kidCheck = el('input', '');
         kidCheck.type = 'checkbox';
         kidCheck.checked = !!s.child_mode;
-        kidCheck.onchange = () => this._saveReadingSettings(Object.assign({}, s, { child_mode: kidCheck.checked, updated_at: Date.now() }), kidCheck);
+        kidCheck.onchange = () => this._saveReadingSettings(s, { child_mode: kidCheck.checked, updated_at: Date.now() }, kidCheck);
         kidRow.appendChild(kidCheck);
         kidRow.appendChild(el('span', null, '儿童模式'));
         kidRow.appendChild(resetBtn((e) => {
           e.preventDefault();
           kidCheck.checked = DEFAULTS.child_mode;
-          this._saveReadingSettings(Object.assign({}, s, { child_mode: DEFAULTS.child_mode, updated_at: Date.now() }));
+          this._saveReadingSettings(s, { child_mode: DEFAULTS.child_mode, updated_at: Date.now() });
         }));
         const kidExplain = el('div', 'settings-hint',
           '儿童模式改的是显示: 字号更大、对比度更高、默认词级高亮 (更适合跟读)。只影响显示, 不影响生成的内容。');
@@ -106,13 +106,15 @@
     }
 
     /** L9 (2026-08-11): 阅读显示全局设置保存 —— 完整 ReaderSettings upsert (只改这几个字段) */
-    _saveReadingSettings(merged, controlEl) {
+    _saveReadingSettings(target, patch, controlEl) {
+      const merged = Object.assign({}, target, patch);
       AiduSettingsService.upsert(merged).then((r) => {
         if (!r.ok) {
           if (controlEl) controlEl.disabled = false;
           if (typeof AiduToast !== 'undefined') AiduToast.show('保存失败: ' + r.error, 'error');
           return;
         }
+        Object.assign(target, patch);
         this._applyCss(merged);
         if (typeof AiduToast !== 'undefined') AiduToast.show('已保存', 'success');
       });

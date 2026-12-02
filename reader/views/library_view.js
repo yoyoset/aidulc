@@ -674,7 +674,12 @@
         message: '这本书的成品文件已经找不到了, 只移除这条记录 (原书保留, 可以随时重新生成)。',
         confirmText: '移除', danger: true,
         onConfirm: () => AiduLibraryService.remove(edition.id, true)
-          .then(() => { this.store.emit('change', this.store.state); AiduToast.show('已移除译本记录', 'success'); }),
+          .then((r) => {
+            if (!r.ok) { AiduToast.show('移除失败: ' + r.error, 'error'); return; }
+            if (typeof this._reload === 'function') this._reload();
+            else this.store.emit('change', this.store.state);
+            AiduToast.show('已移除译本记录', 'success');
+          }),
       });
     }
 

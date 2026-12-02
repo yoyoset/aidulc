@@ -195,20 +195,31 @@
       }, 3000);
     }
 
-    _copy(text) {
-      const done = () => {
-        if (global.AiduToast) AiduToast.show('已复制', 'success');
-      };
+    async _copy(text) {
+      let copied = false;
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(done).catch(() => {});
-      } else {
+        try {
+          await navigator.clipboard.writeText(text);
+          copied = true;
+        } catch (_) { copied = false; }
+      }
+      if (!copied && document && document.createElement) {
         const ta = document.createElement('textarea');
         ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
         document.body.appendChild(ta);
+        ta.focus();
         ta.select();
-        try { document.execCommand('copy'); done(); } catch (_) { /* 忽略 */ }
+        try { copied = !!document.execCommand('copy'); } catch (_) { copied = false; }
         ta.remove();
       }
+      if (copied) {
+        if (global.AiduToast) AiduToast.show('已复制', 'success');
+        return true;
+      }
+      if (global.AiduToast) AiduToast.show('自动复制受限，请手动选中上方密钥复制', 'info');
+      return false;
     }
 
     _uploadZip(file, btn) {
@@ -356,8 +367,9 @@
                 title: '制片密钥已创建',
                 message: '',
                 body: box,
-                confirmText: '我已复制',
-                onConfirm: () => this._copy(d.token || ''),
+                confirmText: '复制并关闭',
+                cancelText: '直接关闭',
+                onConfirm: () => this._copy(d.token || '').then((ok) => ok),
               });
             }
             this._load();
@@ -377,7 +389,34 @@
             const del = el('button', 'btn-small btn-danger', '吊销');
             del.type = 'button';
             del.onclick = () => {
-              api('/api/v1/admin/ingest-keys/' + encodeURIComponent(k.id), { method: 'DELETE' }).then(() => this._load());
+              const doRevoke = async () => {
+                del.disabled = true;
+                try {
+                  const rr = await api('/api/v1/admin/ingest-keys/' + encodeURIComponent(k.id), { method: 'DELETE' });
+                  if (!rr || !rr.ok) {
+                    del.disabled = false;
+                    if (global.AiduToast) AiduToast.show('吊销失败: ' + ((rr && rr.error) || ''), 'error');
+                    return false;
+                  }
+                  if (global.AiduToast) AiduToast.show('已吊销密钥', 'info');
+                  this._load();
+                } catch (e) {
+                  del.disabled = false;
+                  if (global.AiduToast) AiduToast.show('吊销失败: ' + ((e && e.message) || e), 'error');
+                  return false;
+                }
+              };
+              if (global.AiduModal && AiduModal.confirm) {
+                AiduModal.confirm({
+                  title: '吊销制片密钥',
+                  message: '确定吊销「' + (k.name || k.id) + '」？吊销后使用该密钥的备料台将立即失效。',
+                  confirmText: '吊销',
+                  danger: true,
+                  onConfirm: doRevoke,
+                });
+              } else {
+                doRevoke();
+              }
             };
             row.appendChild(del);
           }

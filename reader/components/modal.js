@@ -18,7 +18,7 @@
    * 建遮罩 + 对话框并挂载。2.1 起统一走 OverlayManager（#overlay-root）:
    * 同层互斥/路由清场/锁滚都由管理器负责；管理器未加载时回退 body（旧行为可用）。
    */
-  function buildOverlay() {
+  function buildOverlay(opts, onHostClose) {
     const ov = document.createElement('div');
     ov.className = 'modal-overlay';
     const box = document.createElement('div');
@@ -27,16 +27,35 @@
     box.setAttribute('aria-modal', 'true');
     ov.appendChild(box);
     const id = 'modal-' + (++seq);
-    if (global.AiduOverlayHost) {
-      global.AiduOverlayHost.manager().open({ id, layer: 'modal', element: ov });
+    if (!(opts && opts.standalone) && global.AiduOverlayHost) {
+      global.AiduOverlayHost.manager().open({
+        id,
+        layer: 'modal',
+        element: ov,
+        onClose: onHostClose,
+      });
       return { ov, box, id, managed: true };
     }
     document.body.appendChild(ov);
     return { ov, box, id, managed: false };
   }
 
-  function makeConfirm(opts) {
-    const { ov, box, id, managed } = buildOverlay();
+  function makeConfirm(opts = {}) {
+    const o = opts || {};
+    const prevFocus = typeof document !== 'undefined' ? document.activeElement : null;
+    let closed = false;
+    let busy = false;
+    let onKeyRef = null;
+    const cleanupOnly = () => {
+      if (closed) return;
+      closed = true;
+      if (onKeyRef) document.removeEventListener('keydown', onKeyRef);
+      if (prevFocus && typeof prevFocus.focus === 'function') {
+        try { prevFocus.focus(); } catch (_) { /* 忽略 */ }
+      }
+      if (o.onAfterClose) o.onAfterClose();
+    };
+    const { ov, box, id, managed } = buildOverlay(o, cleanupOnly);
     const title = document.createElement('h2');
     title.className = 'modal-title';
     title.textContent = opts.title || '';
@@ -71,36 +90,61 @@
     actions.append(cancelBtn, confirmBtn);
 
     function close() {
-      document.removeEventListener('keydown', onKey);
+      if (closed) return;
+      cleanupOnly();
       if (managed && global.AiduOverlayHost) global.AiduOverlayHost.manager().close(id);
-      else ov.remove();
+      else if (ov.parentNode) ov.parentNode.removeChild(ov);
     }
 
     function onKey(e) {
-      if (e.key === 'Escape') { close(); if (opts.onCancel) opts.onCancel(); }
+      if (e.key === 'Escape' && !busy) { close(); if (o.onCancel) o.onCancel(); }
     }
+    onKeyRef = onKey;
+
+    const showErr = (err) => {
+      if (o.onError && global.AiduToast) o.onError(err);
+      else if (global.AiduToast) AiduToast.show((err && err.message) || String(err), 'error');
+    };
 
     // K28 (2026-08-14): 可选 onCancel——之前取消只关窗口, 调用方拿不到"用户选了取消"
     // 这个信号(比如"暂停后台/仍然继续"这类两个都是有效选择、不是单纯的"算了"的场景)。
-    cancelBtn.onclick = () => { close(); if (opts.onCancel) opts.onCancel(); };
+    cancelBtn.onclick = () => { if (!busy) { close(); if (o.onCancel) o.onCancel(); } };
     confirmBtn.onclick = () => {
-      const r = opts.onConfirm ? opts.onConfirm() : null;
+      if (busy) return;
+      let r;
+      try {
+        r = o.onConfirm ? o.onConfirm() : null;
+      } catch (err) {
+        showErr(err);
+        return;
+      }
+      if (r === false) return;
       if (r && typeof r.then === 'function') {
+        busy = true;
         confirmBtn.disabled = true;
-        confirmBtn.textContent = opts.processingText || '处理中…';
-        r.then(() => close()).catch((err) => {
-          // UX5 修正 (2026-08-13): 确认框里的动作失败必须可见 —— 此前 catch 只重置按钮
-          // 不显示错误, 用户看到"点了一下没反应" (迁移/同步等后端拒绝都被静默吞掉, 违反契约第一条)。
+        cancelBtn.disabled = true;
+        confirmBtn.textContent = o.processingText || '处理中…';
+        r.then((val) => {
+          busy = false;
+          if (val === false) {
+            confirmBtn.disabled = false;
+            cancelBtn.disabled = false;
+            confirmBtn.textContent = o.confirmText || '确定';
+            return;
+          }
+          close();
+        }).catch((err) => {
+          busy = false;
           confirmBtn.disabled = false;
-          confirmBtn.textContent = opts.confirmText || '确定';
-          if (global.AiduToast && opts.onError) opts.onError(err);
-          else if (global.AiduToast) AiduToast.show((err && err.message) || String(err), 'error');
+          cancelBtn.disabled = false;
+          confirmBtn.textContent = o.confirmText || '确定';
+          showErr(err);
         });
       } else {
         close();
       }
     };
-    ov.addEventListener('click', (e) => { if (e.target === ov) { close(); if (opts.onCancel) opts.onCancel(); } });
+    ov.addEventListener('click', (e) => { if (e.target === ov && !busy) { close(); if (o.onCancel) o.onCancel(); } });
     document.addEventListener('keydown', onKey);
     // 焦点: 进弹窗聚焦取消钮 (苹果式, 避免误触确认)
     cancelBtn.focus();

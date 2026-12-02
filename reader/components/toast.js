@@ -20,18 +20,26 @@
 
   function show(message, type) {
     const c = ensureContainer();
+    const kind = type || 'info';
     const el = document.createElement('div');
-    el.className = 'toast toast-' + (type || 'info');
+    el.className = 'toast toast-' + kind;
+    el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+    el.setAttribute('aria-live', kind === 'error' ? 'assertive' : 'polite');
     el.textContent = message;
     c.appendChild(el);
     // 动画: 进入
     requestAnimationFrame(() => el.classList.add('toast-in'));
-    // 自动消失 2.5s
-    setTimeout(() => {
+    const duration = kind === 'error' ? 5000 : 2500;
+    let timer = null;
+    const hide = () => {
       el.classList.remove('toast-in');
       el.classList.add('toast-out');
       setTimeout(() => el.remove(), 250);
-    }, 2500);
+    };
+    const arm = () => { timer = setTimeout(hide, duration); };
+    el.addEventListener('mouseenter', () => { if (timer) { clearTimeout(timer); timer = null; } });
+    el.addEventListener('mouseleave', () => { if (!timer) arm(); });
+    arm();
   }
 
   /**

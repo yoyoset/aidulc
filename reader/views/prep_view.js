@@ -40,9 +40,29 @@
       // R3: 全局暂停/继续 —— I7 (2026-08-11): 无活跃任务时禁用 (点了没暂停 = 假反馈)
       const ctrl = el('div', 'prep-controls');
       const pauseAllBtn = el('button', 'btn-small', '全部暂停');
-      pauseAllBtn.onclick = () => AiduJobService.pauseAll().then(() => { AiduToast.show('已全部暂停', 'info'); this._refreshJobs(); });
+      pauseAllBtn.onclick = () => {
+        if (pauseAllBtn.disabled) return;
+        pauseAllBtn.disabled = true;
+        AiduJobService.pauseAll().then((r) => {
+          if (r && !r.ok) { AiduToast.show('全部暂停失败: ' + (r.error || ''), 'error'); return; }
+          AiduToast.show('已全部暂停', 'info');
+          this._refreshJobs();
+        }).catch((e) => {
+          AiduToast.show('全部暂停失败: ' + ((e && e.message) || e), 'error');
+        }).finally(() => { pauseAllBtn.disabled = false; });
+      };
       const resumeAllBtn = el('button', 'btn-small btn-primary', '全部继续');
-      resumeAllBtn.onclick = () => AiduJobService.resumeAll().then(() => { AiduToast.show('已全部继续', 'success'); this._refreshJobs(); });
+      resumeAllBtn.onclick = () => {
+        if (resumeAllBtn.disabled) return;
+        resumeAllBtn.disabled = true;
+        AiduJobService.resumeAll().then((r) => {
+          if (r && !r.ok) { AiduToast.show('全部继续失败: ' + (r.error || ''), 'error'); return; }
+          AiduToast.show('已全部继续', 'success');
+          this._refreshJobs();
+        }).catch((e) => {
+          AiduToast.show('全部继续失败: ' + ((e && e.message) || e), 'error');
+        }).finally(() => { resumeAllBtn.disabled = false; });
+      };
       ctrl.append(pauseAllBtn, resumeAllBtn);
       this._pauseAllBtn = pauseAllBtn;
       this._resumeAllBtn = resumeAllBtn;
@@ -269,11 +289,13 @@
       if (job.status === 'running' || job.status === 'queued') {
         const btnPause = el('button', 'btn-small', '暂停');
         btnPause.onclick = () => {
+          if (btnPause.disabled) return;
+          btnPause.disabled = true;
           AiduJobService.pause(job.id).then((r) => {
-            if (!r.ok) { AiduToast.show('暂停失败: ' + r.error, 'error'); return; }
+            if (!r.ok) { btnPause.disabled = false; AiduToast.show('暂停失败: ' + r.error, 'error'); return; }
             AiduToast.show('已暂停, 可从断点继续', 'info');
             this._refreshJobs();
-          });
+          }).catch(() => { btnPause.disabled = false; });
         };
         actions.appendChild(btnPause);
         // K14 (2026-08-14): "取消"跟"暂停"是不同的终态——暂停可继续, 取消落 failed
@@ -297,11 +319,13 @@
       if (job.status === 'paused') {
         const btnResume = el('button', 'btn-small btn-primary', '继续');
         btnResume.onclick = () => {
+          if (btnResume.disabled) return;
+          btnResume.disabled = true;
           AiduJobService.resume(job.id).then((r) => {
-            if (!r.ok) { AiduToast.show('继续失败: ' + r.error, 'error'); return; }
+            if (!r.ok) { btnResume.disabled = false; AiduToast.show('继续失败: ' + r.error, 'error'); return; }
             AiduToast.show('已继续', 'success');
             this._refreshJobs();
-          });
+          }).catch(() => { btnResume.disabled = false; });
         };
         actions.appendChild(btnResume);
         // 2026-08-17 (用户反馈"暂停的时候也应该有重新备料的按钮"): 暂停原本只给「继续」,

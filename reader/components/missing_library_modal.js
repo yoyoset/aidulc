@@ -127,7 +127,7 @@
       if (!global.AiduSnapshotRestore) { fail('当前版本不支持快照恢复'); return; }
       restore.disabled = true;
       snapshotBox.textContent = '';
-      global.AiduSnapshotRestore.mount(snapshotBox);
+      global.AiduSnapshotRestore.mount(snapshotBox, { standaloneConfirm: true });
     };
 
     // 故意不绑定遮罩点击 / Esc: 这是阻断式提示, 只能通过三个按钮之一离开。

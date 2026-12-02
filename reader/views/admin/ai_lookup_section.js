@@ -32,6 +32,7 @@
       form.appendChild(el('div', 'settings-hint',
         '在线 AI 用于补齐内置词库没有的词。Key 只保存在服务器上, 手机/浏览器任何时候都拿不到明文。'));
 
+      pane.appendChild(form);
       AiduMiscService.onlineConfigGet().then((res) => {
         if (!res.ok) {
           form.appendChild(el('div', 'global-error', '读取 AI 配置失败: ' + res.error));

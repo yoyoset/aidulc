@@ -84,7 +84,26 @@
     }
     if (o.cached && o.onRelease) {
       const rm = el('button', 'btn-small btn-danger', '释放本机缓存');
-      rm.onclick = () => { rm.disabled = true; Promise.resolve(o.onRelease()).finally(() => { rm.disabled = false; }); };
+      rm.onclick = () => {
+        const doRelease = () => {
+          rm.disabled = true;
+          return Promise.resolve(o.onRelease()).then(() => {
+            if (m && m.close) m.close();
+          }).finally(() => { rm.disabled = false; });
+        };
+        if (global.AiduModal && AiduModal.confirm) {
+          AiduModal.confirm({
+            standalone: true,
+            title: '释放本机缓存?',
+            message: '仅删除本机离线缓存的音频与章节，不会删除服务器上的书。',
+            confirmText: '释放',
+            danger: true,
+            onConfirm: doRelease,
+          });
+        } else {
+          doRelease();
+        }
+      };
       actions.appendChild(rm);
     }
     body.appendChild(actions);

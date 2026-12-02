@@ -37,19 +37,20 @@
         confirmText: o.confirmText || '确定',
         cancelText: o.cancelText || '取消',
         onCancel: () => finish(null),
+        onAfterClose: () => finish(null),
         onConfirm: () => {
           const v = input.value.trim();
           if (o.required !== false && !v) {
             err.textContent = '不能为空';
             err.style.display = '';
             input.focus();
-            return null; // 不关闭, 让用户继续改
+            return false; // 不关闭, 让用户继续改
           }
           if (o.minLength && v.length < o.minLength) {
             err.textContent = '至少 ' + o.minLength + ' 位';
             err.style.display = '';
             input.focus();
-            return null;
+            return false;
           }
           finish(v);
         },

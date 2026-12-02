@@ -107,16 +107,31 @@
                 if (c.id === 'pymupdf' && !c.healthy) {
                   const btn = el('button', 'btn-small', '一键安装');
                   btn.style.marginLeft = '8px';
+                  const errEl = el('div', 'settings-warn');
+                  errEl.style.display = 'none';
                   btn.onclick = () => {
+                    if (btn.disabled) return;
                     btn.disabled = true;
                     btn.textContent = '安装中…';
+                    errEl.style.display = 'none';
                     AiduMiscService.docParserInstall().then((r) => {
                       const installed = r.ok && r.data && r.data.ok;
-                      btn.textContent = installed ? '✓ 已安装' : '安装失败';
-                      if (!installed) row.title = (r.data && r.data.detail) || r.error || '';
+                      if (installed) {
+                        btn.textContent = '✓ 已安装';
+                      } else {
+                        btn.disabled = false;
+                        btn.textContent = '重试安装';
+                        errEl.textContent = '安装失败: ' + ((r.data && r.data.detail) || r.error || '请检查网络或 Python 环境');
+                        errEl.style.display = '';
+                      }
+                    }).catch((e) => {
+                      btn.disabled = false;
+                      btn.textContent = '重试安装';
+                      errEl.textContent = '安装失败: ' + ((e && e.message) || e);
+                      errEl.style.display = '';
                     });
                   };
-                  row.appendChild(btn);
+                  row.append(btn, errEl);
                 }
                 compList.appendChild(row);
               });

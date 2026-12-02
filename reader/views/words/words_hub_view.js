@@ -136,28 +136,15 @@
       const d = new Date(now);
       const today = d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
       const mapped = raw.map((v) => {
-        const clicks = Number(v.click_count) || 0;
-        const recent = Number(v.recent_clicks_7d) || 0;
-        const nextRev = Number(v.next_review) || 0;
-        const stage = v.stage || v.srs_stage || 'new';
         const item = {
-          lemma: v.lemma || v.word || '',
-          lang: v.lang || 'en',
-          phonetic: v.phonetic || '',
-          brief_def: v.meaning || v.brief_def || '',
-          example_sentence: v.context || v.example_sentence || '',
-          source_book_key: v.edition_id || v.source_book_key || '',
-          source_book_title: v.source_book_title || '',
-          added_day: Number(v.added_day) || 0,
-          created_at: Number(v.added_at || v.created_at) || 0,
-          click_count: clicks,
-          recent_clicks_7d: recent,
-          play_count: Number(v.play_count) || 0,
-          last_clicked_at: Number(v.last_clicked_at) || 0,
-          in_current_book: false,
-          srs_stage: stage,
-          next_review: nextRev,
-          ease_factor: Number(v.ease_factor) || 2.5,
+          lemma: v.lemma || v.word || '', lang: v.lang || 'en', phonetic: v.phonetic || '',
+          brief_def: v.meaning || v.brief_def || '', example_sentence: v.context || v.example_sentence || '',
+          source_book_key: v.edition_id || v.source_book_key || '', source_book_title: v.source_book_title || '',
+          added_day: Number(v.added_day) || 0, created_at: Number(v.added_at || v.created_at) || 0,
+          click_count: Number(v.click_count) || 0, recent_clicks_7d: Number(v.recent_clicks_7d) || 0,
+          play_count: Number(v.play_count) || 0, last_clicked_at: Number(v.last_clicked_at) || 0,
+          in_current_book: false, srs_stage: v.stage || v.srs_stage || 'new',
+          next_review: Number(v.next_review) || 0, ease_factor: Number(v.ease_factor) || 2.5,
         };
         item.is_due = AiduWordSort.isDue(item, now);
         item.priority_score = AiduWordSort.priorityScore(item);
@@ -386,16 +373,11 @@
 
     _dayLabel(day) {
       if (!day) return '日期未知';
-      const y = Math.floor(day / 10000);
-      const m = Math.floor(day / 100) % 100;
-      const d = day % 100;
       const now = new Date();
       const ymd = (dt) => dt.getFullYear() * 10000 + (dt.getMonth() + 1) * 100 + dt.getDate();
       if (day === ymd(now)) return '今天';
-      // 用真实日历回退一天: 直接对 YYYYMMDD 做 today-1 会在月初/年初算出 20261200
-      const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-      if (day === ymd(yesterday)) return '昨天';
-      return y + ' 年 ' + m + ' 月 ' + d + ' 日';
+      if (day === ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return '昨天';
+      return Math.floor(day / 10000) + ' 年 ' + (Math.floor(day / 100) % 100) + ' 月 ' + (day % 100) + ' 日';
     }
 
     _row(w) {

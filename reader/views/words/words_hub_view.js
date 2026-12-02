@@ -476,22 +476,18 @@
     _weekBars() {
       const chart = el('div', 'words-week-chart');
       const weekNames = ['日', '一', '二', '三', '四', '五', '六'];
-      const series = (this._stats && Array.isArray(this._stats.daily_series))
-        ? this._stats.daily_series.slice(-7)
-        : [];
+      const series = (this._stats && Array.isArray(this._stats.daily_series)) ? this._stats.daily_series.slice(-7) : [];
       const todayDow = new Date().getDay();
-      const labels = Array.from({ length: 7 }, (_, i) => weekNames[(todayDow - 6 + i + 7) % 7]);
       const max = Math.max(1, ...series.map((d) => (d.clicks || 0) + (d.added || 0)));
-      labels.forEach((lbl, i) => {
+      for (let i = 0; i < 7; i++) {
         const col = el('div', 'words-week-col');
-        const bar = el('div', 'words-week-bar' + (i === labels.length - 1 ? ' is-today' : ''));
+        const bar = el('div', 'words-week-bar' + (i === 6 ? ' is-today' : ''));
         const item = series[i];
         const val = item ? ((item.clicks || 0) + (item.added || 0)) : 0;
         bar.style.height = Math.max(14, Math.round((val / max) * 100)) + '%';
-        col.appendChild(bar);
-        col.appendChild(el('span', 'words-week-lbl', lbl));
+        col.append(bar, el('span', 'words-week-lbl', weekNames[(todayDow - 6 + i + 7) % 7]));
         chart.appendChild(col);
-      });
+      }
       return chart;
     }
 
@@ -504,29 +500,15 @@
             const doRemove = () => {
               if (btn) btn.disabled = true;
               AiduWordsService.remove(word.lang || lang(), word.lemma).then((r) => {
-                if (!r.ok) {
-                  if (btn) btn.disabled = false;
-                  if (global.AiduToast) AiduToast.show('移除失败: ' + (r.error || ''), 'error');
-                  return;
-                }
+                if (!r.ok) { if (btn) btn.disabled = false; if (global.AiduToast) AiduToast.show('移除失败: ' + (r.error || ''), 'error'); return; }
                 if (global.AiduToast) AiduToast.show('已从词库移除', 'info');
                 if (this._drawer) this._drawer.close();
                 this._load();
-              }).catch(() => {
-                if (btn) btn.disabled = false;
-                if (global.AiduToast) AiduToast.show('移除失败', 'error');
-              });
+              }).catch(() => { if (btn) btn.disabled = false; if (global.AiduToast) AiduToast.show('移除失败', 'error'); });
             };
             if (global.AiduModal && AiduModal.confirm) {
-              AiduModal.confirm({
-                title: '从词库移除',
-                message: '确定将「' + word.lemma + '」从词库移除？',
-                confirmText: '移除',
-                onConfirm: doRemove,
-              });
-            } else {
-              doRemove();
-            }
+              AiduModal.confirm({ title: '从词库移除', message: '确定将「' + word.lemma + '」从词库移除？', confirmText: '移除', onConfirm: doRemove });
+            } else doRemove();
           },
         });
       }

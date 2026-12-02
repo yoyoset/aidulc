@@ -691,3 +691,22 @@ scripts\sync_schema.ps1 -Verify
   - 新增 `core/ab_loop.js`（4 个 Vitest 单测）与 `views/reader/shadow_deck.js`（4 预设 + A-B 循环 + 微调 + 纯前端本机 `MediaRecorder` 录音对比，切句/退出自动释放音轨与 Blob URL）。
   - `chapter_menu.js` 与 `play_menu.js` 接入 `AiduOverlayHost.manager()`。
   - `word_event_sink.js` 统一走 IndexedDB Outbox（`sync_engine.enqueueWordEvent`）；`#/words` 离线自动回落本地镜像 + `word_sort_core.js` 排序。
+
+### 2026-12-02 · v2.1.5 夜间听书与全链路用户体验修复（Batch A ~ E）
+
+- **夜间听书 / 播放 / TTS 专项修复**（`646adca`）：
+  - `overlay_host.js` 透传 `onClose`；`player.js` 新增 `clearAudio()`、`resumeFlow()` 与 `timeupdate` 睡眠定时检查；`reader_tts.js` 与 `night_listen_view.js` 补齐代数令牌、切章停 TTS/进度归零/临时提示保活、封面竞态与防重入清理；`reader_view.js` 切章停 TTS、清 `_pendingPlay` 与点亮句内播放图标。
+- **Batch A（账户安全、多用户隔离与离线同步止血）**（`e574c3a`）：
+  - Outbox 与 `sync:last:${userId}` 按 `user_id` 隔离，退出登录提示未同步数；`sync_engine.js` 拆分 `_debounceTimer`/`_pollTimer`、修复 `pull()` 报喜不报忧与 `has_more` 续拉；`main.js` 监听 `aidulc:need-login` 跳回登录页与 Web 断网降级进入离线书架；修复 `bridge.js` `currentUser` `ReferenceError`、HTTP 错误人话化、`localStorage` 按用户隔离与路由 query/顶栏恢复。
+- **Batch B（阅读器核心交互、跟读与查词摘录）**（`180e2a7`）：
+  - 接通跟读 A-B 循环与 `gapMs` 句末留白、录音对比顺序播放（原声结束再播录音）与切句清理；`ChapterLoader` 按 `bookId:chapterIndex` 防重入并 `finally` 解锁；`dictionary_panel.js` 加 `_lookupGen` 竞态守卫与真实句号/语种定位；摘录补齐移动端长按/选区、边界钳制与 AI 精析快照；补齐设置浮层外部点击/ESC 关闭、多命中搜索翻页、`vocab_hint` 轻量重绘与静默活跃计时。
+- **Batch C（词库、背单词与复习闭环）**（`7b4faab`、`2d0de0e`）：
+  - `WordsHubView` 清理 `_runnerHost` 防返回白屏、对齐 `AiduWordSort` 传参、搜索框固定顶区防失焦、原书语境/统计条修复与语料回跳原书；`WordRunnerView` 离线评分入队、翻卡解锁/撤销/下一轮与听词连播；`study/vocab_panel.js` 改用 `AiduReviewCore.classify` 修复待背恒为 0；`review_view.js` 输入框内不拦截快捷键与防连按锁。
+- **Batch D（管理中枢、设置页、向导与全局组件）**（`10feda9`、`1aef1e0`）：
+  - `admin_view.js` 成员/设备与连接/存储子容器隔离；`AiduModal`/`AiduPromptModal` 支持 `false` 阻断关窗、异常捕获、防校验挂起与阻断弹窗不互斥；`reading_tab.js` 增量合并防互覆盖；`wizard_view.js` 进入第 6 步；`prep_hub_mgr.js`/`devices_section.js` 剪贴板降级复制与失败不关密钥窗；多处按钮防连点/失败恢复/Toast 可及性打磨。
+- **Batch E（Android APK 薄客户端）**（`ce7a19e`）：
+  - `AndroidManifest.xml` 与 `MainActivity.java` 补充录音运行时权限与 `onPermissionRequest`、`AiduAndroid.changeServer()/getServerUrl()` JS 桥与 `me_view.js` 切换入口、`blob:` 导出写入 Downloads、`onPause()` 移除 `webView.onPause()` 保活锁屏听书。
+  - *注*：本机仅安装 JDK 27，Gradle 8.10.2 `androidJdkImage` 的 `jlink` 步骤报环境不兼容（`processDebugManifest` / `processDebugResources` 已通过），APK 打包待 JDK 17/21 环境或真机编译验证。
+- **验证结果**：
+  - 前端全量 Vitest：**50 个测试文件、379 条用例全部 PASS**。
+  - `.\scripts\check.ps1`：契约校验、Rust `fmt`/`clippy`（6 基线）/桌面与服务端单测、Python `pytest`、`fn-size`（8 基线）、CSS 令牌/对比度等均 PASS（`node smoke (视图层)` 存在既有历史文案/9 分区断言滞后）；`words_hub_view.js` 已压缩至 600 行以内。

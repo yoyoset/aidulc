@@ -6,6 +6,27 @@
 
 ## [Unreleased]
 
+## [2.1.5] - 2026-12-02
+
+### 修复与体验提升: 夜间听书专项 + 全链路用户体验修复 (Batch A ~ E)
+
+- **夜间听书 / 播放 / TTS 专项修复**：
+  - `overlay_host.js` 透传 `onClose`；`player.js` 新增 `clearAudio()`、`resumeFlow()` 与 `timeupdate` 睡眠定时检查，解决切无音频章继续发声与锁屏睡眠定时失效。
+  - `reader_tts.js` 与 `night_listen_view.js` 补齐代数令牌防 `cancel()` 异步 `onerror` 误杀、切章停 TTS、进度归零、加载提示不被 1s 轮询覆盖、封面竞态与防重入清理。
+  - `reader_view.js` 切章停 TTS、清理旧 `_pendingPlay` 并点亮全局起播句内图标。
+- **Batch A — 账户安全、多用户隔离与离线同步止血**：
+  - IndexedDB Outbox 与 `sync:last:${userId}` 按 `user_id` 隔离，退出登录提示未同步记录数；`sync_engine.js` 拆分 `_debounceTimer`/`_pollTimer` 修复 800ms 防抖失效，`pull()` 失败如实报错并支持 `has_more` 续拉。
+  - `main.js` 监听 `aidulc:need-login` 防死循环跳回登录页，Web 端断网启动允许降级进入离线书架；修复 `bridge.js` `currentUser` `ReferenceError`、HTTP 错误人话化、`localStorage` 分用户隔离与路由 query/顶栏恢复。
+- **Batch B — 阅读器核心交互、跟读与查词摘录**：
+  - 接通跟读 A-B 循环与 `gapMs` 句末留白、录音对比顺序播放与切句清理；`ChapterLoader` 按 `bookId:chapterIndex` 防重入并 `finally` 解锁。
+  - `dictionary_panel.js` 增加 `_lookupGen` 守卫与真实句号/语种定位；摘录补齐移动端长按/选区、边界钳制与 AI 精析快照；补齐设置浮层外部点击/ESC 关闭、多命中搜索翻页、`vocab_hint` 轻量重绘与静默活跃计时。
+- **Batch C — 词库、背单词与复习闭环**：
+  - `WordsHubView` 清理 `_runnerHost` 防返回白屏、对齐 `AiduWordSort` 签名、搜索固定顶区防失焦、原书语境/统计条修复与语料回跳原书；`WordRunnerView` 离线评分入队、翻卡解锁/撤销/下一轮与听词连播；`study/vocab_panel.js` 改用 `AiduReviewCore.classify`；`review_view.js` 输入框不拦截快捷键与防连按锁。
+- **Batch D — 管理中枢、设置页、向导与全局组件**：
+  - `admin_view.js` 成员/设备与连接/存储子容器隔离；`AiduModal`/`AiduPromptModal` 支持 `false` 阻断关窗、异常捕获、防校验挂起与阻断弹窗不互斥；`reading_tab` 增量合并防互覆盖；`wizard_view` 进入第 6 步；`prep_hub_mgr`/`devices_section` 剪贴板降级复制与失败不关密钥窗。
+- **Batch E — Android APK 薄客户端**：
+  - 补充录音运行时权限与 `onPermissionRequest`、`AiduAndroid.changeServer()/getServerUrl()` 切换主库、`blob:` 导出写入下载目录、`onPause()` 移除 `webView.onPause()` 保活锁屏听书。
+
 ### 视觉与交互打磨: 品牌 Logo 重绘 + 统一矢量图标 + 悬停与手机触控反馈 (2026-12-02)
 
 - **品牌 Logo 与统一矢量图标库**：

@@ -1,7 +1,7 @@
 # 13 部署手册（2.1 · schema v43，2026-12-01）
 
-> **最近一次已上线版本（2026-12-02）**：服务端 `2.1.4` · schema `v43`；前端 `reader/`（`?v=20261202b`：重绘 `icon.svg`、统一矢量图标库 `icons.js`、章节与句子悬停/手机触控落点反馈）已原地热同步至 `10.1.1.13:/opt/aidulc-app/reader`；容器 `aidulc` 未重建；备份 `/opt/aidulc/data.bak-20261201-1519`；
-> 回滚镜像 `aidulc:pre-v2.1`；`/api/health` 返回 `schema_version: 43, version: "2.1.4"`；Pixel 6 真机更新 `aidulc-android-2.1.5.apk`（`versionCode=3`）。
+> **最近一次已上线版本（2026-12-02）**：服务端 `2.1.5` · schema `v43`；前端 `reader/`（`?v=20261202c`：v2.1.5 夜间听书修复 + Batch A~E 全链路体验修复）已同步至 `10.1.1.13:/opt/aidulc-app/` 并重建容器；
+> 回滚镜像 `aidulc:pre-v2.1`；`/api/health` 返回 `schema_version: 43, version: "2.1.5"`；Android APK `versionCode=4, versionName="2.1.5"`（待 JDK 17/21 打包）。
 > 13 上的 `docker-compose.yml` 以本机为准，不要用仓库版本覆盖。
 
 主库：`10.1.1.13`，容器 `aidulc`，端口 `8115 -> 8080`。数据 `/opt/aidulc/data`，

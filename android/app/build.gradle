@@ -16,7 +16,7 @@ android {
         applicationId "com.aidulc.thin"
         minSdk 26
         targetSdk 35
-        versionCode 3
+        versionCode 4
         versionName "2.1.5"
         def server = project.findProperty("aidulcServerUrl") ?: "http://10.1.1.13:8115"
         buildConfigField "String", "AIDULC_SERVER_URL", "\"${server}\""
